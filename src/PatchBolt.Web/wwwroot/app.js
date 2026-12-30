@@ -354,6 +354,8 @@ byId('inventory-search').addEventListener('input', () => { clearTimeout(window.i
 for (const id of ['inventory-os','inventory-subnet','inventory-status','inventory-identity','inventory-group']) byId(id).addEventListener('change', loadDevices);
 byId('clear-inventory-filters').addEventListener('click', () => {
   for (const id of ['inventory-search','inventory-os','inventory-subnet','inventory-status','inventory-identity','inventory-group']) byId(id).value = '';
+  byId('saved-inventory-views').value = '';
+  byId('delete-inventory-view').disabled = true;
   loadDevices();
 });
 byId('preview-discovery').addEventListener('click', previewDiscovery);
