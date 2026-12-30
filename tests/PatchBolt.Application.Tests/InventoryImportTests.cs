@@ -25,7 +25,7 @@ public sealed class InventoryImportTests
     }
 
     [Fact]
-    public async Task Import_rejects_hostname_reuse_with_different_ad_guid()
+    public async Task Import_retires_previous_identity_when_hostname_is_reused_and_clears_old_patch_state()
     {
         using var database = new TemporaryDatabase();
         var repository = new SqliteInventoryRepository(database.Path);
@@ -33,12 +33,42 @@ public sealed class InventoryImportTests
         var replacement = Computer("PC-01", Guid.NewGuid());
 
         await repository.ImportAsync([original], CancellationToken.None);
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = database.Path }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var seed = connection.CreateCommand();
+            seed.CommandText = "UPDATE devices SET status = 'Compliant', last_scan_utc = '2026-12-01T00:00:00Z', ip_address = '10.0.0.5', subnet = '10.0.0.0/24' WHERE hostname = 'PC-01';";
+            await seed.ExecuteNonQueryAsync();
+        }
+
         var result = await repository.ImportAsync([replacement], CancellationToken.None);
 
         Assert.Equal(0, result.Imported);
-        Assert.Equal(0, result.Updated);
-        Assert.Single(result.Conflicts);
-        Assert.Contains("different AD object GUID", result.Conflicts[0]);
+        Assert.Equal(1, result.Updated);
+        Assert.Empty(result.Conflicts);
+
+        await using var verifyConnection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = database.Path }.ToString());
+        await verifyConnection.OpenAsync();
+        await using var verify = verifyConnection.CreateCommand();
+        verify.CommandText = """
+            SELECT
+                (SELECT COUNT(*) FROM device_identity_history WHERE hostname = 'PC-01' AND object_guid = $oldGuid AND lifecycle_state = 'Retired'),
+                (SELECT COUNT(*) FROM device_identity_history WHERE hostname = 'PC-01' AND object_guid = $newGuid AND lifecycle_state = 'Current'),
+                (SELECT status FROM devices WHERE hostname = 'PC-01'),
+                (SELECT last_scan_utc IS NULL FROM devices WHERE hostname = 'PC-01'),
+                (SELECT ip_address FROM devices WHERE hostname = 'PC-01');
+            """;
+        verify.Parameters.AddWithValue("$oldGuid", original.ObjectGuid);
+        verify.Parameters.AddWithValue("$newGuid", replacement.ObjectGuid);
+        await using var reader = await verify.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(1, reader.GetInt32(0));
+        Assert.Equal(1, reader.GetInt32(1));
+        Assert.Equal("Discovered", reader.GetString(2));
+        Assert.Equal(1, reader.GetInt32(3));
+        Assert.Equal("", reader.GetString(4));
     }
 
     [Fact]
