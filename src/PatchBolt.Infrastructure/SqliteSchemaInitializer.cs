@@ -167,6 +167,53 @@ public static class SqliteSchemaInitializer
                 views.ExecuteNonQuery();
             }
 
+            if (currentVersion < 4)
+            {
+                using var jobs = connection.CreateCommand();
+                jobs.Transaction = transaction;
+                jobs.CommandText = """
+                    CREATE TABLE IF NOT EXISTS manual_jobs (
+                        id TEXT PRIMARY KEY,
+                        job_type TEXT NOT NULL CHECK (job_type IN ('OnlineScan', 'OfflineScan', 'Deployment', 'Restart', 'PostRestartVerification')),
+                        state TEXT NOT NULL CHECK (state IN ('Queued', 'Running', 'StopRequested', 'Done', 'Incomplete', 'Failed', 'Cancelled')),
+                        requested_by TEXT NOT NULL,
+                        created_utc TEXT NOT NULL,
+                        started_utc TEXT NULL,
+                        finished_utc TEXT NULL,
+                        correlation_id TEXT NOT NULL,
+                        outcome TEXT NOT NULL DEFAULT ''
+                    );
+
+                    CREATE TABLE IF NOT EXISTS manual_job_targets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        job_id TEXT NOT NULL REFERENCES manual_jobs(id) ON DELETE CASCADE,
+                        hostname TEXT NOT NULL COLLATE NOCASE,
+                        ad_object_guid TEXT NOT NULL,
+                        state TEXT NOT NULL CHECK (state IN ('Queued', 'Running', 'StopRequested', 'Done', 'Incomplete', 'Failed', 'Cancelled')),
+                        created_utc TEXT NOT NULL,
+                        started_utc TEXT NULL,
+                        finished_utc TEXT NULL,
+                        outcome TEXT NOT NULL DEFAULT '',
+                        UNIQUE(job_id, hostname)
+                    );
+
+                    CREATE UNIQUE INDEX IF NOT EXISTS ux_manual_job_targets_active_hostname
+                    ON manual_job_targets(hostname COLLATE NOCASE)
+                    WHERE state IN ('Queued', 'Running', 'StopRequested');
+
+                    CREATE INDEX IF NOT EXISTS ix_manual_jobs_created
+                    ON manual_jobs(created_utc DESC);
+
+                    CREATE INDEX IF NOT EXISTS ix_manual_job_targets_job
+                    ON manual_job_targets(job_id, hostname COLLATE NOCASE);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (4, $applied);
+                    """;
+                jobs.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                jobs.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
