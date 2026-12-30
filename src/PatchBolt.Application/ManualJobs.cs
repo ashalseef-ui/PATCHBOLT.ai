@@ -30,6 +30,11 @@ public interface IManualJobRepository
         IReadOnlyList<(string Hostname, string AdObjectGuid)> targets,
         CancellationToken cancellationToken);
 
+    Task<ManualJob> CreateForCurrentInventoryAsync(
+        ManualJobType type, string requestedBy,
+        IReadOnlyList<(string Hostname, string AdObjectGuid)> targets,
+        CancellationToken cancellationToken);
+
     Task<ManualJob?> GetAsync(string id, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<ManualJob>> GetRecentAsync(int take, string? requestedBy, CancellationToken cancellationToken);
