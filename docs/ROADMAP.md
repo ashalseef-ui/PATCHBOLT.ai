@@ -22,7 +22,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Port desktop update classification, install-order ranking, required-update gate, numeric KB ordering and KB5001716 standalone-deployment exclusion into tested UI-independent application rules.
 - [x] Port desktop patch outcome/verification semantics and concurrent failure-brake threshold rules into tested UI-independent application services.
 - [x] Port desktop endpoint preflight decision rules into pure, tested application services (server/DC/unknown role protection, pending reboot, battery, disabled services, active servicing and disk capacity).
-- [x] Port desktop installer retry, exit-code, required-update failure-brake and Windows checkpoint decision rules (CI verified); additional multi-file not-applicable aggregation and operator-safe failure diagnostics are under test.
+- [x] Port desktop installer retry, exit-code, required-update failure-brake, Windows checkpoint, multi-file not-applicable aggregation and operator-safe failure diagnostics (CI verified).
 
 - [ ] Extract remaining reusable endpoint/domain logic from desktop application into UI-independent, testable services.
 - [x] Add pure hardware UUID normalization and dummy OEM UUID rejection tests, keeping MachineGuid fallback labelled separately.
@@ -43,6 +43,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.
 - [x] Refresh IIS deployment, security and audit runbooks to match implemented foundation controls.
 
+- [x] Add SQLite and package-storage readiness endpoint with fail-closed dependency checks and automated tests (CI verified).
 - [ ] Add database/package-storage readiness, desktop-parity reporting, backup/restore, health monitoring, EDR review and operational hardening.
 - [ ] Consider automation only after every manual workflow and operational acceptance gate in DESKTOP-PARITY.md passes and the owner explicitly authorizes it.
 
