@@ -58,7 +58,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                 continue;
             }
 
-            var hostnameReused = existingGuid is not null && existingGuid.Length > 0 &&
+            var hostnameReused = existingGuid is not null &&
                 !string.Equals(existingGuid, guid, StringComparison.OrdinalIgnoreCase);
 
             if (hostnameReused)
