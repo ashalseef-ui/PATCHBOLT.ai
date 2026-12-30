@@ -35,6 +35,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Preserve hardware UUID collection and reject known dummy OEM UUID values.
 - [ ] Detect hostname reuse by a different machine; require explicit administrator retirement before re-import, preserve prior per-host repository/report history, and never mix identities.
 - [ ] Search/filter/group inventory by hostname, OS/build/edition, role, subnet, status, last scan, EOL and identity state.
+- [x] Web foundation: filter/group by hostname/IP, OS, subnet, patch status and identity status; administrator-shared saved views and filtered CSV export are implemented. Build/edition, role, last-scan and EOL filters remain open.
 - [ ] Keep unknown devices and unknown OS/role protected; do not infer workstation safety from missing metadata.
 - [ ] Maintain multi-VLAN/subnet inventory and endpoint reachability as separate facts.
 
@@ -45,7 +46,9 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Capture OS, build, subnet, IP, logged-on user, pending reboot and update policy/service indicators.
 - [ ] Report restrictive Windows Update policy without modifying policy, service startup, GPO or endpoint configuration.
 - [ ] Classify Driver, Servicing Stack, .NET, Defender/MSRT, Feature Upgrade, Security/Cumulative and Other updates consistently in UI, storage and reports.
-- [ ] Preserve KB5001716 exclusion and Defender definition title-based comparison behaviour.
+- [x] Port and unit-test the UI-independent category classification rules. End-to-end scan UI, persistence and report propagation remain open.
+- [x] Port and unit-test the KB5001716 standalone-deployment exclusion rule.
+- [ ] Preserve Defender definition title-based comparison behaviour in scan results and reports.
 - [ ] Save a scan transaction atomically; a failed scan must not leave a partially replaced patch list.
 - [ ] Preserve scan history/CSV output and recently-scanned information without treating stale results as current.
 
@@ -53,6 +56,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Download packages centrally; endpoints do not independently download updates.
 - [ ] Reuse verified packages across devices when title/package identity matches.
 - [ ] Verify Microsoft update Authenticode status and publisher identity before use; verify copied package integrity.
+- [x] Implement central content-addressed package storage, server-computed SHA-256 validation and on-demand stored-file integrity rechecks with tamper/missing-file tests. Authenticode and publisher trust remain open.
 - [ ] Verify MSI signatures and SHA-256 hashes; do not weaken publisher validation during migration.
 - [ ] Skip missing/not-downloaded/non-installable packages with explicit Incomplete outcomes, not false success.
 - [ ] Preserve retry/cancel behaviour for downloads and avoid corrupt/partial repository entries.
@@ -60,24 +64,24 @@ This register preserves the established PatchBolt desktop workflow as the refere
 
 ### Pre-deployment checks
 - [ ] Confirm endpoint identity before any remote write or install.
-- [ ] Check pending reboot and stop deployment until resolved.
-- [ ] Check battery power and require AC power for deployment.
-- [ ] Check required Windows Update services (wuauserv, BITS, cryptsvc) for disabled state; report only, do not silently enable them.
-- [ ] Check active servicing/busy processes.
-- [ ] Require free disk space of at least three times package size plus 2 GiB.
+- [x] Port and unit-test the pure preflight decision for pending reboot; remote fact collection and deployment enforcement remain open.
+- [x] Port and unit-test the pure AC-power preflight decision; remote fact collection and deployment enforcement remain open.
+- [x] Port and unit-test the pure disabled-required-service preflight decision. Remote service inspection remains open and must remain read-only.
+- [x] Port and unit-test the pure active-servicing preflight decision. Remote process inspection remains open.
+- [x] Port and unit-test the three-times-package-plus-2-GiB free-space rule. Remote disk fact collection remains open.
 - [ ] Check Windows/endpoint readiness and report precise skip/failure reasons.
 - [ ] Treat a pre-check skip as Incomplete, not an install failure and not a success.
 
 ### Install sequencing and outcomes
-- [ ] Install in order: Servicing Stack, Windows Security/Cumulative, .NET, Other, Defender/MSRT.
-- [ ] Within category, order by KB number.
-- [ ] Treat Servicing Stack and Windows cumulative/security updates as required; stop further installs on that endpoint if a required update fails.
-- [ ] Preserve Windows 11 24H2 / Server 2025 (build 26100+) multi-MSU DISM checkpoint handling.
-- [ ] Retry transient installer-busy error 1618 up to two times with 60-second delay.
-- [ ] Track planned, installed, failed, skipped, verified and still-missing outcomes per device/update.
+- [x] Port and unit-test category install-order ranking; actual installer execution remains open.
+- [x] Port and unit-test numeric KB ordering within categories.
+- [x] Port and unit-test required-update classification and the stop-following-updates decision; execution integration remains open.
+- [x] Port and unit-test the build 26100+ multi-MSU checkpoint decision; DISM execution remains open.
+- [x] Port and unit-test bounded 1618 retry count, 60-second delay and stop-aware retry decision; installer execution remains open.
+- [x] Port and unit-test patch outcome vocabulary and missing-after-success verification semantics; per-device execution persistence remains open.
 - [ ] Preserve missing-after-success as a verification failure, not a successful install.
-- [ ] Preserve Incomplete vs Failed vs Done result semantics.
-- [ ] Apply a failure brake to stop starting additional endpoints after the configured failure threshold; already-running jobs may finish.
+- [x] Port and unit-test Incomplete, Failed and Done job aggregation semantics.
+- [x] Port and unit-test the concurrent failure-brake threshold primitive; worker orchestration and already-running endpoint handling remain open.
 - [ ] Unreachable/offline endpoints do not count as install failures for the failure brake.
 - [ ] Cancellation must not claim an in-flight remote install has stopped when that cannot be confirmed.
 
@@ -89,7 +93,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Domain controllers/member servers and unknown roles are protected by default.
 - [ ] Deployment never automatically restarts a server.
 - [ ] Restart is a separate, auditable operator decision.
-- [ ] Confirm restart by observing endpoint offline (three consecutive checks), then online, allow Windows startup time, and verify boot time changed when available.
+- [x] Port and unit-test explicit workstation-only restart permission, three consecutive offline checks, startup grace period, online return and boot-time-change verification rules. Remote restart workflow remains open.
 - [ ] Do not retry access-denied or wrong-credential errors as transient startup errors.
 
 ### Remote footprint, EDR and cleanup
@@ -109,7 +113,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Audit actor, role, action, target, UTC timestamp, correlation ID, parameters summary, outcome and failure reason.
 - [ ] Audit authentication/authorization denials and every state transition for scan/download/deploy/restart/verify/cancel/cleanup.
 - [ ] Protect audit storage, define retention/export/backup and add append-only/central forwarding before compliance claims.
-- [ ] Support backup/restore, health monitoring, database migration and operational runbooks.
+- [x] Add IIS-stopped backup/restore scripts, SHA-256 backup manifests, pre-restore rollback copy, fail-closed pool behavior after failed restore, and Windows CI PowerShell syntax validation. Target-host restore drill remains open.
 - [ ] Keep secrets, credentials, real domain group names, server addresses and tokens out of source control and logs.
 
 ## Web implementation acceptance gates
