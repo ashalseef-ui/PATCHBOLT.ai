@@ -6,6 +6,8 @@ public interface IInventoryRepository
 {
     Task<InventoryImportResult> ImportAsync(
         IReadOnlyList<DiscoveredComputer> computers, CancellationToken cancellationToken);
+    Task<bool> RetireIdentityAsync(
+        string hostname, string expectedObjectGuid, CancellationToken cancellationToken);
 }
 
 public interface IInventoryImportService
