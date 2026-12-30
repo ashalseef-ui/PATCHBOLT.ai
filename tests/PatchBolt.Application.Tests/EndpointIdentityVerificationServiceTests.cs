@@ -1,0 +1,115 @@
+using PatchBolt.Application;
+using Xunit;
+
+namespace PatchBolt.Application.Tests;
+
+public sealed class EndpointIdentityVerificationServiceTests
+{
+    private const string Host = "PC-01";
+    private const string AdGuid = "11111111-2222-3333-4444-555555555555";
+    private const string Hardware = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    private const string Machine = "99999999-8888-7777-6666-555555555555";
+
+    [Fact]
+    public async Task Verification_requeries_directory_before_endpoint_probe_and_returns_verified_only_on_both_matches()
+    {
+        var directory = new FakeDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,OU=Workstations,DC=example,DC=test"));
+        var baseline = new FakeBaselineRepository(new(1, Host, AdGuid, Hardware, Machine,
+            "EXAMPLE\\admin", DateTimeOffset.UtcNow, "Current"));
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, baseline, probe);
+
+        var result = await service.VerifyAsync(Host, "OU=Workstations,DC=example,DC=test", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.Verified, result.Decision);
+        Assert.Equal(AdGuid, result.CurrentAdObjectGuid);
+        Assert.Equal(1, result.BaselineId);
+        Assert.True(directory.Called);
+        Assert.True(probe.Called);
+    }
+
+    [Fact]
+    public async Task Verification_does_not_contact_endpoint_when_directory_identity_changed()
+    {
+        var directory = new FakeDirectory(new(Host, Guid.NewGuid().ToString("D"), "example.test", "CN=PC-01,DC=example,DC=test"));
+        var baseline = new FakeBaselineRepository(new(1, Host, AdGuid, Hardware, Machine,
+            "EXAMPLE\\admin", DateTimeOffset.UtcNow, "Current"));
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, baseline, probe);
+
+        var result = await service.VerifyAsync(Host, "", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.Mismatch, result.Decision);
+        Assert.False(probe.Called);
+    }
+
+    [Fact]
+    public async Task Verification_requires_enrollment_when_no_approved_baseline_exists()
+    {
+        var directory = new FakeDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, new FakeBaselineRepository(null), probe);
+
+        var result = await service.VerifyAsync(Host, "", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.EnrollmentRequired, result.Decision);
+        Assert.False(probe.Called);
+    }
+
+    [Fact]
+    public async Task Verification_fails_closed_when_directory_object_is_missing()
+    {
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(new FakeDirectory(null),
+            new FakeBaselineRepository(null), probe);
+
+        var result = await service.VerifyAsync(Host, "", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.Mismatch, result.Decision);
+        Assert.False(probe.Called);
+    }
+
+    [Fact]
+    public async Task Verification_rejects_invalid_hostnames_before_directory_or_endpoint_access()
+    {
+        var directory = new FakeDirectory(null);
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, new FakeBaselineRepository(null), probe);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.VerifyAsync("../PC-01", "", CancellationToken.None));
+        Assert.False(directory.Called);
+        Assert.False(probe.Called);
+    }
+
+    private sealed class FakeDirectory(CurrentDirectoryEndpointIdentity? identity) : IActiveDirectoryIdentityReader
+    {
+        public bool Called { get; private set; }
+        public Task<CurrentDirectoryEndpointIdentity?> ReadCurrentAsync(string hostname, string searchBase, CancellationToken cancellationToken)
+        {
+            Called = true;
+            Assert.Equal(Host, hostname);
+            return Task.FromResult(identity);
+        }
+    }
+
+    private sealed class FakeBaselineRepository(ApprovedEndpointIdentityBaseline? baseline) : IEndpointIdentityBaselineRepository
+    {
+        public Task<ApprovedEndpointIdentityBaseline?> GetCurrentAsync(string hostname, CancellationToken cancellationToken) =>
+            Task.FromResult(baseline);
+        public Task<ApprovedEndpointIdentityBaseline> ApproveAsync(EndpointIdentityBaselineApproval approval, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<bool> RetireAsync(string hostname, string expectedAdObjectGuid, string actor, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class FakeProbe(EndpointIdentityProbeResult result) : IEndpointIdentityProbe
+    {
+        public bool Called { get; private set; }
+        public Task<EndpointIdentityProbeResult> ProbeAsync(string hostname, CancellationToken cancellationToken)
+        {
+            Called = true;
+            Assert.Equal(Host, hostname);
+            return Task.FromResult(result);
+        }
+    }
+}
