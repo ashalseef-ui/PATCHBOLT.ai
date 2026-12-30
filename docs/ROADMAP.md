@@ -40,7 +40,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Implement manual scan execution (online/offline), job ownership, progress, cancellation, endpoint safety checks and verified cleanup.
 - [x] Add content-addressed central package storage, SHA-256 verification, safe filename rules, deduplication and metadata persistence with tests.
 - [x] Add authenticated operator package upload and library APIs/UI with server-computed SHA-256 checks, bounded request size and explicit Pending signature state (CI verified).
-- [ ] Add on-demand stored package SHA-256/size recheck with tamper/missing-file tests and audit coverage (pending CI verification).
+- [x] Add on-demand stored package SHA-256/size recheck with tamper/missing-file tests and audit coverage (CI verified).
 - [ ] Add trusted publisher policy, Microsoft/third-party Authenticode verification, provenance review and package integrity gates before deployment.
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
 - [x] Port and test explicit workstation-only restart permission, three-check offline confirmation, startup grace period and boot-time verification rules (CI verified).
