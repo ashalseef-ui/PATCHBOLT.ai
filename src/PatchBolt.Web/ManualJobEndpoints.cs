@@ -67,6 +67,39 @@ public static class ManualJobEndpoints
             return Results.Ok(history);
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
+        app.MapPost("/api/jobs/{id}/cancel", async (
+            string id, HttpContext context, IManualJobRepository jobs,
+            IAuthorizationService authorization, IAuditWriter audit, CancellationToken ct) =>
+        {
+            var job = await jobs.GetAsync(id, ct);
+            if (job is null) return Results.NotFound();
+            var administrator = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Administrator);
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            if (!administrator.Succeeded &&
+                !string.Equals(job.RequestedBy, actor, StringComparison.OrdinalIgnoreCase))
+                return Results.Forbid();
+
+            var next = job.State switch
+            {
+                ManualJobState.Queued => ManualJobState.Cancelled,
+                ManualJobState.Running => ManualJobState.StopRequested,
+                _ => (ManualJobState?)null
+            };
+            if (next is null)
+                return Results.Conflict(new { error = $"Job in state {job.State} cannot accept another stop request." });
+
+            var outcome = next == ManualJobState.Cancelled
+                ? "Cancelled by requester before execution."
+                : "Stop requested by requester. A worker is not enabled; no endpoint was contacted.";
+            if (!await jobs.TryTransitionAsync(job.Id, job.State, next.Value, outcome, ct))
+                return Results.Conflict(new { error = "Job state changed before the stop request was recorded. Refresh job history." });
+
+            await audit.WriteAsync(actor, next == ManualJobState.Cancelled
+                ? "Manual job cancelled" : "Manual job stop requested",
+                $"Job {job.Id}; previous state {job.State}; new state {next}. No remote action performed.", ct);
+            return Results.Ok(new { job.Id, state = next.Value.ToString(), outcome });
+        }).RequireAuthorization(PatchBoltRoles.Operator);
+
         app.MapGet("/api/jobs/{id}", async (
             string id, HttpContext context, IManualJobRepository jobs,
             IAuthorizationService authorization, CancellationToken ct) =>
