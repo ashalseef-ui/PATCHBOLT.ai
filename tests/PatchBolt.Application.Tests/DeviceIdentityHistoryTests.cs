@@ -16,6 +16,9 @@ public sealed class DeviceIdentityHistoryTests
             var original = Computer(Guid.NewGuid());
             var replacement = Computer(Guid.NewGuid());
             await inventory.ImportAsync([original], CancellationToken.None);
+            var refused = await inventory.ImportAsync([replacement], CancellationToken.None);
+            Assert.Single(refused.Conflicts);
+            Assert.True(await inventory.RetireIdentityAsync("PC-HISTORY", original.ObjectGuid, CancellationToken.None));
             await inventory.ImportAsync([replacement], CancellationToken.None);
 
             var repository = new SqliteDeviceIdentityHistoryReadRepository(path);
