@@ -44,6 +44,18 @@
       <div class="table-wrap"><table><thead><tr><th>TIME (UTC)</th><th>ACTOR</th><th>ACTION</th><th>RESULT</th></tr></thead><tbody id="audit-events"><tr><td colspan="4" class="empty">No audit events loaded.</td></tr></tbody></table></div>
     </section>
     <section class="section-head lower"><div><h2>Inventory</h2><p>Central inventory · newest scan first</p></div><span class="pill neutral" id="device-count">0 DEVICES</span></section>
+    <section class="inventory-filters" aria-label="Inventory filters">
+      <input id="inventory-search" type="search" maxlength="128" placeholder="Search hostname, IP or subnet">
+      <input id="inventory-os" type="search" maxlength="128" placeholder="Operating system">
+      <input id="inventory-subnet" type="search" maxlength="64" placeholder="Subnet / VLAN">
+      <select id="inventory-status" aria-label="Patch status">
+        <option value="">All patch statuses</option><option>Unknown</option><option>Compliant</option><option>Missing patches</option><option>Failed</option>
+      </select>
+      <select id="inventory-identity" aria-label="Identity status">
+        <option value="">All identity states</option><option>Unverified</option><option>Verified</option><option>Conflict</option>
+      </select>
+      <button id="clear-inventory-filters">Clear</button>
+    </section>
     <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>OPERATING SYSTEM</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th></tr></thead><tbody id="devices"><tr><td colspan="5" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
     <footer><span>PATCHBOLT.AI · CONTROL PLANE</span><span>Agentless architecture · Manual operations</span></footer>
   </main>
