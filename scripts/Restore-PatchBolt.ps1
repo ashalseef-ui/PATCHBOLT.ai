@@ -25,6 +25,11 @@ if ([string]::Equals($rollbackRoot.TrimEnd('\'), $data.TrimEnd('\'), [StringComp
     $data.StartsWith($rollbackRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Rollback root and live data directory must not contain one another.'
 }
+if ([string]::Equals($backup.TrimEnd('\'), $data.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
+    $backup.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
+    $data.StartsWith($backup.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Backup source and live data directory must be separate and must not contain one another.'
+}
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($manifest.FormatVersion -ne 1 -or $null -eq $manifest.Files) {
