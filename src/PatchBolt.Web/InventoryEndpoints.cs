@@ -35,7 +35,11 @@ public static class InventoryEndpoints
                 var retired = await repository.RetireIdentityAsync(
                     request.Hostname, request.ExpectedObjectGuid, ct);
                 if (!retired)
+                {
+                    await audit.WriteAsync(actor, "Endpoint identity retirement",
+                        $"Conflict: expected AD identity did not match current identity for {request.Hostname}.", ct);
                     return Results.Conflict(new { error = "The current endpoint identity no longer matches the supplied AD object GUID. Refresh inventory before retrying." });
+                }
 
                 await audit.WriteAsync(actor, "Endpoint identity retired",
                     $"Hostname {request.Hostname}; previous AD identity retired; awaiting explicit re-import.", ct);
