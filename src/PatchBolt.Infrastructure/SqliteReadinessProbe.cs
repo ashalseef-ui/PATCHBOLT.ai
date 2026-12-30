@@ -30,9 +30,23 @@ public sealed class SqliteReadinessProbe
         {
             await using var connection = new SqliteConnection(_connectionString);
             await connection.OpenAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT 1;";
-            if (Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 1)
+            await using var integrity = connection.CreateCommand();
+            integrity.CommandText = "PRAGMA quick_check(1);";
+            if (!string.Equals(Convert.ToString(await integrity.ExecuteScalarAsync(cancellationToken)),
+                    "ok", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            await using var schema = connection.CreateCommand();
+            schema.CommandText = """
+                SELECT CASE
+                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 6
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'devices')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_events')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'manual_jobs')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts')
+                    THEN 1 ELSE 0 END;
+                """;
+            if (Convert.ToInt32(await schema.ExecuteScalarAsync(cancellationToken)) != 1)
                 return false;
 
             // Existence alone does not prove the IIS identity can persist package bytes.
