@@ -51,5 +51,6 @@ public sealed class RemoteJobOwnershipRulesTests
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateTaskName("scan;Remove-Item", JobId));
         Assert.True(RemoteJobOwnershipRules.IsValidJobId(JobId));
         Assert.False(RemoteJobOwnershipRules.IsValidJobId("0123456789AB"));
+        Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateJobId(Guid.Empty));
     }
 }

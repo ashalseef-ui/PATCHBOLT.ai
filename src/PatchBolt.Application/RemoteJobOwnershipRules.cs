@@ -21,7 +21,12 @@ public static partial class RemoteJobOwnershipRules
     [GeneratedRegex(@"^pk-([0-9a-f]{12})$", RegexOptions.CultureInvariant)]
     private static partial Regex DirectoryNamePattern();
 
-    public static string CreateJobId(Guid value) => value.ToString("N")[..12];
+    public static string CreateJobId(Guid value)
+    {
+        if (value == Guid.Empty)
+            throw new ArgumentException("A non-empty random job identifier is required.", nameof(value));
+        return value.ToString("N")[..12];
+    }
 
     public static bool IsValidJobId(string? value) =>
         value is not null && JobIdPattern().IsMatch(value);
