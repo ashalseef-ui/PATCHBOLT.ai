@@ -41,6 +41,105 @@ The desktop reference uses SMB ADMIN$ and Task Scheduler remote management to st
 - The endpoint never supplies AD objectGUID. The assessment API requires the current AD objectGUID as a separate server-supplied value.
 - No remote transport, task staging, gMSA integration, cleanup worker or endpoint call is implemented by this contract. Do not register a fake/no-op transport or expose an enrollment endpoint until the real transport and cleanup tests exist.
 
+## Desktop remote-runner source audit before web transport port
+
+The desktop implementation was inspected rather than treating its design note as the implementation:
+
+- `RemoteJobs.Runner.cs` connects to `ADMIN# Agentless remote execution design gate
+
+This document is a design boundary, not evidence that remote execution is implemented. The web application must not expose scan or deployment endpoints until the complete design is implemented and tested.
+
+## Hosting identity and delegation
+
+- IIS Windows Authentication identifies each operator and controls PatchBolt application roles.
+- Remote endpoint access must not assume that the browser user's credentials are automatically delegated through IIS. The Windows authentication double-hop is not a safe implicit dependency.
+- The intended server-side remote execution identity is a dedicated gMSA or similarly managed service identity with narrowly scoped rights on approved endpoint OUs/groups. Do not use Domain Admin, Local System, unconstrained delegation or CredSSP.
+- The IIS app-pool identity and remote execution identity must be deliberately separated where their permissions differ. The service identity must not have broad directory write rights.
+- The exact gMSA scope, local rights assignment, Kerberos/SPN requirements, and domain delegation configuration require a Windows/AD integration test in the target environment. Do not enable endpoint execution based only on a successful local build.
+
+## Transport and footprint
+
+The desktop reference uses SMB ADMIN$ and Task Scheduler remote management to stage a unique, short-lived job. The web migration may reuse that protocol only after extracting it behind a small, testable adapter.
+
+- No persistent endpoint agent or service.
+- One generated job ID, isolated temporary directory, and uniquely named one-shot task per operation.
+- Remote job directory ACL restricted to Administrators and SYSTEM; no broad inherited access.
+- Explicit ownership marker and generated-name validation before any task cleanup. Never delete an unknown or legacy task.
+- Structured JSON result and progress contracts; server-side job state is authoritative.
+- Operator cancellation writes a stop signal checked between packages. A cancellation request must not claim an in-flight installer has stopped unless confirmed.
+- Always attempt task and directory cleanup and verify residual artifacts. Record cleanup failure as an operational failure requiring follow-up.
+- No broad EDR/XDR exclusions. Document process, file, task, SMB and RPC telemetry for security-team review.
+
+## Identity and target safety
+
+- Re-query AD at import and before sensitive actions.
+- AD objectGUID is directory identity only. Independently collect endpoint identity using a read-only remote probe.
+- Validate the WMI Win32_ComputerSystemProduct UUID; reject empty, all-zero, all-F, and the known dummy OEM UUID. Keep registry MachineGuid fallback separately labelled and do not treat it as hardware UUID.
+- Compare current AD GUID and endpoint identity against the recorded baseline. A mismatch or missing/invalid evidence fails closed.
+- A hostname reused by a different AD GUID or hardware identity must be refused until an Administrator explicitly retires the previous identity. Preserve the old identity/report lineage; never silently reassign.
+- Re-check endpoint ProductType/server role remotely. Domain controllers, member servers and unknown roles are protected by default.
+- An IP address without a previously verified hardware identity cannot be used for write-capable operations.
+
+## Read-only endpoint probe contract (transport not implemented)
+
+- The web project now defines an `IEndpointIdentityProbe` contract and a fixed PowerShell 5.1-compatible payload.
+- The payload reads computer name/domain, `Win32_ComputerSystemProduct.UUID`, and registry `MachineGuid`; it does not write files, registry values, services, tasks or policy.
+- The bounded JSON parser rejects malformed/oversized payloads and unsupported schema versions. It normalizes hardware UUID and MachineGuid separately and rejects known placeholder hardware UUIDs. Assessment also rejects observations older than five minutes or more than two minutes in the future.
+- The endpoint never supplies AD objectGUID. The assessment API requires the current AD objectGUID as a separate server-supplied value.
+- No remote transport, task staging, gMSA integration, cleanup worker or endpoint call is implemented by this contract. Do not register a fake/no-op transport or expose an enrollment endpoint until the real transport and cleanup tests exist.
+
+ using `WNetAddConnection2` and connects to the remote Task Scheduler service through COM.
+- It creates a `PatchBolt` task folder and uses a generated task name plus an exact registration-description ownership marker. Only tasks matching both are considered PatchBolt-owned.
+- The current code stages `PatchBolt\\pk-{id}` through `ADMIN# Agentless remote execution design gate
+
+This document is a design boundary, not evidence that remote execution is implemented. The web application must not expose scan or deployment endpoints until the complete design is implemented and tested.
+
+## Hosting identity and delegation
+
+- IIS Windows Authentication identifies each operator and controls PatchBolt application roles.
+- Remote endpoint access must not assume that the browser user's credentials are automatically delegated through IIS. The Windows authentication double-hop is not a safe implicit dependency.
+- The intended server-side remote execution identity is a dedicated gMSA or similarly managed service identity with narrowly scoped rights on approved endpoint OUs/groups. Do not use Domain Admin, Local System, unconstrained delegation or CredSSP.
+- The IIS app-pool identity and remote execution identity must be deliberately separated where their permissions differ. The service identity must not have broad directory write rights.
+- The exact gMSA scope, local rights assignment, Kerberos/SPN requirements, and domain delegation configuration require a Windows/AD integration test in the target environment. Do not enable endpoint execution based only on a successful local build.
+
+## Transport and footprint
+
+The desktop reference uses SMB ADMIN$ and Task Scheduler remote management to stage a unique, short-lived job. The web migration may reuse that protocol only after extracting it behind a small, testable adapter.
+
+- No persistent endpoint agent or service.
+- One generated job ID, isolated temporary directory, and uniquely named one-shot task per operation.
+- Remote job directory ACL restricted to Administrators and SYSTEM; no broad inherited access.
+- Explicit ownership marker and generated-name validation before any task cleanup. Never delete an unknown or legacy task.
+- Structured JSON result and progress contracts; server-side job state is authoritative.
+- Operator cancellation writes a stop signal checked between packages. A cancellation request must not claim an in-flight installer has stopped unless confirmed.
+- Always attempt task and directory cleanup and verify residual artifacts. Record cleanup failure as an operational failure requiring follow-up.
+- No broad EDR/XDR exclusions. Document process, file, task, SMB and RPC telemetry for security-team review.
+
+## Identity and target safety
+
+- Re-query AD at import and before sensitive actions.
+- AD objectGUID is directory identity only. Independently collect endpoint identity using a read-only remote probe.
+- Validate the WMI Win32_ComputerSystemProduct UUID; reject empty, all-zero, all-F, and the known dummy OEM UUID. Keep registry MachineGuid fallback separately labelled and do not treat it as hardware UUID.
+- Compare current AD GUID and endpoint identity against the recorded baseline. A mismatch or missing/invalid evidence fails closed.
+- A hostname reused by a different AD GUID or hardware identity must be refused until an Administrator explicitly retires the previous identity. Preserve the old identity/report lineage; never silently reassign.
+- Re-check endpoint ProductType/server role remotely. Domain controllers, member servers and unknown roles are protected by default.
+- An IP address without a previously verified hardware identity cannot be used for write-capable operations.
+
+## Read-only endpoint probe contract (transport not implemented)
+
+- The web project now defines an `IEndpointIdentityProbe` contract and a fixed PowerShell 5.1-compatible payload.
+- The payload reads computer name/domain, `Win32_ComputerSystemProduct.UUID`, and registry `MachineGuid`; it does not write files, registry values, services, tasks or policy.
+- The bounded JSON parser rejects malformed/oversized payloads and unsupported schema versions. It normalizes hardware UUID and MachineGuid separately and rejects known placeholder hardware UUIDs. Assessment also rejects observations older than five minutes or more than two minutes in the future.
+- The endpoint never supplies AD objectGUID. The assessment API requires the current AD objectGUID as a separate server-supplied value.
+- No remote transport, task staging, gMSA integration, cleanup worker or endpoint call is implemented by this contract. Do not register a fake/no-op transport or expose an enrollment endpoint until the real transport and cleanup tests exist.
+
+, which maps to `C:\\Windows\\PatchBolt\\pk-{id}`. However, the desktop `docs/REMOTE.md` describes `%TEMP%\\pk-{guid}`. This source/documentation discrepancy must be resolved before implementing the web transport; do not silently assume either path.
+- The task runs PowerShell as SYSTEM with `-ExecutionPolicy Bypass`. This is a per-process launch argument, not a persistent policy change, but its use and telemetry must be explicitly reviewed with the EDR/XDR team. No broad exclusions are acceptable.
+- The desktop runner distinguishes a stop request from confirmed task completion and avoids killing an in-flight installer. Its strict task ownership checks and cleanup verification must be preserved.
+- The desktop helper `Get-HardwareId` falls back from WMI UUID to MachineGuid as a single returned string. The web identity model intentionally separates those evidence types so MachineGuid cannot silently become hardware proof.
+
+Before web remote transport is implemented, select and document a protected temporary staging path, verify inherited and explicit ACLs on target Windows builds, and test task ownership, timeout, network-loss and residual-cleanup cases. Do not copy broad cleanup behaviour or enable remote execution until those tests pass.
+
 ## Implemented identity-baseline storage foundation (not endpoint verification)
 
 - SQLite schema version 8 stores approved hardware UUID baselines, optional MachineGuid as separately labelled weaker evidence, approver identity/time and retirement lifecycle.
