@@ -19,6 +19,11 @@ jobs:
           dotnet-version: 8.0.x
       - name: Restore
         run: dotnet restore .\PatchBolt.ai.sln
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check web JavaScript syntax
+        run: node --check .\src\PatchBolt.Web\wwwroot\app.js
       - name: Build
         run: dotnet build .\PatchBolt.ai.sln --configuration Release --no-restore
       - name: Test
