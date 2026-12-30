@@ -28,6 +28,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Port desktop patch outcome/verification semantics and concurrent failure-brake threshold rules into tested UI-independent application services.
 - [x] Port desktop endpoint preflight decision rules into pure, tested application services (server/DC/unknown role protection, pending reboot, battery, disabled services, active servicing and disk capacity).
 - [x] Port desktop installer retry, exit-code, required-update failure-brake, Windows checkpoint, multi-file not-applicable aggregation and operator-safe failure diagnostics (CI verified).
+- [x] Add fail-closed manual deployment approval and pilot gate rules, including independent approver identity and self-approval prevention (unit tests added; CI verification pending).
 
 - [ ] Extract remaining reusable endpoint/domain logic from desktop application into UI-independent, testable services.
 - [x] Add pure hardware UUID normalization and dummy OEM UUID rejection tests, keeping MachineGuid fallback labelled separately.
