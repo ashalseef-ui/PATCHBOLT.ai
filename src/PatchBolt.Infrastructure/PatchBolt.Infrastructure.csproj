@@ -4,5 +4,6 @@
     <ProjectReference Include="..\PatchBolt.Core\PatchBolt.Core.csproj" />
     <ProjectReference Include="..\PatchBolt.Application\PatchBolt.Application.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="System.DirectoryServices" Version="8.0.0" />
   </ItemGroup>
 </Project>
