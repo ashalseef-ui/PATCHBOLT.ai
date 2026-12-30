@@ -12,6 +12,7 @@
     <div class="nav-label">WORKSPACE</div>
     <a class="nav active" href="/">▦ <span>Overview</span></a>
     <a class="nav" href="#discovery" id="discovery-nav">⌕ <span>AD discovery</span></a>
+    <a class="nav" href="#audit" id="audit-nav" hidden>☷ <span>Audit history</span></a>
     <a class="nav disabled" aria-disabled="true">◫ <span>Endpoints</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">⌁ <span>Scan center</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">⇧ <span>Deployment</span><small>Later</small></a>
@@ -35,6 +36,12 @@
       <div id="discovery-message" class="discovery-message">Discovery has not been run. This preview does not add or modify devices.</div>
       <div class="import-actions"><span id="selection-count">0 selected</span><button id="import-selected" disabled>Import selected to inventory</button></div>
       <div class="table-wrap"><table><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select all discovered computers"></th><th>COMPUTER</th><th>OPERATING SYSTEM</th><th>CLASSIFICATION</th><th>LAST LOGON (UTC)</th></tr></thead><tbody id="discovered"><tr><td colspan="5" class="empty">No discovery preview yet.</td></tr></tbody></table></div>
+    </section>
+    <section class="discovery" id="audit" hidden>
+      <div class="section-head"><div><h2>Audit history</h2><p>Recent administrative and operator actions · newest first</p></div><button id="refresh-audit">↻ Refresh history</button></div>
+      <div class="audit-filters"><input id="audit-actor" type="search" maxlength="256" placeholder="Filter by account"><input id="audit-action" type="search" maxlength="128" placeholder="Filter by action"><button id="apply-audit-filter">Apply filters</button></div>
+      <div id="audit-message" class="discovery-message">Audit history is available to PatchBolt administrators.</div>
+      <div class="table-wrap"><table><thead><tr><th>TIME (UTC)</th><th>ACTOR</th><th>ACTION</th><th>RESULT</th></tr></thead><tbody id="audit-events"><tr><td colspan="4" class="empty">No audit events loaded.</td></tr></tbody></table></div>
     </section>
     <section class="section-head lower"><div><h2>Inventory</h2><p>Central inventory · newest scan first</p></div><span class="pill neutral" id="device-count">0 DEVICES</span></section>
     <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>OPERATING SYSTEM</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th></tr></thead><tbody id="devices"><tr><td colspan="5" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>

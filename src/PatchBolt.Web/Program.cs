@@ -15,6 +15,7 @@ var inventoryRepository = new SqliteInventoryRepository(databasePath);
 
 builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRepository(databasePath));
 builder.Services.AddSingleton<IInventoryRepository>(inventoryRepository);
+builder.Services.AddSingleton<IAuditReadRepository>(_ => new SqliteAuditReadRepository(databasePath));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
@@ -58,6 +59,14 @@ app.MapGet("/api/dashboard/summary", async (IDashboardService service, Cancellat
 
 app.MapGet("/api/devices", async (IDashboardService service, CancellationToken ct) =>
     Results.Ok(await service.GetDevicesAsync(ct))).RequireAuthorization(PatchBoltRoles.Viewer);
+
+app.MapGet("/api/audit", async (
+    int? take, string? actor, string? action, IAuditReadRepository repository, CancellationToken ct) =>
+{
+    if ((actor?.Length ?? 0) > 256 || (action?.Length ?? 0) > 128)
+        return Results.BadRequest(new { error = "Audit filters are too long." });
+    return Results.Ok(await repository.GetRecentAsync(take ?? 100, actor, action, ct));
+}).RequireAuthorization(PatchBoltRoles.Administrator);
 
 app.MapGet("/api/discovery/preview", async (
     HttpContext context, IConfiguration configuration, IActiveDirectoryDiscovery discovery,
@@ -108,10 +117,12 @@ app.MapPost("/api/inventory/import", async (
     }
     catch (ArgumentException ex)
     {
+        await audit.WriteAsync(actor, "Active Directory inventory import", $"Rejected: {ex.Message}", CancellationToken.None);
         return Results.BadRequest(new { error = ex.Message });
     }
     catch (InvalidOperationException ex)
     {
+        await audit.WriteAsync(actor, "Active Directory inventory import", $"Conflict: {ex.Message}", CancellationToken.None);
         return Results.Conflict(new { error = ex.Message });
     }
     catch (OperationCanceledException)

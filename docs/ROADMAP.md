@@ -6,7 +6,7 @@
 - [x] Add domain-group role policies (Viewer, Operator, Approver, Administrator).
 - [x] Add read-only Active Directory discovery preview; no endpoint write or remote execution.
 - [x] Add explicit AD-to-inventory import with a fresh AD re-query and objectGUID identity conflict protection.
-- [ ] Add durable audit history query and dashboard page for sign-in, discovery, role denial, scan, and deployment.
+- [x] Add durable audit event storage, bounded administrator-only query API, and dashboard activity view for discovery/import operations.
 - [ ] Add identity-to-role mapping integration tests against Windows/IIS.
 - [ ] Add AD discovery tests for stale records, disabled accounts, server/DC classification and malformed names.
 - [ ] Extract reusable endpoint/domain logic from desktop application into testable services.

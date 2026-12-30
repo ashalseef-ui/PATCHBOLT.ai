@@ -24,6 +24,9 @@ async function load() {
     byId('discovery-nav').hidden = !currentSession.canOperate;
     byId('preview-discovery').hidden = !currentSession.canOperate;
     byId('import-selected').hidden = !currentSession.canOperate;
+    byId('audit-nav').hidden = !currentSession.isAdministrator;
+    byId('audit').hidden = !currentSession.isAdministrator;
+    if (currentSession.isAdministrator) await loadAudit();
     if (!currentSession.canView) {
       byId('discovery-message').textContent = 'Your account is authenticated but has no Viewer role. Ask a PatchBolt administrator for access.';
       return;
@@ -116,6 +119,38 @@ async function importSelected() {
     updateSelection();
   }
 }
+async function loadAudit() {
+  if (!currentSession?.isAdministrator) return;
+  const message = byId('audit-message');
+  message.textContent = 'Loading audit events…';
+  try {
+    const params = new URLSearchParams({ take: '200' });
+    const actor = byId('audit-actor').value.trim();
+    const action = byId('audit-action').value.trim();
+    if (actor) params.set('actor', actor);
+    if (action) params.set('action', action);
+    const events = await json('/api/audit?' + params.toString());
+    const body = byId('audit-events'); body.replaceChildren();
+    for (const event of events) {
+      const row = document.createElement('tr');
+      for (const value of [new Date(event.occurredUtc).toISOString().replace('T',' ').replace('Z',''),
+        event.actor, event.action, event.outcome]) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      body.append(row);
+    }
+    if (!events.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 4; cell.className = 'empty'; cell.textContent = 'No matching audit events.';
+      row.append(cell); body.append(row);
+    }
+    message.textContent = events.length + ' event(s) shown · maximum 200 · newest first.';
+  } catch (error) { message.textContent = error.message; }
+}
+byId('refresh-audit').addEventListener('click', loadAudit);
+byId('apply-audit-filter').addEventListener('click', loadAudit);
+byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
+byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('refresh').addEventListener('click', load);
 byId('preview-discovery').addEventListener('click', previewDiscovery);
 byId('import-selected').addEventListener('click', importSelected);
