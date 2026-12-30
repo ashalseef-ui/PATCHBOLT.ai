@@ -15,8 +15,8 @@ public sealed class EndpointIdentityEnrollmentServiceTests
     public async Task Enrollment_requeries_AD_after_probe_and_saves_only_trusted_hardware_identity()
     {
         var directory = new SequenceDirectory(
-            new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"),
-            new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+            new CurrentDirectoryEndpointIdentity(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"),
+            new CurrentDirectoryEndpointIdentity(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
         var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
@@ -36,8 +36,8 @@ public sealed class EndpointIdentityEnrollmentServiceTests
     public async Task Enrollment_refuses_when_AD_identity_changes_during_probe()
     {
         var directory = new SequenceDirectory(
-            new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"),
-            new(Host, Guid.NewGuid().ToString("D"), "example.test", "CN=PC-01,DC=example,DC=test"));
+            new CurrentDirectoryEndpointIdentity(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"),
+            new CurrentDirectoryEndpointIdentity(Host, Guid.NewGuid().ToString("D"), "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
         var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
