@@ -3,6 +3,7 @@ let currentSession = null;
 let currentDiscovery = [];
 let currentHistoryHostname = null;
 let currentIdentityGuid = null;
+let currentSavedViews = [];
 async function json(url, options) {
   const response = await fetch(url, options);
   if (!response.ok) {
@@ -138,6 +139,88 @@ async function retireCurrentIdentity() {
     button.disabled = false; button.textContent = 'Retire current identity';
   }
 }
+async function loadSavedViews() {
+  if (!currentSession?.isAdministrator) return;
+  const controls = byId('saved-view-controls');
+  controls.hidden = false;
+  const views = await json('/api/inventory/views');
+  currentSavedViews = views;
+  const select = byId('saved-inventory-views');
+  const selected = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement('option');
+  placeholder.value = ''; placeholder.textContent = 'Select a shared view…'; select.append(placeholder);
+  for (const view of views) {
+    const option = document.createElement('option');
+    option.value = view.id;
+    option.textContent = view.name + ' · ' + view.createdBy;
+    select.append(option);
+  }
+  select.value = views.some(view => view.id === selected) ? selected : '';
+  byId('delete-inventory-view').disabled = !select.value;
+}
+function applySavedInventoryView(id) {
+  const view = currentSavedViews.find(item => item.id === id);
+  byId('delete-inventory-view').disabled = !view;
+  if (!view) return;
+  const filter = view.filter;
+  byId('inventory-search').value = filter.search || '';
+  byId('inventory-os').value = filter.operatingSystem || '';
+  byId('inventory-subnet').value = filter.subnet || '';
+  byId('inventory-status').value = filter.status || '';
+  byId('inventory-identity').value = filter.identityStatus || '';
+  loadDevices();
+}
+async function saveInventoryView() {
+  const name = byId('saved-view-name').value.trim();
+  if (name.length < 2 || name.length > 64) {
+    byId('saved-view-name').focus();
+    byId('saved-view-name').setCustomValidity('Enter a name between 2 and 64 characters.');
+    byId('saved-view-name').reportValidity();
+    return;
+  }
+  byId('saved-view-name').setCustomValidity('');
+  const button = byId('save-inventory-view');
+  button.disabled = true; button.textContent = 'Saving…';
+  try {
+    const saved = await json('/api/inventory/views', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        search: byId('inventory-search').value,
+        operatingSystem: byId('inventory-os').value,
+        subnet: byId('inventory-subnet').value,
+        status: byId('inventory-status').value,
+        identityStatus: byId('inventory-identity').value
+      })
+    });
+    byId('saved-view-name').value = '';
+    await loadSavedViews();
+    byId('saved-inventory-views').value = saved.id;
+    applySavedInventoryView(saved.id);
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.disabled = false; button.textContent = 'Save shared view';
+  }
+}
+async function deleteInventoryView() {
+  const id = byId('saved-inventory-views').value;
+  const view = currentSavedViews.find(item => item.id === id);
+  if (!view || !confirm('Delete the shared inventory view "' + view.name + '" for all administrators?')) return;
+  const button = byId('delete-inventory-view');
+  button.disabled = true; button.textContent = 'Deleting…';
+  try {
+    await json('/api/inventory/views/' + encodeURIComponent(id), { method: 'DELETE' });
+    await loadSavedViews();
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.textContent = 'Delete selected view';
+    button.disabled = !byId('saved-inventory-views').value;
+  }
+}
 async function load() {
   try {
     currentSession = await json('/api/session');
@@ -149,6 +232,7 @@ async function load() {
     byId('import-selected').hidden = !currentSession.canOperate;
     byId('audit-nav').hidden = !currentSession.isAdministrator;
     byId('audit').hidden = !currentSession.isAdministrator;
+    if (currentSession.isAdministrator) await loadSavedViews();
     if (currentSession.isAdministrator) await loadAudit();
     if (!currentSession.canView) {
       byId('discovery-message').textContent = 'Your account is authenticated but has no Viewer role. Ask a PatchBolt administrator for access.';
@@ -258,6 +342,9 @@ async function loadAudit() {
 byId('refresh-audit').addEventListener('click', loadAudit);
 byId('close-identity-history').addEventListener('click', () => { byId('identity-history-panel').hidden = true; });
 byId('retire-identity').addEventListener('click', retireCurrentIdentity);
+byId('saved-inventory-views').addEventListener('change', event => applySavedInventoryView(event.target.value));
+byId('save-inventory-view').addEventListener('click', saveInventoryView);
+byId('delete-inventory-view').addEventListener('click', deleteInventoryView);
 byId('apply-audit-filter').addEventListener('click', loadAudit);
 byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
