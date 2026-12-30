@@ -33,6 +33,9 @@ public sealed class DomainGroupAuthorizationHandler(IConfigurationGroups groups)
             [PatchBoltRoles.Administrator] = [PatchBoltRoles.Administrator]
         };
 
+    public static IReadOnlyList<string> GetInheritedRoles(string role) =>
+        RoleHierarchy.TryGetValue(role, out var inherited) ? inherited : [role];
+
     protected override Task HandleRequirementAsync(
         AuthorizationHandlerContext context, DomainGroupRequirement requirement)
     {
@@ -41,9 +44,7 @@ public sealed class DomainGroupAuthorizationHandler(IConfigurationGroups groups)
             context.User is not WindowsPrincipal principal)
             return Task.CompletedTask;
 
-        var roles = RoleHierarchy.TryGetValue(requirement.Role, out var inherited)
-            ? inherited : [requirement.Role];
-        if (roles.SelectMany(groups.GetGroups).Any(group => principal.IsInRole(group)))
+        if (GetInheritedRoles(requirement.Role).SelectMany(groups.GetGroups).Any(group => principal.IsInRole(group)))
             context.Succeed(requirement);
         return Task.CompletedTask;
     }
