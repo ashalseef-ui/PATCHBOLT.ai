@@ -22,6 +22,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Define agentless remote execution trust boundary, gMSA/IIS delegation model, EDR review and cleanup acceptance gate.
 - [x] Add fail-closed endpoint identity assessment rules, separating hardware UUID proof from MachineGuid fallback.
 - [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.
+- [x] Define manual job type/state transition rules and cancellation semantics with tests.
 - [ ] Add manual scan workflow (online/offline), job ownership, progress, cancellation, audit and verified cleanup.
 - [ ] Add package repository, provenance, Microsoft Authenticode/hash verification and repository integrity tests.
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
