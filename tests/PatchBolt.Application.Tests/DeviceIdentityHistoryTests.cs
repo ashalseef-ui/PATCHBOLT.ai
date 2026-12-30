@@ -33,7 +33,7 @@ public sealed class DeviceIdentityHistoryTests
                 new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate, Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
             Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
             foreach (var suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -53,7 +53,7 @@ public sealed class DeviceIdentityHistoryTests
                 new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate, Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
             Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
             foreach (var suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
