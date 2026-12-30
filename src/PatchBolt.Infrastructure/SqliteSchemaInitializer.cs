@@ -259,6 +259,19 @@ public static class SqliteSchemaInitializer
                 packages.ExecuteNonQuery();
             }
 
+            if (currentVersion < 7)
+            {
+                EnsureDeviceColumn(connection, transaction, "operating_system_version", "TEXT NOT NULL DEFAULT ''");
+                using var versionSeven = connection.CreateCommand();
+                versionSeven.Transaction = transaction;
+                versionSeven.CommandText = """
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (7, $applied);
+                    """;
+                versionSeven.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                versionSeven.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
