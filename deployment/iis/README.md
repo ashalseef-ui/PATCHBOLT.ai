@@ -1,15 +1,16 @@
-# Windows Server / IIS deployment (foundation)
+# Windows Server / IIS deployment (current foundation)
 
-This is a deployment outline, not a production approval checklist.
+This guide describes the current web foundation and its deployment prerequisites. It is not a production approval checklist. Scan, package acquisition, deployment and restart workflows are not implemented and must remain unavailable.
 
 ## Requirements
 
-- Windows Server supported by the .NET 8 Hosting Bundle.
-- IIS with the ASP.NET Core Hosting Bundle installed.
+- Supported Windows Server with the .NET 8 Hosting Bundle installed.
+- IIS with the ASP.NET Core Hosting Bundle.
 - HTTPS binding with a certificate trusted by managed administrator workstations.
-- Windows Authentication enabled; Anonymous Authentication disabled.
-- A dedicated IIS application-pool identity with read/write access only to the PatchBolt data directory.
-- Network firewall rules limited to the management VLANs and required endpoint management protocols.
+- Windows Authentication enabled; Anonymous Authentication disabled for the application.
+- A dedicated IIS application-pool identity. Do not run the pool as Domain Admin or Local System.
+- Network access limited to administrator management VLANs and the domain services needed for read-only AD discovery.
+- Four or more administrators can use separate Windows accounts and browsers against the same hosted instance; do not share a login or local database copies.
 
 ## Publish
 
@@ -23,20 +24,39 @@ dotnet publish .\src\PatchBolt.Web\PatchBolt.Web.csproj -c Release -o .\publish
 
 Deploy the published output to an IIS site configured for ASP.NET Core hosting. Create a dedicated application pool with **No Managed Code**. Configure the site's HTTPS binding and Windows Authentication. Do not expose the site to the public internet.
 
-## Data directory
+## Data directory and permissions
 
 By default, the database is created at:
 
 `C:\ProgramData\PatchBolt.ai\patchbolt.db`
 
-Grant Modify access to the dedicated application-pool identity and Administrators only. Do not grant broad Users/Everyone access. Back up the database using a consistent SQLite backup procedure.
+Grant Modify access to the dedicated application-pool identity and Administrators only. Do not grant broad Users/Everyone access. Protect the database, WAL and SHM files with the same ACL. Use a consistent SQLite backup procedure and test restore before production use. Define retention and backup ownership.
 
 ## Authentication and authorization
 
-The initial web host expects IIS Windows Authentication and requires an authenticated principal for API routes. This foundation does not yet implement the final PatchBolt role model. Before enabling operational actions, add explicit roles (Viewer, Operator, Approver, Administrator), group mapping, deny-by-default authorization, session protections, and audit coverage for every sensitive action. Never treat "domain authenticated" as equivalent to "authorized to deploy patches".
+IIS Windows Authentication supplies each administrator's individual Windows identity. The application uses server-side role mapping for Viewer, Operator, Approver and Administrator. Role mapping is deny-by-default. Configure real domain groups in a protected server-side appsettings file or another approved configuration provider; never commit production group names or infrastructure details to this public repository.
 
-## Current limitations
+The application pool needs only the directory read permissions required for computer-object enumeration under the configured LDAP search base. Do not grant Domain Admin. Verify group nesting and cross-domain trust behaviour in the actual domain before onboarding administrators.
 
-- Dashboard is backed by a central SQLite database, initially empty.
-- No AD discovery, remote scan, package acquisition, deployment, reboot, or endpoint write action is implemented in this web project yet.
-- Existing WinForms static state and local-user credential persistence must not be reused in a multi-user server process.
+The health endpoint is anonymous and returns only application liveness. The UI and operational APIs require authentication and role authorization. The audit API and identity-history/retirement functions are Administrator-only.
+
+## Current available operations
+
+- Read-only Active Directory discovery preview.
+- Explicit selection and import of AD computer objects after a fresh server-side AD query.
+- Central inventory search and filters, including grouping by subnet, OS, patch status and identity state.
+- Administrator-only audit history and AD identity history.
+- Explicit Administrator identity retirement before a hostname can be associated with a different AD object GUID.
+
+Identity retirement clears patch state and network metadata for the hostname and preserves the old AD identity in history. It does not archive old package/report data because the web platform does not yet have the desktop package/report repository. Independent physical endpoint identity verification is not implemented.
+
+## Not yet available
+
+- Remote endpoint identity verification.
+- Manual online/offline scan.
+- Central package repository and package signature/hash verification.
+- Manual deployment, approval gates, server protection, pilot/failure brake, restart or post-restart verification.
+- Complete audit lifecycle for future scan/deploy jobs.
+- Production backup/restore drill, audit retention/export, central log forwarding and EDR/XDR security review.
+
+Do not enable or expose endpoint operations until their full desktop-parity safety controls, audit, cancellation, ownership, cleanup and Windows integration tests are implemented and accepted.
