@@ -18,7 +18,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add inventory grouping by subnet, OS, patch status and identity state.
 - [x] Add administrator-shared saved inventory views with persistent filters and audit events.
 - [x] Add AD identity lifecycle history, hostname-reuse retirement/reset, schema backfill and administrator-only history API.
-- [ ] Extract reusable endpoint/domain logic from desktop application into UI-independent, testable services.
+- [x] Port desktop update classification, install-order ranking, required-update gate, numeric KB ordering and KB5001716 standalone-deployment exclusion into tested UI-independent application rules.
+- [ ] Extract remaining reusable endpoint/domain logic from desktop application into UI-independent, testable services.
 - [x] Add pure hardware UUID normalization and dummy OEM UUID rejection tests, keeping MachineGuid fallback labelled separately.
 - [x] Define agentless remote execution trust boundary, gMSA/IIS delegation model, EDR review and cleanup acceptance gate.
 - [x] Add fail-closed endpoint identity assessment rules, separating hardware UUID proof from MachineGuid fallback.
