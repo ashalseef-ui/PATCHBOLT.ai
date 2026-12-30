@@ -1,0 +1,38 @@
+using System.Text;
+using PatchBolt.Core;
+
+namespace PatchBolt.Application;
+
+public static class InventoryCsvFormatter
+{
+    public static byte[] Format(IReadOnlyList<Device> devices)
+    {
+        ArgumentNullException.ThrowIfNull(devices);
+        var builder = new StringBuilder();
+        builder.AppendLine("Hostname,OperatingSystem,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus");
+        foreach (var device in devices)
+        {
+            AppendCell(builder, device.Hostname); builder.Append(',');
+            AppendCell(builder, device.OperatingSystem); builder.Append(',');
+            AppendCell(builder, device.IpAddress); builder.Append(',');
+            AppendCell(builder, device.Subnet); builder.Append(',');
+            AppendCell(builder, device.Status); builder.Append(',');
+            AppendCell(builder, device.LastScanUtc?.ToUniversalTime().ToString("O") ?? ""); builder.Append(',');
+            AppendCell(builder, device.ObjectGuid); builder.Append(',');
+            AppendCell(builder, device.IdentityStatus);
+            builder.AppendLine();
+        }
+        return new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetBytes(builder.ToString());
+    }
+
+    private static void AppendCell(StringBuilder builder, string? value)
+    {
+        value ??= string.Empty;
+        var firstMeaningful = value.TrimStart(' ', '\t', '\r', '\n');
+        if (value.Length > 0 &&
+            (firstMeaningful.Length == 0 || firstMeaningful[0] is '=' or '+' or '-' or '@' ||
+             value[0] is '\t' or '\r' or '\n'))
+            value = "'" + value;
+        builder.Append('"').Append(value.Replace("\"", "\"\"", StringComparison.Ordinal)).Append('"');
+    }
+}
