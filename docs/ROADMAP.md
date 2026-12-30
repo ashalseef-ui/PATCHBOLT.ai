@@ -51,7 +51,11 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 
 - [x] Add SQLite integrity/schema and package-storage write readiness endpoint with fail-closed dependency checks and automated tests (CI verified).
 - [x] Validate backup/restore PowerShell syntax automatically in Windows CI (CI verified).
-- [ ] Add database/package-storage readiness, desktop-parity reporting, backup/restore, health monitoring, EDR review and operational hardening.
+- [x] Add IIS-stopped backup script with SHA-256 manifest and path-separation safeguards (Windows CI syntax verified).
+- [x] Add explicit restore script with manifest hash verification, pre-restore rollback copy and fail-closed IIS behavior after restore failure (Windows CI syntax verified).
+- [x] Document backup/restore prerequisites, commands, recovery behavior and required restore-drill checks.
+- [ ] Complete a controlled restore drill on the target Windows Server/IIS build and validate filesystem ACLs, backup encryption, retention, off-host copies and recovery objectives.
+- [ ] Complete production EDR/XDR review, database/package ACL review, desktop-parity reporting and four-admin operational acceptance.
 - [ ] Consider automation only after every manual workflow and operational acceptance gate in DESKTOP-PARITY.md passes and the owner explicitly authorizes it.
 
 No endpoint operation should be exposed until the corresponding authorization, audit, safety, cancellation, cleanup and integration tests exist. No automatic scheduling or unattended deployment is in scope before manual acceptance.
