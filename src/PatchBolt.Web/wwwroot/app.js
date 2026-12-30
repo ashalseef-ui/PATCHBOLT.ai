@@ -221,6 +221,43 @@ async function deleteInventoryView() {
     button.disabled = !byId('saved-inventory-views').value;
   }
 }
+async function loadJobs() {
+  if (!currentSession?.canOperate) return;
+  const message = byId('jobs-message');
+  message.textContent = 'Loading your recent manual job records…';
+  try {
+    const jobs = await json('/api/jobs?take=50');
+    const body = byId('job-events'); body.replaceChildren();
+    for (const job of jobs) {
+      const row = document.createElement('tr');
+      const targets = job.targets || [];
+      const progress = targets.length
+        ? Math.round(targets.reduce((sum, target) => sum + (target.progressPercent || 0), 0) / targets.length)
+        : 0;
+      const values = [
+        new Date(job.createdUtc).toISOString().replace('T',' ').replace('Z',''),
+        job.id,
+        job.type,
+        job.state,
+        job.requestedBy,
+        targets.length + ' target(s) · ' + progress + '% reported',
+        job.outcome || 'Queue record only'
+      ];
+      for (const value of values) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      body.append(row);
+    }
+    if (!jobs.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No manual job records found.';
+      row.append(cell); body.append(row);
+    }
+    message.textContent = jobs.length + ' job(s) shown · maximum 50 · newest first. Queue records do not indicate endpoint execution.';
+  } catch (error) {
+    message.textContent = error.message;
+  }
+}
 async function load() {
   try {
     currentSession = await json('/api/session');
@@ -231,9 +268,12 @@ async function load() {
     byId('preview-discovery').hidden = !currentSession.canOperate;
     byId('import-selected').hidden = !currentSession.canOperate;
     byId('audit-nav').hidden = !currentSession.isAdministrator;
+    byId('jobs-nav').hidden = !currentSession.canOperate;
+    byId('jobs').hidden = !currentSession.canOperate;
     byId('audit').hidden = !currentSession.isAdministrator;
     if (currentSession.isAdministrator) await loadSavedViews();
     if (currentSession.isAdministrator) await loadAudit();
+    if (currentSession.canOperate) await loadJobs();
     if (!currentSession.canView) {
       byId('discovery-message').textContent = 'Your account is authenticated but has no Viewer role. Ask a PatchBolt administrator for access.';
       return;
@@ -340,6 +380,7 @@ async function loadAudit() {
   } catch (error) { message.textContent = error.message; }
 }
 byId('refresh-audit').addEventListener('click', loadAudit);
+byId('refresh-jobs').addEventListener('click', loadJobs);
 byId('close-identity-history').addEventListener('click', () => { byId('identity-history-panel').hidden = true; });
 byId('retire-identity').addEventListener('click', retireCurrentIdentity);
 byId('saved-inventory-views').addEventListener('change', event => applySavedInventoryView(event.target.value));
