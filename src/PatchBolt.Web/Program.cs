@@ -9,9 +9,12 @@ var builder = WebApplication.CreateBuilder(args);
 var dataDirectory = builder.Configuration["PatchBolt:DataDirectory"]
     ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PatchBolt.ai");
 var databasePath = Path.Combine(dataDirectory, "patchbolt.db");
+// Initialize the inventory schema before the web host accepts requests, so concurrent
+// first requests cannot race the SQLite schema migration.
+var inventoryRepository = new SqliteInventoryRepository(databasePath);
 
 builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRepository(databasePath));
-builder.Services.AddSingleton<IInventoryRepository>(_ => new SqliteInventoryRepository(databasePath));
+builder.Services.AddSingleton<IInventoryRepository>(inventoryRepository);
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
