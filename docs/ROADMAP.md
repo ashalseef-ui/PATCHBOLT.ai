@@ -12,7 +12,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Modularize inventory, discovery and audit API route registration into focused endpoint modules.
 - [x] Audit authenticated authorization denials without weakening deny-by-default behavior.
 - [x] Add deterministic role-inheritance unit tests, including unknown-role deny-by-default behavior.
-- [ ] Add identity-to-role mapping integration tests against Windows/IIS and real domain group nesting.
+- [x] Test server-configured role-to-domain-group mapping and deny-by-default empty configuration.
+- [ ] Add end-to-end identity-to-role integration tests against Windows/IIS and real nested domain groups.
 - [x] Add AD discovery rule tests for stale records, disabled accounts, server/DC classification and malformed names.
 - [x] Add inventory search and composable filters for hostname/IP, OS, subnet, patch status and identity status (application service, API validation and tests).
 - [x] Add inventory grouping by subnet, OS, patch status and identity state.
