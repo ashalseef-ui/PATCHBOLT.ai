@@ -14,6 +14,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared,
+            ForeignKeys = true,
             DefaultTimeout = 10
         }.ToString();
         SqliteSchemaInitializer.Initialize(databasePath);
