@@ -105,7 +105,7 @@ public static class ManualJobEndpoints
 
         app.MapGet("/api/jobs/{id}", async (
             string id, HttpContext context, IManualJobRepository jobs,
-            IAuthorizationService authorization, CancellationToken ct) =>
+            IAuthorizationService authorization, IAuditWriter audit, CancellationToken ct) =>
         {
             var job = await jobs.GetAsync(id, ct);
             if (job is null) return Results.NotFound();
@@ -113,8 +113,8 @@ public static class ManualJobEndpoints
             var actor = context.User.Identity?.Name ?? "Unknown";
             if (!ManualJobAccessRules.CanAccess(job.RequestedBy, actor, administrator.Succeeded))
             {
-                // Record denied cross-requester access without disclosing job details.
-                // The caller receives only a generic forbidden response.
+                await audit.WriteAsync(actor, "Manual job access denied",
+                    $"Read denied for job {job.Id}; requester ownership mismatch.", ct);
                 return Results.Forbid();
             }
             return Results.Ok(job);
