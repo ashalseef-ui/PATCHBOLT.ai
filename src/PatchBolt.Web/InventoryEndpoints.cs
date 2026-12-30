@@ -25,6 +25,40 @@ public static class InventoryEndpoints
             return Results.Ok(await repository.GetByHostnameAsync(hostname, ct));
         }).RequireAuthorization(PatchBoltRoles.Administrator);
 
+        app.MapPost("/api/inventory/retire-identity", async (
+            RetireIdentityRequest request, HttpContext context, IInventoryRepository repository,
+            IAuditWriter audit, CancellationToken ct) =>
+        {
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            try
+            {
+                var retired = await repository.RetireIdentityAsync(
+                    request.Hostname, request.ExpectedObjectGuid, ct);
+                if (!retired)
+                    return Results.Conflict(new { error = "The current endpoint identity no longer matches the supplied AD object GUID. Refresh inventory before retrying." });
+
+                await audit.WriteAsync(actor, "Endpoint identity retired",
+                    $"Hostname {request.Hostname}; previous AD identity retired; awaiting explicit re-import.", ct);
+                return Results.Ok(new { retired = true, hostname = request.Hostname });
+            }
+            catch (ArgumentException ex)
+            {
+                await audit.WriteAsync(actor, "Endpoint identity retirement", $"Rejected: {ex.Message}", CancellationToken.None);
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (OperationCanceledException)
+            {
+                await audit.WriteAsync(actor, "Endpoint identity retirement", "Cancelled", CancellationToken.None);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                await audit.WriteAsync(actor, "Endpoint identity retirement",
+                    $"Failed: {ex.GetType().Name}", CancellationToken.None);
+                throw;
+            }
+        }).RequireAuthorization(PatchBoltRoles.Administrator);
+
         app.MapPost("/api/inventory/import", async (
             ImportInventoryRequest request, HttpContext context, IConfiguration configuration,
             IActiveDirectoryDiscovery discovery, IInventoryImportService importer,
@@ -72,3 +106,4 @@ public static class InventoryEndpoints
 }
 
 public sealed record ImportInventoryRequest(IReadOnlyList<string> ObjectGuids);
+public sealed record RetireIdentityRequest(string Hostname, string ExpectedObjectGuid);
