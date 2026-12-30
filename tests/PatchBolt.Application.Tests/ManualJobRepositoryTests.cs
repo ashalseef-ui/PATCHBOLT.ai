@@ -130,7 +130,8 @@ public sealed class ManualJobRepositoryTests
             Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 101, "Invalid percentage", CancellationToken.None));
 
             var loaded = await repository.GetAsync(job.Id, CancellationToken.None);
-            var target = Assert.Single(Assert.NotNull(loaded).Targets);
+            Assert.NotNull(loaded);
+            var target = Assert.Single(loaded!.Targets);
             Assert.Equal(37, target.ProgressPercent);
             Assert.Equal("Checking Windows Update Agent", target.ProgressMessage);
 
