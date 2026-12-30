@@ -35,9 +35,10 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 ($search IS NULL OR
                     hostname LIKE $search ESCAPE '\' OR
                     operating_system LIKE $search ESCAPE '\' OR
+                    operating_system_version LIKE $search ESCAPE '\' OR
                     ip_address LIKE $search ESCAPE '\' OR
                     subnet LIKE $search ESCAPE '\')
-                AND ($operatingSystem IS NULL OR operating_system LIKE $operatingSystem ESCAPE '\')
+                AND ($operatingSystem IS NULL OR operating_system LIKE $operatingSystem ESCAPE '\' OR operating_system_version LIKE $operatingSystem ESCAPE '\')
                 AND ($subnet IS NULL OR subnet LIKE $subnet ESCAPE '\')
                 AND ($status IS NULL OR status LIKE $status ESCAPE '\')
                 AND ($identityStatus IS NULL OR identity_status LIKE $identityStatus ESCAPE '\')
