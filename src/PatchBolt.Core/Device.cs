@@ -6,7 +6,11 @@ public sealed record Device(
     string IpAddress,
     string Subnet,
     string Status,
-    DateTimeOffset? LastScanUtc);
+    DateTimeOffset? LastScanUtc,
+    string ObjectGuid = "",
+    string DistinguishedName = "",
+    DateTimeOffset? LastDiscoveredUtc = null,
+    string IdentityStatus = "Unverified");
 
 public sealed record DashboardSummary(
     int TotalDevices,

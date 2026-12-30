@@ -1,9 +1,19 @@
 const byId = id => document.getElementById(id);
 let currentSession = null;
-async function json(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(response.status === 403 ? 'Your domain account is not assigned the required PatchBolt role.' : 'Request failed: ' + response.status);
+let currentDiscovery = [];
+async function json(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    let detail = '';
+    try { detail = (await response.json()).error || ''; } catch { }
+    throw new Error(detail || (response.status === 403 ? 'Your domain account is not assigned the required PatchBolt role.' : 'Request failed: ' + response.status));
+  }
   return response.json();
+}
+function updateSelection() {
+  const selected = document.querySelectorAll('.discovery-select:checked').length;
+  byId('selection-count').textContent = selected + ' selected';
+  byId('import-selected').disabled = selected === 0 || !currentSession?.canOperate;
 }
 async function load() {
   try {
@@ -13,6 +23,7 @@ async function load() {
       currentSession.canOperate ? 'PatchBolt operator' : currentSession.canView ? 'PatchBolt viewer' : 'Authenticated · no assigned role';
     byId('discovery-nav').hidden = !currentSession.canOperate;
     byId('preview-discovery').hidden = !currentSession.canOperate;
+    byId('import-selected').hidden = !currentSession.canOperate;
     if (!currentSession.canView) {
       byId('discovery-message').textContent = 'Your account is authenticated but has no Viewer role. Ask a PatchBolt administrator for access.';
       return;
@@ -50,30 +61,66 @@ async function previewDiscovery() {
   message.textContent = 'Reading computer objects from the configured Active Directory search base. No endpoint connections or changes are made.';
   try {
     const result = await json('/api/discovery/preview');
+    currentDiscovery = result.computers;
     message.textContent = result.totalWindowsComputers + ' Windows computer objects · ' +
       result.workstations + ' workstations · ' + result.servers + ' member servers · ' +
       result.domainControllers + ' domain controllers · ' + result.skippedStaleOrUnsupported +
-      ' stale or unsupported records skipped. Preview only; nothing imported.';
+      ' stale or unsupported records skipped. Select computers to import; AD is re-queried before import.';
     const body = byId('discovered'); body.replaceChildren();
-    for (const pc of result.computers) {
+    for (const pc of currentDiscovery) {
       const row = document.createElement('tr');
+      const selectCell = document.createElement('td');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox'; checkbox.className = 'discovery-select';
+      checkbox.value = pc.objectGuid; checkbox.disabled = !pc.objectGuid;
+      checkbox.addEventListener('change', updateSelection); selectCell.append(checkbox); row.append(selectCell);
       const lastLogon = pc.lastLogonUtc ? new Date(pc.lastLogonUtc).toISOString().replace('T',' ').replace('Z','') : 'Unknown';
       for (const value of [pc.name, pc.operatingSystem, pc.role, lastLogon]) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
       body.append(row);
     }
-    if (!result.computers.length) {
+    if (!currentDiscovery.length) {
       const row = document.createElement('tr'), cell = document.createElement('td');
-      cell.colSpan = 4; cell.className = 'empty'; cell.textContent = 'No eligible computer objects found.';
+      cell.colSpan = 5; cell.className = 'empty'; cell.textContent = 'No eligible computer objects found.';
       row.append(cell); body.append(row);
     }
+    byId('select-all').checked = false;
+    updateSelection();
   } catch (error) {
     message.textContent = error.message;
   } finally {
     button.disabled = false; button.textContent = 'Preview discovery';
   }
 }
+async function importSelected() {
+  const selected = [...document.querySelectorAll('.discovery-select:checked')].map(x => x.value);
+  if (!selected.length) return;
+  if (!confirm('Import ' + selected.length + ' selected Active Directory computer(s) into the central inventory?')) return;
+  const button = byId('import-selected');
+  button.disabled = true; button.textContent = 'Importing…';
+  try {
+    const result = await json('/api/inventory/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ objectGuids: selected })
+    });
+    byId('discovery-message').textContent = 'Import complete: ' + result.imported + ' added, ' +
+      result.updated + ' updated, ' + result.conflicts.length + ' identity conflict(s). ' +
+      (result.conflicts.length ? result.conflicts.join(' ') : '');
+    await load();
+  } catch (error) {
+    byId('discovery-message').textContent = error.message;
+  } finally {
+    button.textContent = 'Import selected to inventory';
+    updateSelection();
+  }
+}
 byId('refresh').addEventListener('click', load);
 byId('preview-discovery').addEventListener('click', previewDiscovery);
+byId('import-selected').addEventListener('click', importSelected);
+byId('select-all').addEventListener('change', event => {
+  document.querySelectorAll('.discovery-select:not(:disabled)').forEach(box => { box.checked = event.target.checked; });
+  updateSelection();
+});
 load();

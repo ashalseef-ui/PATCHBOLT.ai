@@ -46,6 +46,24 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
             );
             """;
         command.ExecuteNonQuery();
+        EnsureColumn(connection, "object_guid", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "distinguished_name", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(connection, "last_discovered_utc", "TEXT NULL");
+        EnsureColumn(connection, "identity_status", "TEXT NOT NULL DEFAULT 'Unverified'");
+    }
+
+    private static void EnsureColumn(SqliteConnection connection, string name, string definition)
+    {
+        using var check = connection.CreateCommand();
+        check.CommandText = "PRAGMA table_info(devices);";
+        using var reader = check.ExecuteReader();
+        while (reader.Read())
+            if (string.Equals(reader.GetString(1), name, StringComparison.OrdinalIgnoreCase))
+                return;
+        reader.Close();
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE devices ADD COLUMN {name} {definition};";
+        alter.ExecuteNonQuery();
     }
 
     public async Task<IReadOnlyList<Device>> GetDevicesAsync(CancellationToken cancellationToken)
@@ -55,7 +73,8 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT hostname, operating_system, ip_address, subnet, status, last_scan_utc
+            SELECT hostname, operating_system, ip_address, subnet, status, last_scan_utc,
+                   object_guid, distinguished_name, last_discovered_utc, identity_status
             FROM devices ORDER BY hostname COLLATE NOCASE;
             """;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -64,8 +83,12 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
             DateTimeOffset? scan = reader.IsDBNull(5)
                 ? null
                 : DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture);
+            DateTimeOffset? discovered = reader.IsDBNull(8)
+                ? null
+                : DateTimeOffset.Parse(reader.GetString(8), System.Globalization.CultureInfo.InvariantCulture);
             result.Add(new Device(reader.GetString(0), reader.GetString(1), reader.GetString(2),
-                reader.GetString(3), reader.GetString(4), scan));
+                reader.GetString(3), reader.GetString(4), scan, reader.GetString(6),
+                reader.GetString(7), discovered, reader.GetString(9)));
         }
         return result;
     }

@@ -11,6 +11,8 @@ var dataDirectory = builder.Configuration["PatchBolt:DataDirectory"]
 var databasePath = Path.Combine(dataDirectory, "patchbolt.db");
 
 builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRepository(databasePath));
+builder.Services.AddSingleton<IInventoryRepository>(_ => new SqliteInventoryRepository(databasePath));
+builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddSingleton<IActiveDirectoryDiscovery, ActiveDirectoryDiscovery>();
@@ -76,11 +78,54 @@ app.MapGet("/api/discovery/preview", async (
     catch (Exception ex)
     {
         await audit.WriteAsync(actor, "Active Directory discovery preview",
-            $"Failed: {ex.GetType().Name}: {ex.Message}", CancellationToken.None);
+            $"Failed: {ex.GetType().Name}", CancellationToken.None);
+        throw;
+    }
+}).RequireAuthorization(PatchBoltRoles.Operator);
+
+app.MapPost("/api/inventory/import", async (
+    ImportInventoryRequest request, HttpContext context, IConfiguration configuration,
+    IActiveDirectoryDiscovery discovery, IInventoryImportService importer,
+    IAuditWriter audit, CancellationToken ct) =>
+{
+    var actor = context.User.Identity?.Name ?? "Unknown";
+    if (request.ObjectGuids is null || request.ObjectGuids.Count is < 1 or > 5000)
+        return Results.BadRequest(new { error = "Select between 1 and 5,000 directory computers." });
+
+    try
+    {
+        // Re-query AD at import time. Never trust stale browser-supplied names or attributes.
+        var preview = await discovery.PreviewAsync(
+            configuration["Discovery:SearchBase"] ?? "",
+            configuration.GetValue("Discovery:StaleDays", 90), ct);
+        var result = await importer.ImportSelectedAsync(preview.Computers, request.ObjectGuids, ct);
+        await audit.WriteAsync(actor, "Active Directory inventory import",
+            $"Imported {result.Imported}; updated {result.Updated}; conflicts {result.Conflicts.Count}.", ct);
+        return Results.Ok(result);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Conflict(new { error = ex.Message });
+    }
+    catch (OperationCanceledException)
+    {
+        await audit.WriteAsync(actor, "Active Directory inventory import", "Cancelled", CancellationToken.None);
+        throw;
+    }
+    catch (Exception ex)
+    {
+        await audit.WriteAsync(actor, "Active Directory inventory import",
+            $"Failed: {ex.GetType().Name}", CancellationToken.None);
         throw;
     }
 }).RequireAuthorization(PatchBoltRoles.Operator);
 
 app.Run();
+
+public sealed record ImportInventoryRequest(IReadOnlyList<string> ObjectGuids);
 
 public partial class Program { }
