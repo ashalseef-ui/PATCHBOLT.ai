@@ -272,6 +272,42 @@ public static class SqliteSchemaInitializer
                 versionSeven.ExecuteNonQuery();
             }
 
+            if (currentVersion < 8)
+            {
+                using var identityBaselines = connection.CreateCommand();
+                identityBaselines.Transaction = transaction;
+                identityBaselines.CommandText = """
+                    CREATE TABLE IF NOT EXISTS endpoint_identity_baselines (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        hostname TEXT NOT NULL COLLATE NOCASE,
+                        ad_object_guid TEXT NOT NULL,
+                        hardware_uuid TEXT NOT NULL,
+                        machine_guid TEXT NULL,
+                        approved_by TEXT NOT NULL,
+                        approved_utc TEXT NOT NULL,
+                        retired_by TEXT NULL,
+                        retired_utc TEXT NULL,
+                        lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('Current', 'Retired'))
+                    );
+
+                    CREATE UNIQUE INDEX IF NOT EXISTS ux_endpoint_identity_current_hostname
+                    ON endpoint_identity_baselines(hostname COLLATE NOCASE)
+                    WHERE lifecycle_state = 'Current';
+
+                    CREATE UNIQUE INDEX IF NOT EXISTS ux_endpoint_identity_current_ad_guid
+                    ON endpoint_identity_baselines(ad_object_guid)
+                    WHERE lifecycle_state = 'Current';
+
+                    CREATE INDEX IF NOT EXISTS ix_endpoint_identity_history_hostname
+                    ON endpoint_identity_baselines(hostname COLLATE NOCASE, approved_utc DESC);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (8, $applied);
+                    """;
+                identityBaselines.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                identityBaselines.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }

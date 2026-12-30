@@ -16,6 +16,7 @@ var inventoryRepository = new SqliteInventoryRepository(databasePath);
 
 builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRepository(databasePath));
 builder.Services.AddSingleton<IInventoryRepository>(inventoryRepository);
+builder.Services.AddSingleton<IEndpointIdentityBaselineRepository>(_ => new SqliteEndpointIdentityBaselineRepository(databasePath));
 builder.Services.AddSingleton<IAuditReadRepository>(_ => new SqliteAuditReadRepository(databasePath));
 builder.Services.AddSingleton<IDeviceIdentityHistoryReadRepository>(_ => new SqliteDeviceIdentityHistoryReadRepository(databasePath));
 builder.Services.AddSingleton<ISavedInventoryViewRepository>(_ => new SqliteSavedInventoryViewRepository(databasePath));
