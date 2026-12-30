@@ -41,7 +41,7 @@ Restore is destructive and requires the explicit `-ConfirmRestore` switch. Revie
   -ConfirmRestore
 ```
 
-The restore script validates every backup file against the manifest before stopping IIS. It then makes a pre-restore copy of the current data, mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore. If restore fails, preserve both the backup and pre-restore copy for recovery.
+The restore script validates every backup file against the manifest before stopping IIS. It then makes a pre-restore copy of the current data, mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore and verification succeeds. If restore or verification fails, the pool is intentionally left stopped; preserve both the backup and pre-restore copy and review the failure before recovery.
 
 ## Required restore drill
 
