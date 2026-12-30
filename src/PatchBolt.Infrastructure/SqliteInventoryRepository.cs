@@ -20,7 +20,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
         SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    public async Task<InventoryImportResult>    public async Task<InventoryImportResult> ImportAsync(
+    public async Task<InventoryImportResult> ImportAsync(
         IReadOnlyList<DiscoveredComputer> computers, CancellationToken cancellationToken)
     {
         var imported = 0;

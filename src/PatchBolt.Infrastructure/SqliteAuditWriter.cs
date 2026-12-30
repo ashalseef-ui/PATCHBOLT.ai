@@ -21,7 +21,7 @@ public sealed class SqliteAuditWriter : IAuditWriter
         SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    public async Task WriteAsync    public async Task WriteAsync(string actor, string action, string outcome, CancellationToken cancellationToken)
+    public async Task WriteAsync(string actor, string action, string outcome, CancellationToken cancellationToken)
     {
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);

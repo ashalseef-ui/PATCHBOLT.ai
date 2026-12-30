@@ -21,7 +21,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    public async Task<IReadOnlyList<Device>>    public async Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken)
     {
         var result = new List<Device>();
         await using var connection = new SqliteConnection(_connectionString);

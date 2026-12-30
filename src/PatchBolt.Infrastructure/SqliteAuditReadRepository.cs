@@ -20,7 +20,7 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
         SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    public async Task<IReadOnlyList<AuditEvent>>    public async Task<IReadOnlyList<AuditEvent>> GetRecentAsync(
+    public async Task<IReadOnlyList<AuditEvent>> GetRecentAsync(
         int take, string? actor, string? action, CancellationToken cancellationToken)
     {
         take = Math.Clamp(take, 1, 200);
