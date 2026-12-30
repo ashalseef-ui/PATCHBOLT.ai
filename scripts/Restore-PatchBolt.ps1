@@ -62,6 +62,7 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $rollback = Join-Path $rollbackRoot "PatchBolt-before-restore-$stamp"
 New-Item -ItemType Directory -Path $rollback -Force | Out-Null
 $poolStarted = $false
+$restoreSucceeded = $false
 try {
     $pool = Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop
     $poolStarted = $pool.Value -eq 'Started'
@@ -100,10 +101,11 @@ try {
             throw "Restored file verification failed: $($entry.Path)"
         }
     }
+    $restoreSucceeded = $true
     Write-Output "Restore and SHA-256 verification completed. Pre-restore copy: $rollback"
 }
 finally {
-    if ($poolStarted) {
+    if ($poolStarted -and $restoreSucceeded) {
         Start-WebAppPool -Name $AppPoolName
         $deadline = (Get-Date).AddMinutes(2)
         do {
@@ -111,5 +113,8 @@ finally {
             $state = (Get-WebAppPoolState -Name $AppPoolName).Value
         } while ($state -ne 'Started' -and (Get-Date) -lt $deadline)
         if ($state -ne 'Started') { throw "IIS application pool '$AppPoolName' did not restart." }
+    }
+    elseif ($poolStarted) {
+        Write-Warning "Restore failed. IIS application pool '$AppPoolName' is intentionally left stopped. Review the error and pre-restore copy before recovery."
     }
 }
