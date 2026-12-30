@@ -108,7 +108,7 @@ public sealed class ManualJobRepositoryTests
             }
 
             var results = await Task.WhenAll(TryCreate(firstRepository), TryCreate(secondRepository));
-            Assert.Single(results.Where(result => result));
+            Assert.Single(results, result => result);
         }
         finally { TryDelete(path); }
     }
