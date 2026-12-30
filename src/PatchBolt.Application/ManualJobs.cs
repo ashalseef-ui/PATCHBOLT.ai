@@ -32,6 +32,8 @@ public interface IManualJobRepository
 
     Task<ManualJob?> GetAsync(string id, CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<ManualJob>> GetRecentAsync(int take, string? requestedBy, CancellationToken cancellationToken);
+
     Task<bool> TryTransitionAsync(
         string id, ManualJobState expectedState, ManualJobState nextState,
         string outcome, CancellationToken cancellationToken);
