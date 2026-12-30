@@ -11,8 +11,7 @@ var databasePath = Path.Combine(dataDirectory, "patchbolt.db");
 builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRepository(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 
-// Production authentication is provided by IIS Windows Authentication.
-// Do not enable anonymous access to the application/API in IIS.
+// IIS supplies the Windows principal. Production IIS configuration must disable anonymous access.
 builder.Services.AddAuthentication(IISDefaults.AuthenticationScheme);
 builder.Services.AddAuthorization(options =>
 {
@@ -22,10 +21,14 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 app.UseHttpsRedirection();
-app.UseDefaultFiles();
-app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Serve the console shell only after authorization. The health endpoint is the sole anonymous route.
+var webRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+app.MapGet("/", () => Results.File(Path.Combine(webRoot, "index.html"), "text/html; charset=utf-8")).RequireAuthorization();
+app.MapGet("/styles.css", () => Results.File(Path.Combine(webRoot, "styles.css"), "text/css; charset=utf-8")).RequireAuthorization();
+app.MapGet("/app.js", () => Results.File(Path.Combine(webRoot, "app.js"), "text/javascript; charset=utf-8")).RequireAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", application = "PatchBolt.ai" }))
     .AllowAnonymous();
@@ -49,4 +52,4 @@ app.MapGet("/api/devices", async (IDashboardService service, CancellationToken c
 
 app.Run();
 
-public partial class Program;
+public partial class Program { }
