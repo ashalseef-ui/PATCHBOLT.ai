@@ -97,6 +97,55 @@ public sealed class InventoryImportTests
             service.ImportSelectedAsync([pc], [Guid.NewGuid().ToString("D")], CancellationToken.None));
     }
 
+    [Fact]
+    public async Task Import_does_not_inherit_scan_state_from_legacy_unverified_inventory_row()
+    {
+        using var database = new TemporaryDatabase();
+        var repository = new SqliteInventoryRepository(database.Path);
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = database.Path,
+                Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate,
+                Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared,
+                DefaultTimeout = 10
+            }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var seed = connection.CreateCommand();
+            seed.CommandText = """
+                INSERT INTO devices(hostname, operating_system, ip_address, subnet, status, last_scan_utc)
+                VALUES ('PC-LEGACY', 'Windows 10', '10.0.0.9', '10.0.0.0/24', 'Compliant', '2026-12-01T00:00:00Z');
+                """;
+            await seed.ExecuteNonQueryAsync();
+        }
+
+        var result = await repository.ImportAsync([Computer("PC-LEGACY", Guid.NewGuid())], CancellationToken.None);
+
+        Assert.Equal(1, result.Updated);
+        Assert.Empty(result.Conflicts);
+        await using var verifyConnection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = database.Path,
+                Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate,
+                Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared,
+                DefaultTimeout = 10
+            }.ToString());
+        await verifyConnection.OpenAsync();
+        await using var verify = verifyConnection.CreateCommand();
+        verify.CommandText = """
+            SELECT status, last_scan_utc IS NULL, ip_address, subnet
+            FROM devices WHERE hostname = 'PC-LEGACY';
+            """;
+        await using var reader = await verify.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("Discovered", reader.GetString(0));
+        Assert.Equal(1, reader.GetInt32(1));
+        Assert.Equal("", reader.GetString(2));
+        Assert.Equal("", reader.GetString(3));
+    }
+
     private static DiscoveredComputer Computer(string name, Guid guid) =>
         new(name, "Windows 11", $"CN={name},OU=Workstations,DC=example,DC=test",
             guid.ToString("D"), "Workstation", DateTimeOffset.UtcNow);
