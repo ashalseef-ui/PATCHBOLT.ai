@@ -37,7 +37,7 @@ The desktop reference uses SMB ADMIN$ and Task Scheduler remote management to st
 
 - The web project now defines an `IEndpointIdentityProbe` contract and a fixed PowerShell 5.1-compatible payload.
 - The payload reads computer name/domain, `Win32_ComputerSystemProduct.UUID`, and registry `MachineGuid`; it does not write files, registry values, services, tasks or policy.
-- The bounded JSON parser rejects malformed/oversized payloads and unsupported schema versions. It normalizes hardware UUID and MachineGuid separately and rejects known placeholder hardware UUIDs.
+- The bounded JSON parser rejects malformed/oversized payloads and unsupported schema versions. It normalizes hardware UUID and MachineGuid separately and rejects known placeholder hardware UUIDs. Assessment also rejects observations older than five minutes or more than two minutes in the future.
 - The endpoint never supplies AD objectGUID. The assessment API requires the current AD objectGUID as a separate server-supplied value.
 - No remote transport, task staging, gMSA integration, cleanup worker or endpoint call is implemented by this contract. Do not register a fake/no-op transport or expose an enrollment endpoint until the real transport and cleanup tests exist.
 
