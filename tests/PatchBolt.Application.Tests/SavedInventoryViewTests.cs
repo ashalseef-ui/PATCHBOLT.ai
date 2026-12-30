@@ -16,6 +16,9 @@ public sealed class SavedInventoryViewTests
             var filter = new DeviceFilter("pc-", "Windows 11", "10.20.0.0/24", "Unknown", "AD identity matched");
             var saved = await repository.CreateAsync("Windows 11 VLAN 20", "DOMAIN\\admin1", filter, CancellationToken.None);
 
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+                repository.CreateAsync("Windows 11 VLAN 20", "DOMAIN\\admin1", filter, CancellationToken.None));
+
             var views = await repository.GetAllAsync(CancellationToken.None);
             var loaded = Assert.Single(views);
             Assert.Equal(saved.Id, loaded.Id);
