@@ -51,7 +51,7 @@ public sealed class SqliteSchemaInitializerTests
                     (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'manual_job_targets'),
                     (SELECT COUNT(*) FROM pragma_table_info('manual_job_targets') WHERE name = 'progress_percent'),
                     (SELECT COUNT(*) FROM pragma_table_info('manual_job_targets') WHERE name = 'progress_message'),
-                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts');
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts'),
                     (SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name = 'operating_system_version'),
                     (SELECT MAX(version) FROM schema_migrations);
                 """;
