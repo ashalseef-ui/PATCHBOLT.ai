@@ -39,7 +39,10 @@ The desktop reference uses SMB ADMIN$ and Task Scheduler remote management to st
 - The payload reads computer name/domain, `Win32_ComputerSystemProduct.UUID`, and registry `MachineGuid`; it does not write files, registry values, services, tasks or policy.
 - The bounded JSON parser rejects malformed/oversized payloads and unsupported schema versions. It normalizes hardware UUID and MachineGuid separately and rejects known placeholder hardware UUIDs. Assessment also rejects observations older than five minutes or more than two minutes in the future.
 - The endpoint never supplies AD objectGUID. The assessment API requires the current AD objectGUID as a separate server-supplied value.
-- No remote transport, task staging, gMSA integration, cleanup worker or endpoint call is implemented by this contract. Do not register a fake/no-op transport or expose an enrollment endpoint until the real transport and cleanup tests exist.
+- The infrastructure layer now has a fresh exact-name AD reader that filters for a computer account, rejects disabled or ambiguous results, and returns the server-sourced objectGUID and domain from the distinguished name.
+- The application verification orchestrator re-queries AD, compares the current objectGUID with the approved baseline, and refuses endpoint contact on missing, changed or mismatched directory identity. Only after this check does it call the probe abstraction.
+- The orchestrator and ordering/fail-closed branches are unit-tested with fakes. The actual probe transport, Windows LDAP/SMB/Task Scheduler integration, authenticated enrollment/approval API and verified cleanup are still not implemented.
+- Do not register a fake/no-op probe or expose an enrollment endpoint until the real transport and cleanup tests exist.
 
 ## Desktop remote-runner source audit before web transport port
 
@@ -145,7 +148,7 @@ Before web remote transport is implemented, select and document a protected temp
 - SQLite schema version 8 stores approved hardware UUID baselines, optional MachineGuid as separately labelled weaker evidence, approver identity/time and retirement lifecycle.
 - The repository binds an approval candidate to the current imported inventory hostname + AD objectGUID inside an immediate SQLite transaction; it rejects placeholder UUIDs and prevents multiple current baselines for one hostname or AD objectGUID.
 - Re-enrollment requires explicit retirement of the previous baseline and preserves the prior row for history.
-- This is persistence only. There is no remote endpoint probe, no authenticated enrollment/approval endpoint, no fresh AD query at enrollment time and no claim that a device has been independently verified.
+- Baseline persistence is separate from verification. There is no authenticated enrollment/approval endpoint or fresh AD query during enrollment. The verification orchestrator can use the current AD reader and probe contract, but no production remote transport exists, so no device can yet be independently verified end-to-end.
 - Only a future trusted read-only probe workflow may supply candidate hardware identity values. Never accept browser-supplied UUID values as endpoint evidence.
 
 ## Job gates

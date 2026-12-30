@@ -34,6 +34,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add pure hardware UUID normalization and dummy OEM UUID rejection tests, keeping MachineGuid fallback labelled separately.
 - [x] Add versioned SQLite persistence for administrator-approved hardware UUID baselines, with current AD inventory binding, duplicate protection and explicit retirement/re-enrollment (CI verified; no endpoint probe or enrollment API yet).
 - [x] Add fixed read-only PowerShell identity probe payload, bounded JSON parser, stale/future timestamp rejection and assessment rules that keep AD GUID server-sourced and MachineGuid separate (CI verified; remote transport remains open).
+- [x] Add fresh exact-name AD identity reader and fail-closed verification orchestration that compares current AD GUID to approved baseline before endpoint contact (unit tested; transport remains unimplemented).
 - [x] Define agentless remote execution trust boundary, gMSA/IIS delegation model, EDR review and cleanup acceptance gate.
 - [x] Add fail-closed endpoint identity assessment rules, separating hardware UUID proof from MachineGuid fallback.
 - [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.
