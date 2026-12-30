@@ -206,6 +206,8 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
             device.Transaction = transaction;
             device.CommandText = """
                 UPDATE devices SET
+                    operating_system = '',
+                    operating_system_version = '',
                     object_guid = '',
                     distinguished_name = '',
                     last_discovered_utc = NULL,
