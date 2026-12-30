@@ -36,6 +36,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add fixed read-only PowerShell identity probe payload, bounded JSON parser, stale/future timestamp rejection and assessment rules that keep AD GUID server-sourced and MachineGuid separate (CI verified; remote transport remains open).
 - [x] Add fresh exact-name AD identity reader and fail-closed verification orchestration that compares current AD GUID to approved baseline before endpoint contact (unit tested; transport remains unimplemented).
 - [x] Add explicit server-side identity enrollment and verification use cases, requiring current inventory binding, hardware UUID evidence, AD re-query after probing and refusal on identity changes (CI verified; real transport/API remain disabled).
+- [x] Add pure remote-job ownership rules for supported task names, registration markers, generated job directories and cleanup gating (CI verified; no remote deletion/transport implementation yet).
 - [x] Define agentless remote execution trust boundary, gMSA/IIS delegation model, EDR review and cleanup acceptance gate.
 - [x] Add fail-closed endpoint identity assessment rules, separating hardware UUID proof from MachineGuid fallback.
 - [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.

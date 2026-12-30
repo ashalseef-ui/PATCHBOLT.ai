@@ -301,6 +301,14 @@ Do not implement or enable remote transport until the staging-path decision and 
 - Baseline persistence is separate from verification. There is no authenticated enrollment/approval endpoint or fresh AD query during enrollment. The verification orchestrator can use the current AD reader and probe contract, but no production remote transport exists, so no device can yet be independently verified end-to-end.
 - Only a future trusted read-only probe workflow may supply candidate hardware identity values. Never accept browser-supplied UUID values as endpoint evidence.
 
+## Implemented remote-job ownership primitives (transport not implemented)
+
+- The application layer now validates job IDs, allows only explicitly supported operation names, and requires both the exact task registration marker and a generated task-name pattern before a task can be considered PatchBolt-owned.
+- A staged job directory must use the generated `pk-{jobId}` name and contain an exact owner manifest that binds the directory to that job ID.
+- Directory deletion is authorized by the pure rules only when the owner manifest matches and the caller has positively confirmed the corresponding owned scheduled task is absent.
+- Unit tests cover legacy/unknown task names, wrong markers, mismatched directory IDs, invalid operation names and cleanup refusal while a task may still exist.
+- These are decision rules only. No SMB connection, Task Scheduler COM client, remote file deletion, stale-job sweeper or endpoint transport has been implemented.
+
 ## Job gates
 
 A manual scan workflow must implement: endpoint identity verification, reachability, per-target lock, policy/service indicators (read-only), online Windows Update Agent scan, offline wsusscn2.cab scan, catalog age warning, atomic scan persistence, progress/cancellation, complete audit, and verified cleanup.
