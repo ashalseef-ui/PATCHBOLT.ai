@@ -73,4 +73,60 @@ public sealed class SqliteSchemaInitializerTests
             new SqliteConnectionStringBuilder { DataSource = path }.ToString());
         SqliteConnection.ClearPool(connection);
     }
+    [Fact]
+    public void Version_one_database_backfills_current_identity_history()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v1-{Guid.NewGuid():N}.db");
+        try
+        {
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_utc TEXT NOT NULL);
+                    INSERT INTO schema_migrations(version, applied_utc) VALUES (1, '2026-12-01T00:00:00Z');
+                    CREATE TABLE devices (
+                        hostname TEXT PRIMARY KEY COLLATE NOCASE,
+                        operating_system TEXT NOT NULL DEFAULT '',
+                        ip_address TEXT NOT NULL DEFAULT '',
+                        subnet TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'Unknown',
+                        last_scan_utc TEXT NULL,
+                        object_guid TEXT NOT NULL DEFAULT '',
+                        distinguished_name TEXT NOT NULL DEFAULT '',
+                        last_discovered_utc TEXT NULL,
+                        identity_status TEXT NOT NULL DEFAULT 'Unverified'
+                    );
+                    INSERT INTO devices(hostname, operating_system, object_guid, distinguished_name, last_discovered_utc)
+                    VALUES ('MIGRATED-PC', 'Windows 11', '11111111-1111-1111-1111-111111111111',
+                            'CN=MIGRATED-PC,DC=example,DC=test', '2026-12-20T00:00:00Z');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            SqliteSchemaInitializer.Initialize(path);
+            using var migrated = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            migrated.Open();
+            using var verify = migrated.CreateCommand();
+            verify.CommandText = """
+                SELECT lifecycle_state, object_guid, first_seen_utc, last_seen_utc
+                FROM device_identity_history WHERE hostname = 'MIGRATED-PC';
+                """;
+            using var reader = verify.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal("Current", reader.GetString(0));
+            Assert.Equal("11111111-1111-1111-1111-111111111111", reader.GetString(1));
+            Assert.Equal("2026-12-20T00:00:00Z", reader.GetString(2));
+            Assert.Equal("2026-12-20T00:00:00Z", reader.GetString(3));
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+        }
+    }
+
 }
