@@ -25,6 +25,51 @@ public static class InventoryEndpoints
             return Results.Ok(await repository.GetByHostnameAsync(hostname, ct));
         }).RequireAuthorization(PatchBoltRoles.Administrator);
 
+        app.MapGet("/api/inventory/views", async (
+            ISavedInventoryViewRepository repository, CancellationToken ct) =>
+            Results.Ok(await repository.GetAllAsync(ct)))
+            .RequireAuthorization(PatchBoltRoles.Administrator);
+
+        app.MapPost("/api/inventory/views", async (
+            SaveInventoryViewRequest request, HttpContext context,
+            ISavedInventoryViewRepository repository, IAuditWriter audit, CancellationToken ct) =>
+        {
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            if ((request.Search?.Length ?? 0) > 128 || (request.OperatingSystem?.Length ?? 0) > 128 ||
+                (request.Subnet?.Length ?? 0) > 64 || (request.Status?.Length ?? 0) > 64 ||
+                (request.IdentityStatus?.Length ?? 0) > 64)
+                return Results.BadRequest(new { error = "One or more saved filters are too long." });
+            try
+            {
+                var saved = await repository.CreateAsync(request.Name, actor,
+                    new DeviceFilter(request.Search, request.OperatingSystem, request.Subnet,
+                        request.Status, request.IdentityStatus), ct);
+                await audit.WriteAsync(actor, "Inventory view saved", $"Saved shared view '{saved.Name}'.", ct);
+                return Results.Ok(saved);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException)
+            {
+                return Results.Conflict(new { error = "A view with this name already exists for your account." });
+            }
+        }).RequireAuthorization(PatchBoltRoles.Administrator);
+
+        app.MapDelete("/api/inventory/views/{id}", async (
+            string id, HttpContext context, ISavedInventoryViewRepository repository,
+            IAuditWriter audit, CancellationToken ct) =>
+        {
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            if (!Guid.TryParseExact(id, "N", out _))
+                return Results.BadRequest(new { error = "Invalid saved view identifier." });
+            var deleted = await repository.DeleteAsync(id, ct);
+            if (!deleted) return Results.NotFound();
+            await audit.WriteAsync(actor, "Inventory view deleted", $"Deleted shared view {id}.", ct);
+            return Results.Ok(new { deleted = true });
+        }).RequireAuthorization(PatchBoltRoles.Administrator);
+
         app.MapPost("/api/inventory/retire-identity", async (
             RetireIdentityRequest request, HttpContext context, IInventoryRepository repository,
             IAuditWriter audit, CancellationToken ct) =>
@@ -111,3 +156,4 @@ public static class InventoryEndpoints
 
 public sealed record ImportInventoryRequest(IReadOnlyList<string> ObjectGuids);
 public sealed record RetireIdentityRequest(string Hostname, string ExpectedObjectGuid);
+public sealed record SaveInventoryViewRequest(string Name, string? Search, string? OperatingSystem, string? Subnet, string? Status, string? IdentityStatus);
