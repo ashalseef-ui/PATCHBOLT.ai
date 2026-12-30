@@ -154,7 +154,7 @@ public static class SqliteSchemaInitializer
                         identity_status TEXT NOT NULL DEFAULT '',
                         created_utc TEXT NOT NULL,
                         updated_utc TEXT NOT NULL,
-                        UNIQUE(name)
+                        UNIQUE(owner, name)
                     );
 
                     CREATE INDEX IF NOT EXISTS ix_saved_inventory_views_owner
