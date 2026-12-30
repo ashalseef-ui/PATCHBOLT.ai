@@ -24,6 +24,7 @@ public sealed class SqliteReadinessProbeTests
 
             var probe = new SqliteReadinessProbe(database, packages);
             Assert.True(await probe.IsReadyAsync(CancellationToken.None));
+            Assert.Empty(Directory.GetFiles(packages, ".patchbolt-readiness-*"));
 
             var missingStorage = new SqliteReadinessProbe(database, Path.Combine(root, "missing"));
             Assert.False(await missingStorage.IsReadyAsync(CancellationToken.None));
