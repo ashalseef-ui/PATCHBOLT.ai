@@ -4,7 +4,7 @@
 
 The package library is a central, content-addressed store. Operators can upload approved package file types (MSU, CAB, MSI, MSP and EXE) and review recent metadata. The server streams the upload to a unique staging file, computes SHA-256, compares it with the operator-supplied digest, and only then moves the content into its SHA-256-addressed location. Duplicate content is stored once.
 
-A matching SHA-256 proves that the uploaded bytes match the supplied digest. It does **not** prove who published the file, that the file is safe, or that it is suitable for a particular endpoint. Every new artifact remains `Pending`; package upload does not authorize execution. There is no package download or deployment endpoint in this milestone.
+A matching SHA-256 proves that the uploaded bytes match the supplied digest. It does **not** prove who published the file, that the file is safe, or that it is suitable for a particular endpoint. Every new artifact remains `Pending`; package upload does not authorize execution. The operator package library also exposes an on-demand stored-content recheck: it recomputes the on-disk SHA-256 and size, reports missing or altered bytes as an integrity failure, and writes an audit event. This check proves file integrity against the recorded digest only; it does not establish publisher identity or Authenticode trust. There is no package download or deployment endpoint in this milestone.
 
 ## Upload
 
