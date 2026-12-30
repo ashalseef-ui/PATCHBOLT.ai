@@ -52,7 +52,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
     [Fact]
     public async Task Enrollment_refuses_to_probe_when_inventory_AD_identity_is_not_current()
     {
-        var directory = new SequenceDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+        var directory = new SequenceDirectory(new CurrentDirectoryEndpointIdentity(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
         var service = new EndpointIdentityEnrollmentService(directory, Inventory(Guid.NewGuid().ToString("D")), baselines, probe);
@@ -68,7 +68,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
     public async Task Enrollment_refuses_placeholder_hardware_uuid_even_when_machine_guid_exists()
     {
         var directory = new SequenceDirectory(
-            new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+            new CurrentDirectoryEndpointIdentity(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "example.test",
             "03000200-0400-0500-0006-000700080009", Machine, DateTimeOffset.UtcNow));
@@ -85,7 +85,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
     public async Task Enrollment_refuses_wrong_endpoint_domain_and_does_not_requery_or_save()
     {
         var directory = new SequenceDirectory(
-            new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+            new CurrentDirectoryEndpointIdentity(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "other.test", Hardware, Machine, DateTimeOffset.UtcNow));
         var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
@@ -102,7 +102,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
     {
         var existing = new ApprovedEndpointIdentityBaseline(5, Host, AdGuid, Hardware, Machine,
             "EXAMPLE\\admin", DateTimeOffset.UtcNow, "Current");
-        var directory = new SequenceDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+        var directory = new SequenceDirectory(new CurrentDirectoryEndpointIdentity(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository(existing);
         var probe = new CapturingProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
         var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
