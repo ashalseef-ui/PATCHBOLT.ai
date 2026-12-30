@@ -1,0 +1,36 @@
+namespace PatchBolt.Application;
+
+public sealed record ManualJobTarget(
+    string Hostname,
+    string AdObjectGuid,
+    ManualJobState State,
+    DateTimeOffset CreatedUtc,
+    DateTimeOffset? StartedUtc,
+    DateTimeOffset? FinishedUtc,
+    string Outcome);
+
+public sealed record ManualJob(
+    string Id,
+    ManualJobType Type,
+    ManualJobState State,
+    string RequestedBy,
+    DateTimeOffset CreatedUtc,
+    DateTimeOffset? StartedUtc,
+    DateTimeOffset? FinishedUtc,
+    string CorrelationId,
+    string Outcome,
+    IReadOnlyList<ManualJobTarget> Targets);
+
+public interface IManualJobRepository
+{
+    Task<ManualJob> CreateAsync(
+        ManualJobType type, string requestedBy,
+        IReadOnlyList<(string Hostname, string AdObjectGuid)> targets,
+        CancellationToken cancellationToken);
+
+    Task<ManualJob?> GetAsync(string id, CancellationToken cancellationToken);
+
+    Task<bool> TryTransitionAsync(
+        string id, ManualJobState expectedState, ManualJobState nextState,
+        string outcome, CancellationToken cancellationToken);
+}
