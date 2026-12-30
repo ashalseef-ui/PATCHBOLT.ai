@@ -155,6 +155,31 @@ public sealed class ManualJobRepositoryTests
         finally { TryDelete(path); }
     }
 
+    [Fact]
+    public async Task Recent_job_history_is_bounded_and_can_be_scoped_to_requester()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\alice",
+                [("PC-A1", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            await repository.CreateAsync(ManualJobType.OfflineScan, "DOMAIN\\bob",
+                [("PC-B1", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\alice",
+                [("PC-A2", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+            var alice = await repository.GetRecentAsync(50, "DOMAIN\\alice", CancellationToken.None);
+            var all = await repository.GetRecentAsync(500, null, CancellationToken.None);
+
+            Assert.Equal(2, alice.Count);
+            Assert.All(alice, job => Assert.Equal("DOMAIN\\alice", job.RequestedBy));
+            Assert.Equal(3, all.Count);
+        }
+        finally { TryDelete(path); }
+    }
+
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
 
