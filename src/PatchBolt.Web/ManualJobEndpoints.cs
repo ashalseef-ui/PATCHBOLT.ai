@@ -13,6 +13,8 @@ public static class ManualJobEndpoints
             IAuditWriter audit, CancellationToken ct) =>
         {
             var actor = context.User.Identity?.Name ?? "Unknown";
+            if (request.Targets?.Any(target => target is null) == true)
+                return Results.BadRequest(new { error = "A scan target cannot be null." });
             if (!ManualScanRequestRules.IsValidSelection(
                     request.Targets?.Select(target => new ManualScanTargetIdentity(target.Hostname, target.AdObjectGuid)).ToArray(),
                     out var selectionError))
