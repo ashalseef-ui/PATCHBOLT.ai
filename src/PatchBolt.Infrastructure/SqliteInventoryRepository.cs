@@ -29,8 +29,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
 
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
-        // Serialize competing imports before identity conflict checks. A deferred transaction
-        // could let two admins read the same pre-import state and then race on the unique GUID index.
+        // Serialize competing imports before identity conflict checks.
         await using var transaction = connection.BeginTransaction(deferred: false);
 
         foreach (var computer in computers)
@@ -44,6 +43,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
             }
 
             var guid = parsedGuid.ToString("D");
+            var discoveredUtc = DateTimeOffset.UtcNow.ToString("O");
             var existingGuid = await ScalarAsync(connection, transaction,
                 "SELECT object_guid FROM devices WHERE hostname = $name COLLATE NOCASE;",
                 cancellationToken, ("$name", computer.Name));
@@ -51,44 +51,104 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                 "SELECT hostname FROM devices WHERE object_guid = $guid;",
                 cancellationToken, ("$guid", guid));
 
-            if (existingGuid is not null && existingGuid.Length > 0 &&
-                !string.Equals(existingGuid, guid, StringComparison.OrdinalIgnoreCase))
-            {
-                conflicts.Add($"{computer.Name}: hostname already belongs to a different AD object GUID.");
-                continue;
-            }
-
             if (existingName is not null &&
                 !string.Equals(existingName, computer.Name, StringComparison.OrdinalIgnoreCase))
             {
-                conflicts.Add($"{computer.Name}: AD object GUID is already associated with {existingName}.");
+                conflicts.Add($"{computer.Name}: AD object GUID is already associated with {existingName}; rename reconciliation is required.");
                 continue;
             }
 
-            var existed = existingGuid is not null;
-            await using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = """
-                INSERT INTO devices
-                    (hostname, operating_system, status, object_guid, distinguished_name,
-                     last_discovered_utc, identity_status)
-                VALUES
-                    ($name, $os, 'Discovered', $guid, $dn, $discovered, 'AD identity matched')
-                ON CONFLICT(hostname) DO UPDATE SET
-                    operating_system = excluded.operating_system,
-                    object_guid = excluded.object_guid,
-                    distinguished_name = excluded.distinguished_name,
-                    last_discovered_utc = excluded.last_discovered_utc,
-                    identity_status = 'AD identity matched';
-                """;
-            command.Parameters.AddWithValue("$name", computer.Name);
-            command.Parameters.AddWithValue("$os", computer.OperatingSystem ?? "");
-            command.Parameters.AddWithValue("$guid", guid);
-            command.Parameters.AddWithValue("$dn", computer.DistinguishedName ?? "");
-            command.Parameters.AddWithValue("$discovered", DateTimeOffset.UtcNow.ToString("O"));
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            var hostnameReused = existingGuid is not null && existingGuid.Length > 0 &&
+                !string.Equals(existingGuid, guid, StringComparison.OrdinalIgnoreCase);
 
-            if (existed) updated++; else imported++;
+            if (hostnameReused)
+            {
+                // Retire the previous AD identity before replacing it. Patch state and network
+                // metadata are cleared so results from the previous machine cannot follow the name.
+                await using var retire = connection.CreateCommand();
+                retire.Transaction = transaction;
+                retire.CommandText = """
+                    UPDATE device_identity_history
+                    SET lifecycle_state = 'Retired', retired_utc = $retired
+                    WHERE hostname = $name COLLATE NOCASE AND lifecycle_state = 'Current';
+                    """;
+                retire.Parameters.AddWithValue("$retired", discoveredUtc);
+                retire.Parameters.AddWithValue("$name", computer.Name);
+                await retire.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = hostnameReused
+                    ? """
+                      UPDATE devices SET
+                          operating_system = $os,
+                          ip_address = '',
+                          subnet = '',
+                          status = 'Discovered',
+                          last_scan_utc = NULL,
+                          object_guid = $guid,
+                          distinguished_name = $dn,
+                          last_discovered_utc = $discovered,
+                          identity_status = 'AD identity matched'
+                      WHERE hostname = $name COLLATE NOCASE;
+                      """
+                    : """
+                      INSERT INTO devices
+                          (hostname, operating_system, status, object_guid, distinguished_name,
+                           last_discovered_utc, identity_status)
+                      VALUES
+                          ($name, $os, 'Discovered', $guid, $dn, $discovered, 'AD identity matched')
+                      ON CONFLICT(hostname) DO UPDATE SET
+                          operating_system = excluded.operating_system,
+                          object_guid = excluded.object_guid,
+                          distinguished_name = excluded.distinguished_name,
+                          last_discovered_utc = excluded.last_discovered_utc,
+                          identity_status = 'AD identity matched';
+                      """;
+                command.Parameters.AddWithValue("$name", computer.Name);
+                command.Parameters.AddWithValue("$os", computer.OperatingSystem ?? "");
+                command.Parameters.AddWithValue("$guid", guid);
+                command.Parameters.AddWithValue("$dn", computer.DistinguishedName ?? "");
+                command.Parameters.AddWithValue("$discovered", discoveredUtc);
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await using (var history = connection.CreateCommand())
+            {
+                history.Transaction = transaction;
+                history.CommandText = """
+                    INSERT INTO device_identity_history
+                        (hostname, object_guid, distinguished_name, operating_system,
+                         first_seen_utc, last_seen_utc, lifecycle_state)
+                    VALUES ($name, $guid, $dn, $os, $seen, $seen, 'Current')
+                    ON CONFLICT DO NOTHING;
+                    """;
+                history.Parameters.AddWithValue("$name", computer.Name);
+                history.Parameters.AddWithValue("$guid", guid);
+                history.Parameters.AddWithValue("$dn", computer.DistinguishedName ?? "");
+                history.Parameters.AddWithValue("$os", computer.OperatingSystem ?? "");
+                history.Parameters.AddWithValue("$seen", discoveredUtc);
+                await history.ExecuteNonQueryAsync(cancellationToken);
+
+                await using var refresh = connection.CreateCommand();
+                refresh.Transaction = transaction;
+                refresh.CommandText = """
+                    UPDATE device_identity_history
+                    SET distinguished_name = $dn, operating_system = $os, last_seen_utc = $seen
+                    WHERE hostname = $name COLLATE NOCASE AND object_guid = $guid
+                      AND lifecycle_state = 'Current';
+                    """;
+                refresh.Parameters.AddWithValue("$name", computer.Name);
+                refresh.Parameters.AddWithValue("$guid", guid);
+                refresh.Parameters.AddWithValue("$dn", computer.DistinguishedName ?? "");
+                refresh.Parameters.AddWithValue("$os", computer.OperatingSystem ?? "");
+                refresh.Parameters.AddWithValue("$seen", discoveredUtc);
+                await refresh.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            if (existingGuid is null) imported++; else updated++;
         }
 
         await transaction.CommitAsync(cancellationToken);
