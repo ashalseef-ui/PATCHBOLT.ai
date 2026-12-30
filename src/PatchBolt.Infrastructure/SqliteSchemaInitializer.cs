@@ -214,6 +214,21 @@ public static class SqliteSchemaInitializer
                 jobs.ExecuteNonQuery();
             }
 
+            if (currentVersion < 5)
+            {
+                EnsureJobTargetColumn(connection, transaction, "progress_percent", "INTEGER NOT NULL DEFAULT 0 CHECK (progress_percent BETWEEN 0 AND 100)");
+                EnsureJobTargetColumn(connection, transaction, "progress_message", "TEXT NOT NULL DEFAULT ''");
+
+                using var versionFive = connection.CreateCommand();
+                versionFive.Transaction = transaction;
+                versionFive.CommandText = """
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (5, $applied);
+                    """;
+                versionFive.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                versionFive.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
@@ -237,4 +252,24 @@ public static class SqliteSchemaInitializer
         alter.CommandText = $"ALTER TABLE devices ADD COLUMN {name} {definition};";
         alter.ExecuteNonQuery();
     }
+    private static void EnsureJobTargetColumn(
+        SqliteConnection connection, SqliteTransaction transaction, string name, string definition)
+    {
+        using var check = connection.CreateCommand();
+        check.Transaction = transaction;
+        check.CommandText = "PRAGMA table_info(manual_job_targets);";
+        using var reader = check.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), name, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+
+        using var alter = connection.CreateCommand();
+        alter.Transaction = transaction;
+        alter.CommandText = $"ALTER TABLE manual_job_targets ADD COLUMN {name} {definition};";
+        alter.ExecuteNonQuery();
+    }
+
 }
