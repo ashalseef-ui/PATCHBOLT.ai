@@ -73,7 +73,7 @@ public sealed class EndpointIdentityProbeTests
     {
         var script = PowerShellEndpointIdentityProbeScript.Create();
         Assert.Contains("Get-WmiObject -Class Win32_ComputerSystemProduct", script);
-        Assert.Contains("Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Cryptography'", script);
+        Assert.Contains("""Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Cryptography'""", script);
         Assert.Contains("hardwareUuid = $hardwareUuid", script);
         Assert.Contains("machineGuid = $machineGuid", script);
         Assert.DoesNotContain("Set-Item", script);
