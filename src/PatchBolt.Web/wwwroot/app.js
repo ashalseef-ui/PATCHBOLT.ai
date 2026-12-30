@@ -344,6 +344,7 @@ byId('close-identity-history').addEventListener('click', () => { byId('identity-
 byId('retire-identity').addEventListener('click', retireCurrentIdentity);
 byId('saved-inventory-views').addEventListener('change', event => applySavedInventoryView(event.target.value));
 byId('save-inventory-view').addEventListener('click', saveInventoryView);
+byId('saved-view-name').addEventListener('input', () => byId('saved-view-name').setCustomValidity(''));
 byId('delete-inventory-view').addEventListener('click', deleteInventoryView);
 byId('apply-audit-filter').addEventListener('click', loadAudit);
 byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
