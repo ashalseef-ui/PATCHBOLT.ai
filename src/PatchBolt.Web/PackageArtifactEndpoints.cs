@@ -27,6 +27,21 @@ public static class PackageArtifactEndpoints
             return artifact is null ? Results.NotFound() : Results.Ok(ToSummary(artifact));
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
+        app.MapPost("/api/packages/{id}/verify-integrity", async (
+            string id, HttpContext context, IPackageArtifactRepository packages,
+            IAuditWriter audit, CancellationToken ct) =>
+        {
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            var result = await packages.VerifyIntegrityAsync(id, ct);
+            if (result is null)
+                return Results.NotFound();
+            await audit.WriteAsync(actor, "Package integrity verification",
+                $"Artifact {id}; intact {result.IsIntact}; expected {result.ExpectedSha256}; actual {result.ActualSha256 ?? "missing"}.", ct);
+            return result.IsIntact
+                ? Results.Ok(result)
+                : Results.Conflict(result);
+        }).RequireAuthorization(PatchBoltRoles.Operator);
+
         app.MapPost("/api/packages", async (
             HttpRequest request, string? fileName, string? sha256,
             HttpContext context, IPackageArtifactRepository packages,
