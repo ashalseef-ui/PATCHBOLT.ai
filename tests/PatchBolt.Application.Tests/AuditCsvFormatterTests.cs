@@ -17,7 +17,6 @@ public sealed class AuditCsvFormatterTests
         };
 
         var csv = System.Text.Encoding.UTF8.GetString(AuditCsvFormatter.Format(events));
-        Assert.Contains("\"' =HYPERLINK", csv) == false;
         Assert.Contains("\"'=HYPERLINK", csv);
         Assert.Contains("\"Inventory, import\"", csv);
         Assert.Contains("\"Audit\r\nInjected\"", csv);
