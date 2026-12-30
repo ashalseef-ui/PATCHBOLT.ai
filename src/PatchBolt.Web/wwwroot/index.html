@@ -59,6 +59,12 @@
       </select>
       <button id="clear-inventory-filters">Clear</button>
     </section>
+    <section class="saved-view-controls" id="saved-view-controls" hidden aria-label="Shared saved inventory views">
+      <select id="saved-inventory-views" aria-label="Saved inventory views"><option value="">Select a shared view…</option></select>
+      <input id="saved-view-name" type="text" maxlength="64" placeholder="Name current filters">
+      <button id="save-inventory-view">Save shared view</button>
+      <button id="delete-inventory-view" disabled>Delete selected view</button>
+    </section>
     <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>OPERATING SYSTEM</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th><th>IDENTITY HISTORY</th></tr></thead><tbody id="devices"><tr><td colspan="6" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
     <section class="discovery identity-history" id="identity-history-panel" hidden>
       <div class="section-head"><div><h2 id="identity-history-title">Endpoint identity history</h2><p>AD object identity lifecycle · historical records do not prove the current endpoint identity</p></div><div class="history-actions"><button id="retire-identity" hidden>Retire current identity</button><button id="close-identity-history">Close</button></div></div>
