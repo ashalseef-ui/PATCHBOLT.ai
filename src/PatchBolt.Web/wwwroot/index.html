@@ -11,6 +11,7 @@
     <div class="brand"><span class="bolt">ϟ</span><span>PatchBolt<span class="muted">.ai</span></span></div>
     <div class="nav-label">WORKSPACE</div>
     <a class="nav active" href="/">▦ <span>Overview</span></a>
+    <a class="nav" href="#discovery" id="discovery-nav">⌕ <span>AD discovery</span></a>
     <a class="nav disabled" aria-disabled="true">◫ <span>Endpoints</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">⌁ <span>Scan center</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">⇧ <span>Deployment</span><small>Later</small></a>
@@ -21,7 +22,7 @@
     <header><div><div class="eyebrow">PATCH MANAGEMENT / CONTROL PLANE</div><h1>Overview</h1><p class="sub">Your enterprise patch posture, in one place.</p></div>
       <div class="profile"><span class="avatar">AD</span><div><b id="username">Checking identity…</b><small id="auth">Windows authentication</small></div></div>
     </header>
-    <section class="banner"><div class="banner-icon">✦</div><div><b>Welcome to the PatchBolt.ai foundation</b><p>This web console is connected. Endpoint inventory and patch workflows will appear after the secure engine integration is implemented.</p></div><span class="pill">FOUNDATION</span></section>
+    <section class="banner"><div class="banner-icon">✦</div><div><b>PatchBolt.ai web control plane</b><p>Centralized browser console. Discovery is currently read-only; scan and deployment actions are not enabled.</p></div><span class="pill">FOUNDATION</span></section>
     <section class="section-head"><div><h2>Fleet snapshot</h2><p>Live data from the central server database</p></div><button id="refresh">↻ Refresh</button></section>
     <section class="metrics">
       <article class="metric"><div class="metric-top"><span>Total endpoints</span><span class="metric-icon">▣</span></div><strong id="total">—</strong><small>Discovered devices</small></article>
@@ -29,7 +30,12 @@
       <article class="metric"><div class="metric-top"><span>Missing patches</span><span class="metric-icon amber">↗</span></div><strong id="missing">—</strong><small>Require review</small></article>
       <article class="metric"><div class="metric-top"><span>Failed</span><span class="metric-icon red">!</span></div><strong id="failed">—</strong><small>Need investigation</small></article>
     </section>
-    <section class="section-head lower"><div><h2>Recent endpoint activity</h2><p>Central inventory · newest scan first</p></div><span class="pill neutral" id="device-count">0 DEVICES</span></section>
+    <section class="discovery" id="discovery">
+      <div class="section-head"><div><h2>Active Directory discovery</h2><p>Read-only preview from the server-configured LDAP search base</p></div><button id="preview-discovery">Preview discovery</button></div>
+      <div id="discovery-message" class="discovery-message">Discovery has not been run. This preview does not add or modify devices.</div>
+      <div class="table-wrap"><table><thead><tr><th>COMPUTER</th><th>OPERATING SYSTEM</th><th>CLASSIFICATION</th><th>LAST LOGON (UTC)</th></tr></thead><tbody id="discovered"><tr><td colspan="4" class="empty">No discovery preview yet.</td></tr></tbody></table></div>
+    </section>
+    <section class="section-head lower"><div><h2>Inventory</h2><p>Central inventory · newest scan first</p></div><span class="pill neutral" id="device-count">0 DEVICES</span></section>
     <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>OPERATING SYSTEM</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th></tr></thead><tbody id="devices"><tr><td colspan="5" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
     <footer><span>PATCHBOLT.AI · CONTROL PLANE</span><span>Agentless architecture · Manual operations</span></footer>
   </main>

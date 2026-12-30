@@ -24,15 +24,27 @@ public sealed class DomainGroupRequirement(string role) : IAuthorizationRequirem
 public sealed class DomainGroupAuthorizationHandler(IConfigurationGroups groups)
     : AuthorizationHandler<DomainGroupRequirement>
 {
+    private static readonly IReadOnlyDictionary<string, string[]> RoleHierarchy =
+        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            [PatchBoltRoles.Viewer] = [PatchBoltRoles.Viewer, PatchBoltRoles.Operator, PatchBoltRoles.Approver, PatchBoltRoles.Administrator],
+            [PatchBoltRoles.Operator] = [PatchBoltRoles.Operator, PatchBoltRoles.Approver, PatchBoltRoles.Administrator],
+            [PatchBoltRoles.Approver] = [PatchBoltRoles.Approver, PatchBoltRoles.Administrator],
+            [PatchBoltRoles.Administrator] = [PatchBoltRoles.Administrator]
+        };
+
     protected override Task HandleRequirementAsync(
         AuthorizationHandlerContext context, DomainGroupRequirement requirement)
     {
-        if (context.User.Identity?.IsAuthenticated != true) return Task.CompletedTask;
-        if (context.User.Identity is WindowsIdentity && context.User is WindowsPrincipal principal)
-        {
-            if (groups.GetGroups(requirement.Role).Any(group => principal.IsInRole(group)))
-                context.Succeed(requirement);
-        }
+        if (context.User.Identity?.IsAuthenticated != true ||
+            context.User.Identity is not WindowsIdentity ||
+            context.User is not WindowsPrincipal principal)
+            return Task.CompletedTask;
+
+        var roles = RoleHierarchy.TryGetValue(requirement.Role, out var inherited)
+            ? inherited : [requirement.Role];
+        if (roles.SelectMany(groups.GetGroups).Any(group => principal.IsInRole(group)))
+            context.Succeed(requirement);
         return Task.CompletedTask;
     }
 }

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Server.IISIntegration;
+using Microsoft.AspNetCore.Authorization;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
 using PatchBolt.Web;
@@ -13,7 +14,6 @@ builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRe
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddSingleton<IActiveDirectoryDiscovery, ActiveDirectoryDiscovery>();
 
-// IIS supplies the individual Windows principal. Anonymous access must be disabled in IIS.
 builder.Services.AddAuthentication(IISDefaults.AuthenticationScheme);
 builder.Services.AddPatchBoltAuthorization();
 
@@ -27,17 +27,23 @@ app.MapGet("/", () => Results.File(Path.Combine(webRoot, "index.html"), "text/ht
 app.MapGet("/styles.css", () => Results.File(Path.Combine(webRoot, "styles.css"), "text/css; charset=utf-8")).RequireAuthorization();
 app.MapGet("/app.js", () => Results.File(Path.Combine(webRoot, "app.js"), "text/javascript; charset=utf-8")).RequireAuthorization();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok", application = "PatchBolt.ai" }))
-    .AllowAnonymous();
+app.MapGet("/health", () => Results.Ok(new { status = "ok", application = "PatchBolt.ai" })).AllowAnonymous();
 
-app.MapGet("/api/session", (HttpContext context) =>
+app.MapGet("/api/session", async (HttpContext context, IAuthorizationService authorization) =>
 {
-    var identity = context.User.Identity;
+    var viewer = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Viewer);
+    var operatorRole = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Operator);
+    var approver = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Approver);
+    var administrator = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Administrator);
     return Results.Ok(new
     {
-        authenticated = identity?.IsAuthenticated ?? false,
-        name = identity?.Name ?? "Unknown",
-        authenticationType = identity?.AuthenticationType ?? "None"
+        authenticated = context.User.Identity?.IsAuthenticated ?? false,
+        name = context.User.Identity?.Name ?? "Unknown",
+        authenticationType = context.User.Identity?.AuthenticationType ?? "None",
+        canView = viewer.Succeeded,
+        canOperate = operatorRole.Succeeded,
+        canApprove = approver.Succeeded,
+        isAdministrator = administrator.Succeeded
     });
 }).RequireAuthorization();
 
@@ -52,8 +58,7 @@ app.MapGet("/api/discovery/preview", async (
 {
     var searchBase = configuration["Discovery:SearchBase"] ?? "";
     var staleDays = configuration.GetValue("Discovery:StaleDays", 90);
-    var result = await discovery.PreviewAsync(searchBase, staleDays, ct);
-    return Results.Ok(result);
+    return Results.Ok(await discovery.PreviewAsync(searchBase, staleDays, ct));
 }).RequireAuthorization(PatchBoltRoles.Operator);
 
 app.Run();
