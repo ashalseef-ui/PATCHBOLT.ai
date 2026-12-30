@@ -43,6 +43,12 @@ Merge this setting into the ASP.NET Core publish-generated `web.config`; do not 
 
 Set `PatchBolt:PackageDirectory` to a dedicated data volume where practical. Grant write access only to the PatchBolt application-pool identity and Administrators; grant read access only to identities that need backup or controlled inspection. Do not place package storage under the web root or a user-writable directory. Back up package files and SQLite metadata together, and verify hashes after restore.
 
+## Publisher policy decision rules
+
+The application layer now has a pure, fail-closed publisher policy decision component. It requires a successful operating-system Authenticode trust result, an exact certificate thumbprint (40- or 64-hex form), an explicitly configured non-empty allowlist entry, and an exact allowed package extension. Wildcards, malformed entries, unsupported extensions and an empty allowlist reject the package. A malformed allowlist entry invalidates the policy rather than being silently ignored.
+
+This component does not perform Authenticode verification, extract the signer, check revocation/timestamp, or change a package from Pending. The Windows trust verifier and its Windows integration tests are still required before the policy can be applied to uploaded files.
+
 ## Required next trust gates
 
 Before any package can be selected for deployment:
