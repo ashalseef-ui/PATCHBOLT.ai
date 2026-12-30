@@ -26,14 +26,14 @@ public sealed class DeploymentApprovalRulesTests
     }
 
     [Theory]
-    [InlineData("ExplicitTargetAndUpdateSelection")]
-    [InlineData("EndpointIdentityVerified")]
-    [InlineData("PackageIntegrityVerified")]
-    [InlineData("PublisherSignatureVerified")]
-    [InlineData("EndpointPreflightPassed")]
-    [InlineData("PilotPassed")]
-    [InlineData("ApproverAuthorized")]
-    public void Denies_when_any_required_gate_is_missing(string gate)
+    [InlineData("ExplicitTargetAndUpdateSelection", "ExplicitSelectionRequired")]
+    [InlineData("EndpointIdentityVerified", "EndpointIdentityUnverified")]
+    [InlineData("PackageIntegrityVerified", "PackageIntegrityUnverified")]
+    [InlineData("PublisherSignatureVerified", "PublisherSignatureUnverified")]
+    [InlineData("EndpointPreflightPassed", "EndpointPreflightFailed")]
+    [InlineData("PilotPassed", "PilotGateNotPassed")]
+    [InlineData("ApproverAuthorized", "ApproverNotAuthorized")]
+    public void Denies_when_any_required_gate_is_missing(string gate, string expectedCode)
     {
         var facts = ValidFacts();
         facts = gate switch
@@ -50,7 +50,7 @@ public sealed class DeploymentApprovalRulesTests
 
         var result = DeploymentApprovalRules.Evaluate(facts);
         Assert.False(result.Allowed);
-        Assert.NotEqual("Approved", result.Code);
+        Assert.Equal(expectedCode, result.Code);
     }
 
     [Fact]
