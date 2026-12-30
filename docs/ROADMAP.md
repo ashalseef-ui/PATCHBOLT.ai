@@ -58,6 +58,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add IIS-stopped backup script with SHA-256 manifest and path-separation safeguards (Windows CI syntax verified).
 - [x] Add explicit restore script with manifest hash verification, pre-restore rollback copy and fail-closed IIS behavior after restore failure (Windows CI syntax verified).
 - [x] Document backup/restore prerequisites, commands, recovery behavior and required restore-drill checks.
+- [x] Add a controlled restore-drill evidence worksheet; actual target-server restore execution remains open.
 - [ ] Complete a controlled restore drill on the target Windows Server/IIS build and validate filesystem ACLs, backup encryption, retention, off-host copies and recovery objectives.
 - [ ] Complete production EDR/XDR review, database/package ACL review, desktop-parity reporting and four-admin operational acceptance.
 - [ ] Consider automation only after every manual workflow and operational acceptance gate in DESKTOP-PARITY.md passes and the owner explicitly authorizes it.
