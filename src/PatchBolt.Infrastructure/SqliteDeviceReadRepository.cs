@@ -29,7 +29,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT hostname, operating_system, ip_address, subnet, status, last_scan_utc,
-                   object_guid, distinguished_name, last_discovered_utc, identity_status
+                   object_guid, distinguished_name, last_discovered_utc, identity_status, operating_system_version
             FROM devices
             WHERE
                 ($search IS NULL OR
@@ -60,7 +60,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 : DateTimeOffset.Parse(reader.GetString(8), System.Globalization.CultureInfo.InvariantCulture);
             result.Add(new Device(reader.GetString(0), reader.GetString(1), reader.GetString(2),
                 reader.GetString(3), reader.GetString(4), scan, reader.GetString(6),
-                reader.GetString(7), discovered, reader.GetString(9)));
+                reader.GetString(7), discovered, reader.GetString(9), reader.GetString(10)));
         }
         return result;
     }
