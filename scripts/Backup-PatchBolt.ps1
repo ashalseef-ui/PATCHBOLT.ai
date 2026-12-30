@@ -41,7 +41,6 @@ try {
     if ($LASTEXITCODE -ge 8) { throw "Robocopy backup failed with exit code $LASTEXITCODE." }
 
     $files = Get-ChildItem -LiteralPath $destination -File -Recurse |
-        Where-Object { $_.Name -ne 'manifest.json' } |
         ForEach-Object {
             [pscustomobject]@{
                 Path = $_.FullName.Substring($destination.TrimEnd('\\').Length + 1)
@@ -56,7 +55,7 @@ try {
         Files = @($files)
     }
     $manifest | ConvertTo-Json -Depth 5 |
-        Set-Content -LiteralPath (Join-Path $destination 'manifest.json') -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $destination '.patchbolt-backup-manifest.json') -Encoding UTF8
     Write-Output "Backup completed and hashed: $destination"
 }
 finally {
