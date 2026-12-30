@@ -38,6 +38,62 @@ public sealed class PackageArtifactRepositoryTests
     }
 
 
+
+    [Fact]
+    public async Task Verify_integrity_recomputes_stored_hash_and_detects_tampering()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        var repositoryRoot = Path.Combine(root, "packages");
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, repositoryRoot);
+            var bytes = System.Text.Encoding.UTF8.GetBytes("verified package bytes");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var artifact = await repository.StoreAsync(new MemoryStream(bytes), "update.msu",
+                hash, @"DOMAIN\operator", CancellationToken.None);
+
+            var intact = await repository.VerifyIntegrityAsync(artifact.Id, CancellationToken.None);
+            Assert.NotNull(intact);
+            Assert.True(intact.IsIntact);
+            Assert.Equal(hash, intact.ActualSha256);
+
+            var storedPath = Path.Combine(repositoryRoot,
+                artifact.StoredRelativePath.Replace('/', Path.DirectorySeparatorChar));
+            await File.WriteAllTextAsync(storedPath, "tampered package bytes");
+
+            var tampered = await repository.VerifyIntegrityAsync(artifact.Id, CancellationToken.None);
+            Assert.NotNull(tampered);
+            Assert.False(tampered.IsIntact);
+            Assert.NotEqual(artifact.Sha256, tampered.ActualSha256);
+        }
+        finally { Cleanup(root, database); }
+    }
+
+    [Fact]
+    public async Task Verify_integrity_fails_closed_when_content_file_is_missing()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        var repositoryRoot = Path.Combine(root, "packages");
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, repositoryRoot);
+            var bytes = System.Text.Encoding.UTF8.GetBytes("package bytes");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var artifact = await repository.StoreAsync(new MemoryStream(bytes), "update.cab",
+                hash, @"DOMAIN\operator", CancellationToken.None);
+            File.Delete(Path.Combine(repositoryRoot,
+                artifact.StoredRelativePath.Replace('/', Path.DirectorySeparatorChar)));
+
+            var result = await repository.VerifyIntegrityAsync(artifact.Id, CancellationToken.None);
+            Assert.NotNull(result);
+            Assert.False(result.IsIntact);
+            Assert.Null(result.ActualSha256);
+        }
+        finally { Cleanup(root, database); }
+    }
+
     [Fact]
     public async Task Concurrent_duplicate_uploads_share_one_verified_content_address()
     {
