@@ -14,10 +14,7 @@ public sealed class DashboardServiceTests
             new Device("PC-02", "Windows 10", "10.0.0.2", "10.0.0.0/24", "missing patches", null),
             new Device("PC-03", "Windows 11", "10.1.0.3", "10.1.0.0/24", "Failed", null),
             new Device("PC-04", "Windows 11", "10.1.0.4", "10.1.0.0/24", "Unknown", null));
-        var service = new DashboardService(repository);
-
-        var summary = await service.GetSummaryAsync(CancellationToken.None);
-
+        var summary = await new DashboardService(repository).GetSummaryAsync(CancellationToken.None);
         Assert.Equal(4, summary.TotalDevices);
         Assert.Equal(1, summary.CompliantDevices);
         Assert.Equal(1, summary.DevicesWithMissingPatches);
@@ -27,14 +24,32 @@ public sealed class DashboardServiceTests
     [Fact]
     public async Task Empty_inventory_returns_zero_counts()
     {
-        var service = new DashboardService(new FakeDeviceRepository());
-
-        var summary = await service.GetSummaryAsync(CancellationToken.None);
-
+        var summary = await new DashboardService(new FakeDeviceRepository()).GetSummaryAsync(CancellationToken.None);
         Assert.Equal(0, summary.TotalDevices);
         Assert.Equal(0, summary.CompliantDevices);
         Assert.Equal(0, summary.DevicesWithMissingPatches);
         Assert.Equal(0, summary.FailedDevices);
+    }
+
+    [Fact]
+    public async Task Device_filters_are_case_insensitive_and_composable()
+    {
+        var service = new DashboardService(new FakeDeviceRepository(
+            new Device("PC-01", "Windows 11 Enterprise", "10.0.0.1", "10.0.0.0/24", "Unknown", null, IdentityStatus: "Unverified"),
+            new Device("SRV-01", "Windows Server 2022", "10.1.0.2", "10.1.0.0/24", "Unknown", null, IdentityStatus: "Unverified"),
+            new Device("PC-02", "Windows 10", "10.0.0.3", "10.0.0.0/24", "Failed", null, IdentityStatus: "Verified")));
+        var result = await service.GetDevicesAsync(new DeviceFilter("pc", "windows 11", "10.0", "unknown", "unverified"), CancellationToken.None);
+        Assert.Equal("PC-01", Assert.Single(result).Hostname);
+    }
+
+    [Fact]
+    public async Task Empty_filters_return_all_devices_in_hostname_order()
+    {
+        var service = new DashboardService(new FakeDeviceRepository(
+            new Device("PC-02", "Windows 11", "", "", "Unknown", null),
+            new Device("PC-01", "Windows 10", "", "", "Unknown", null)));
+        var result = await service.GetDevicesAsync(new DeviceFilter(), CancellationToken.None);
+        Assert.Equal(new[] { "PC-01", "PC-02" }, result.Select(x => x.Hostname));
     }
 
     private sealed class FakeDeviceRepository(params Device[] items) : IDeviceReadRepository
