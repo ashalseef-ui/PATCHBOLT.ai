@@ -92,7 +92,7 @@ async function retireCurrentIdentity() {
   const hostname = currentHistoryHostname;
   const expectedObjectGuid = currentIdentityGuid;
   const confirmed = confirm(
-    'Retire the current AD identity for ' + hostname + '?\\n\\n' +
+    'Retire the current AD identity for ' + hostname + '?\n\n' +
     'This is an explicit administrative action. Existing scan state and network metadata will be cleared. ' +
     'The old AD identity will remain in history. You must re-run AD discovery and explicitly import the replacement. ' +
     'This does not prove the physical endpoint identity.'
