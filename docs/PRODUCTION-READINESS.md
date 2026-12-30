@@ -1,0 +1,45 @@
+# Production readiness register
+
+This register is separate from the implementation roadmap. A feature can be implemented and unit-tested without being production-ready. Production readiness is awarded only when the complete acceptance evidence for a gate exists in the intended Windows Server/IIS and Active Directory environment.
+
+## Current score
+
+- **Production acceptance gates passed: 0 / 8 (0%).**
+- **Partially implemented gates: 5 / 8.**
+- **Not passed does not mean no work exists:** it means the complete production acceptance evidence is not yet available.
+- Roadmap checklist progress is reported separately and must never be substituted for this score.
+- Recalculate only when a gate changes status to Passed with evidence recorded below.
+
+## Gate status
+
+| Gate | Status | Evidence required to pass |
+|---|---|---|
+| 1. Foundation and identity access | Partial | Windows Server/IIS deployment, HTTPS/TLS, Windows Authentication, real nested domain-group role integration, deny-by-default verification, four-admin access and session/security review. |
+| 2. Endpoint identity and trust | Partial | Persisted, approved hardware UUID baseline; independent read-only endpoint probe; AD GUID + hardware UUID binding; mismatch/reuse/enrollment tests; target Windows integration evidence. AD objectGUID alone is insufficient. |
+| 3. Manual scan | Not started | Online/offline scan execution; worker ownership; identity re-check immediately before remote contact; per-target locks; progress and cancellation; Windows integration tests; verified task/directory cleanup; atomic scan persistence and audit. |
+| 4. Package trust and repository | Partial | Microsoft and third-party Authenticode verification, trusted publisher policy, provenance checks, MSI signature validation where applicable, tamper tests and production storage ACL review. |
+| 5. Manual deployment | Not started | Explicit target/update selection; server-enforced approval and pilot gate; live preflight facts; protected server/DC handling; install sequencing; failure brake; cancellation semantics; outcome persistence and remote cleanup tests. |
+| 6. Restart and verification | Partial | Separate operator-authorized restart workflow; actual reboot detection; post-restart scan; boot-time and update reconciliation; no automatic server restart; end-to-end Windows tests. |
+| 7. Operations, recovery and security | Partial | Target-host backup/restore drill; encrypted and off-host backups; retention and recovery objectives; database/package/NTFS ACL review; audit protection/forwarding; EDR/XDR approval; VLAN firewall matrix and operational runbooks. |
+| 8. Operational acceptance | Not started | Desktop-parity evidence; four-admin acceptance on separate PCs; pilot sign-off; failure/recovery exercises; support ownership and production change approval. |
+
+## Evidence rules
+
+- Unit tests and CI are necessary but do not prove Windows/IIS, AD, SMB, Task Scheduler, gMSA, endpoint identity, EDR/XDR or recovery behaviour in the target environment.
+- A document or checklist is not evidence that a control has been exercised.
+- Each passed gate must link to test runs, configuration evidence, review records or signed operational acceptance. Do not store secrets, credentials, real domain identifiers or sensitive host details in this repository.
+- A failed or missing prerequisite keeps the gate Partial or Not started. No averaging partial work into a passed gate.
+- Endpoint scan/deployment/restart execution remains disabled until its corresponding safety gates are implemented and tested.
+- Automation remains prohibited until all manual workflows and all eight production gates pass, and the owner explicitly authorizes it.
+
+## Current verified evidence
+
+- GitHub Actions passed for commit `7ce33170982cb1b3148275ba5d6db15ca2c578e0`, including the regression test for transactional inventory identity validation.
+- The queue API revalidates the expected AD object GUID and identity status inside the SQLite transaction that creates the job and endpoint locks.
+- The queue records intent only; it does not contact endpoints.
+- Existing hardware UUID comparison rules are unit-tested, but the inventory schema does not yet store a trusted hardware UUID baseline and no independent remote endpoint probe is implemented.
+- No target Windows Server/IIS restore drill, production EDR/XDR review or four-admin acceptance has been recorded.
+
+## Update log
+
+- 2026-12-30: Initial evidence-based production-readiness register created. Score: 0/8 gates passed. This is a conservative acceptance score, not a claim that the platform has no implemented foundation.
