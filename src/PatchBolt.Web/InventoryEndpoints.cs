@@ -51,7 +51,7 @@ public static class InventoryEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
-            catch (Microsoft.Data.Sqlite.SqliteException)
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19)
             {
                 return Results.Conflict(new { error = "A view with this name already exists for your account." });
             }
