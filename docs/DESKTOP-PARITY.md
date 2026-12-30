@@ -33,7 +33,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 ### Inventory and identity
 - [ ] Preserve AD computer object GUID and distinguish it from independently verified endpoint identity.
 - [ ] Preserve hardware UUID collection and reject known dummy OEM UUID values.
-- [ ] Detect hostname reuse by a different machine; archive prior per-host repository/report history rather than mixing identities.
+- [ ] Detect hostname reuse by a different machine; require explicit administrator retirement before re-import, preserve prior per-host repository/report history, and never mix identities.
 - [ ] Search/filter/group inventory by hostname, OS/build/edition, role, subnet, status, last scan, EOL and identity state.
 - [ ] Keep unknown devices and unknown OS/role protected; do not infer workstation safety from missing metadata.
 - [ ] Maintain multi-VLAN/subnet inventory and endpoint reachability as separate facts.
