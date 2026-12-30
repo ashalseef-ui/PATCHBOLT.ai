@@ -46,19 +46,23 @@ public sealed class SqliteSchemaInitializerTests
                     (SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'ux_devices_object_guid'),
                     (SELECT MAX(version) FROM schema_migrations),
                     (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'device_identity_history'),
-                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'saved_inventory_views');
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'saved_inventory_views'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'manual_jobs'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'manual_job_targets');
                 """;
             using var reader = verify.ExecuteReader();
             Assert.True(reader.Read());
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal(1, reader.GetInt32(1));
             Assert.Equal(1, reader.GetInt32(2));
-            Assert.Equal(3, reader.GetInt32(3));
+            Assert.Equal(4, reader.GetInt32(3));
             Assert.Equal(1, reader.GetInt32(4));
             Assert.Equal(1, reader.GetInt32(5));
-            Assert.Equal(3, reader.GetInt32(6));
+            Assert.Equal(4, reader.GetInt32(6));
             Assert.Equal(1, reader.GetInt32(7));
             Assert.Equal(1, reader.GetInt32(8));
+            Assert.Equal(1, reader.GetInt32(9));
+            Assert.Equal(1, reader.GetInt32(10));
         }
         finally
         {
