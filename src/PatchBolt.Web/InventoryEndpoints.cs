@@ -53,7 +53,7 @@ public static class InventoryEndpoints
             }
             catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19)
             {
-                return Results.Conflict(new { error = "A view with this name already exists for your account." });
+                return Results.Conflict(new { error = "A shared view with this name already exists." });
             }
         }).RequireAuthorization(PatchBoltRoles.Administrator);
 
