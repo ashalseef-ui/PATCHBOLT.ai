@@ -19,6 +19,7 @@ builder.Services.AddSingleton<IInventoryRepository>(inventoryRepository);
 builder.Services.AddSingleton<IAuditReadRepository>(_ => new SqliteAuditReadRepository(databasePath));
 builder.Services.AddSingleton<IDeviceIdentityHistoryReadRepository>(_ => new SqliteDeviceIdentityHistoryReadRepository(databasePath));
 builder.Services.AddSingleton<ISavedInventoryViewRepository>(_ => new SqliteSavedInventoryViewRepository(databasePath));
+builder.Services.AddSingleton<IManualJobRepository>(_ => new SqliteManualJobRepository(databasePath));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
