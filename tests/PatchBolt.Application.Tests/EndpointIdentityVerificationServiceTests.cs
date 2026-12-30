@@ -86,6 +86,24 @@ public sealed class EndpointIdentityVerificationServiceTests
     }
 
     [Fact]
+    public async Task Verification_discards_probe_if_AD_identity_changes_while_probe_is_running()
+    {
+        var directory = new SequenceDirectory(
+            new CurrentDirectoryEndpointIdentity(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"),
+            new CurrentDirectoryEndpointIdentity(Host, Guid.NewGuid().ToString("D"), "example.test", "CN=PC-01,DC=example,DC=test"));
+        var baseline = new FakeBaselineRepository(new(1, Host, AdGuid, Hardware, Machine,
+            "EXAMPLE\\\\admin", DateTimeOffset.UtcNow, "Current"));
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, Inventory(AdGuid), baseline, probe);
+
+        var result = await service.VerifyAsync(Host, "", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.Mismatch, result.Decision);
+        Assert.True(probe.Called);
+        Assert.Equal(2, directory.Calls);
+    }
+
+    [Fact]
     public async Task Verification_does_not_probe_when_imported_inventory_is_stale_or_unmatched()
     {
         var directory = new FakeDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
@@ -121,6 +139,17 @@ public sealed class EndpointIdentityVerificationServiceTests
         public FakeInventory(params PatchBolt.Core.Device[] devices) => _devices = devices;
         public Task<IReadOnlyList<PatchBolt.Core.Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken) =>
             Task.FromResult(_devices);
+    }
+
+    private sealed class SequenceDirectory(params CurrentDirectoryEndpointIdentity?[] identities) : IActiveDirectoryIdentityReader
+    {
+        private int _calls;
+        public int Calls => _calls;
+        public Task<CurrentDirectoryEndpointIdentity?> ReadCurrentAsync(string hostname, string searchBase, CancellationToken cancellationToken)
+        {
+            var index = Interlocked.Increment(ref _calls) - 1;
+            return Task.FromResult(index < identities.Length ? identities[index] : identities.LastOrDefault());
+        }
     }
 
     private sealed class FakeDirectory(CurrentDirectoryEndpointIdentity? identity) : IActiveDirectoryIdentityReader

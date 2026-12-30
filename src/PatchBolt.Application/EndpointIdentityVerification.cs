@@ -66,12 +66,25 @@ public sealed class EndpointIdentityVerificationService
 
         // Endpoint contact occurs only after the current directory identity and approved baseline agree.
         var observation = await _probe.ProbeAsync(name, cancellationToken);
+
+        // A directory or inventory change during the remote probe invalidates the observation.
+        var finalDirectoryIdentity = await _directory.ReadCurrentAsync(name, searchBase, cancellationToken);
+        if (finalDirectoryIdentity is null ||
+            !string.Equals(finalDirectoryIdentity.Hostname, name, StringComparison.OrdinalIgnoreCase) ||
+            !Guid.TryParse(finalDirectoryIdentity.AdObjectGuid, out var finalGuid) ||
+            finalGuid != currentGuid ||
+            !string.Equals(finalDirectoryIdentity.Domain, currentDirectoryIdentity.Domain, StringComparison.OrdinalIgnoreCase) ||
+            !await CurrentInventoryIdentityGuard.MatchesAsync(_inventory, name, finalGuid.ToString("D"), cancellationToken))
+            return new(name, EndpointIdentityDecision.Mismatch,
+                "Active Directory or imported inventory identity changed during verification. Discard this probe result and retry.",
+                finalDirectoryIdentity?.AdObjectGuid, baseline.Id, observation.CollectedUtc);
+
         var assessment = EndpointIdentityProbeAssessmentRules.Assess(
             new EndpointIdentityBaseline(baseline.Hostname, baseline.AdObjectGuid, baseline.HardwareUuid, baseline.MachineGuid),
-            currentGuid.ToString("D"), currentDirectoryIdentity.Domain, observation);
+            finalGuid.ToString("D"), finalDirectoryIdentity.Domain, observation);
 
         return new(name, assessment.Decision, assessment.Reason,
-            currentGuid.ToString("D"), baseline.Id, observation.CollectedUtc);
+            finalGuid.ToString("D"), baseline.Id, observation.CollectedUtc);
     }
 
     private static string NormalizeHostname(string value)
