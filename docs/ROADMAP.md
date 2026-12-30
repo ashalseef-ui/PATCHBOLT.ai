@@ -18,7 +18,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Add Windows token group integration tests for configured role membership and inherited Viewer access (pending CI verification).
 - [x] Add AD discovery rule tests for stale records, disabled accounts, server/DC classification and malformed names.
 - [x] Add inventory search and composable filters for hostname/IP, OS, subnet, patch status and identity status (application service, API validation and tests).
-- [ ] Add filtered Viewer-authorized inventory CSV export with formula-injection protection, audit and tests (pending CI verification).
+- [x] Add filtered Viewer-authorized inventory CSV export with formula-injection protection, audit and tests (CI verified).
 - [x] Add inventory grouping by subnet, OS, patch status and identity state.
 - [x] Add administrator-shared saved inventory views with persistent filters and audit events.
 - [x] Add AD identity lifecycle history, hostname-reuse retirement/reset, schema backfill and administrator-only history API.
