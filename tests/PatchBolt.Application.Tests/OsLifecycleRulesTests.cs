@@ -1,0 +1,67 @@
+using PatchBolt.Application;
+using Xunit;
+
+namespace PatchBolt.Application.Tests;
+
+public sealed class OsLifecycleRulesTests
+{
+    private static readonly DateOnly CurrentDate = new(2026, 12, 30);
+
+    [Theory]
+    [InlineData("Windows 11 Pro", "22000", OsLifecycleStatus.EndOfSupport)]
+    [InlineData("Windows 11 Pro", "22631", OsLifecycleStatus.EndOfSupport)]
+    [InlineData("Windows 11 Enterprise", "22631", OsLifecycleStatus.EndOfSupport)]
+    [InlineData("Windows 11 Pro", "26100", OsLifecycleStatus.EndOfSupport)]
+    [InlineData("Windows 11 Enterprise", "26100", OsLifecycleStatus.Supported)]
+    [InlineData("Windows 11 Pro", "26200", OsLifecycleStatus.Supported)]
+    [InlineData("Windows 11 Enterprise", "26300", OsLifecycleStatus.Supported)]
+    [InlineData("Windows 11 Pro", "28000", OsLifecycleStatus.Supported)]
+    public void Windows_11_lifecycle_depends_on_release_build_and_edition(
+        string os, string build, OsLifecycleStatus expected) =>
+        Assert.Equal(expected, OsLifecycleRules.Assess(os, build, CurrentDate).Status);
+
+    [Theory]
+    [InlineData("Windows Server 2012 R2", OsLifecycleStatus.EndOfSupport)]
+    [InlineData("Windows Server 2016", OsLifecycleStatus.Supported)]
+    [InlineData("Windows Server 2019", OsLifecycleStatus.Supported)]
+    [InlineData("Windows Server 2022", OsLifecycleStatus.Supported)]
+    [InlineData("Windows Server 2025", OsLifecycleStatus.Supported)]
+    public void Windows_server_lifecycle_uses_published_support_dates(
+        string os, OsLifecycleStatus expected) =>
+        Assert.Equal(expected, OsLifecycleRules.Assess(os, "", CurrentDate).Status);
+
+    [Fact]
+    public void Windows_10_base_support_end_does_not_assume_esu_enrollment()
+    {
+        var result = OsLifecycleRules.Assess("Windows 10 Enterprise", "19045", CurrentDate);
+        Assert.Equal(OsLifecycleStatus.ExtendedSecurityUpdatesUnverified, result.Status);
+        Assert.Contains("ESU enrollment", result.Message);
+    }
+
+    [Fact]
+    public void Windows_10_pre_22h2_build_is_out_of_support()
+    {
+        Assert.Equal(OsLifecycleStatus.EndOfSupport,
+            OsLifecycleRules.Assess("Windows 10 Pro", "19044", CurrentDate).Status);
+    }
+
+    [Fact]
+    public void Special_ltsc_and_unknown_builds_fail_to_explicit_review_not_false_supported()
+    {
+        Assert.Equal(OsLifecycleStatus.SpecialLifecycleReview,
+            OsLifecycleRules.Assess("Windows 10 Enterprise LTSC 2021", "19044", CurrentDate).Status);
+        Assert.Equal(OsLifecycleStatus.Unknown,
+            OsLifecycleRules.Assess("Windows 11 Enterprise", "unknown", CurrentDate).Status);
+        Assert.Equal(OsLifecycleStatus.Unknown,
+            OsLifecycleRules.Assess("Ubuntu", "1", CurrentDate).Status);
+    }
+
+    [Fact]
+    public void Lifecycle_assessment_changes_at_the_published_end_date()
+    {
+        var before = OsLifecycleRules.Assess("Windows 11 Pro", "26100", new DateOnly(2026, 10, 12));
+        var after = OsLifecycleRules.Assess("Windows 11 Pro", "26100", new DateOnly(2026, 10, 13));
+        Assert.Equal(OsLifecycleStatus.Supported, before.Status);
+        Assert.Equal(OsLifecycleStatus.EndOfSupport, after.Status);
+    }
+}
