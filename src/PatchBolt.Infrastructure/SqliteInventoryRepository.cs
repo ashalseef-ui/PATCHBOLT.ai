@@ -29,7 +29,9 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
 
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
-        await using var transaction = connection.BeginTransaction();
+        // Serialize competing imports before identity conflict checks. A deferred transaction
+        // could let two admins read the same pre-import state and then race on the unique GUID index.
+        await using var transaction = connection.BeginTransaction(deferred: false);
 
         foreach (var computer in computers)
         {
