@@ -1,0 +1,70 @@
+using System.Text.RegularExpressions;
+
+namespace PatchBolt.Application;
+
+/// <summary>
+/// Pure ownership checks for temporary remote jobs. A future transport must use these
+/// rules before deleting any scheduled task or staged directory.
+/// </summary>
+public static partial class RemoteJobOwnershipRules
+{
+    public const string TaskFolderName = "PatchBolt";
+    public const string TaskRegistrationMarker = "PatchBolt managed remote job v1";
+    public const string DirectoryMarkerHeader = "PatchBolt managed remote job directory v1";
+
+    [GeneratedRegex(@"^[0-9a-f]{12}$", RegexOptions.CultureInvariant)]
+    private static partial Regex JobIdPattern();
+
+    [GeneratedRegex(@"^PatchBolt_[A-Za-z0-9_-]+_[0-9a-f]{12}$", RegexOptions.CultureInvariant)]
+    private static partial Regex TaskNamePattern();
+
+    [GeneratedRegex(@"^pk-([0-9a-f]{12})$", RegexOptions.CultureInvariant)]
+    private static partial Regex DirectoryNamePattern();
+
+    public static string CreateJobId(Guid value) => value.ToString("N")[..12];
+
+    public static bool IsValidJobId(string? value) =>
+        value is not null && JobIdPattern().IsMatch(value);
+
+    public static string CreateTaskName(string operation, string jobId)
+    {
+        if (string.IsNullOrWhiteSpace(operation) ||
+            operation.Length > 32 ||
+            !operation.All(character => char.IsAsciiLetterOrDigit(character) || character == '-'))
+            throw new ArgumentException("Invalid remote job operation name.", nameof(operation));
+        if (!IsValidJobId(jobId))
+            throw new ArgumentException("Invalid remote job identifier.", nameof(jobId));
+        return $"PatchBolt_{operation}_{jobId}";
+    }
+
+    public static string CreateJobDirectoryName(string jobId)
+    {
+        if (!IsValidJobId(jobId))
+            throw new ArgumentException("Invalid remote job identifier.", nameof(jobId));
+        return $"pk-{jobId}";
+    }
+
+    public static string CreateDirectoryMarker(string jobId)
+    {
+        if (!IsValidJobId(jobId))
+            throw new ArgumentException("Invalid remote job identifier.", nameof(jobId));
+        return $"{DirectoryMarkerHeader}\njobId={jobId}";
+    }
+
+    public static bool IsOwnedTaskIdentity(string? taskName, string? registrationMarker) =>
+        string.Equals(registrationMarker, TaskRegistrationMarker, StringComparison.Ordinal) &&
+        taskName is not null && TaskNamePattern().IsMatch(taskName);
+
+    public static bool IsOwnedJobDirectory(string? directoryName, string? markerContent)
+    {
+        if (directoryName is null || markerContent is null) return false;
+        var match = DirectoryNamePattern().Match(directoryName);
+        if (!match.Success) return false;
+        var jobId = match.Groups[1].Value;
+        return string.Equals(markerContent, CreateDirectoryMarker(jobId), StringComparison.Ordinal);
+    }
+
+    public static bool CanDeleteJobDirectory(
+        string? directoryName, string? markerContent, bool ownedScheduledTaskConfirmedAbsent) =>
+        ownedScheduledTaskConfirmedAbsent && IsOwnedJobDirectory(directoryName, markerContent);
+}
