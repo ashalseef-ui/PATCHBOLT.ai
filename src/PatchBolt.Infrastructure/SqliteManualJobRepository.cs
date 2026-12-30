@@ -155,6 +155,40 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         return job with { Targets = targets };
     }
 
+    public async Task<IReadOnlyList<ManualJob>> GetRecentAsync(
+        int take, string? requestedBy, CancellationToken cancellationToken)
+    {
+        take = Math.Clamp(take, 1, 100);
+        if (requestedBy?.Length > 256)
+            throw new ArgumentException("Requesting identity is too long.", nameof(requestedBy));
+
+        var ids = new List<string>();
+        await using (var connection = new SqliteConnection(_connectionString))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = requestedBy is null
+                ? "SELECT id FROM manual_jobs ORDER BY created_utc DESC LIMIT $take;"
+                : "SELECT id FROM manual_jobs WHERE requested_by = $actor COLLATE NOCASE ORDER BY created_utc DESC LIMIT $take;";
+            command.Parameters.AddWithValue("$take", take);
+            if (requestedBy is not null)
+                command.Parameters.AddWithValue("$actor", requestedBy);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                ids.Add(reader.GetString(0));
+        }
+
+        var jobs = new List<ManualJob>(ids.Count);
+        foreach (var id in ids)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var job = await GetAsync(id, cancellationToken);
+            if (job is not null)
+                jobs.Add(job);
+        }
+        return jobs;
+    }
+
     public async Task<bool> TryTransitionAsync(
         string id, ManualJobState expectedState, ManualJobState nextState,
         string outcome, CancellationToken cancellationToken)
