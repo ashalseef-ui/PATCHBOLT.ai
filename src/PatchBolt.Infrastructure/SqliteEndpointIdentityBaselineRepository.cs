@@ -60,15 +60,17 @@ public sealed class SqliteEndpointIdentityBaselineRepository : IEndpointIdentity
         {
             inventory.Transaction = transaction;
             inventory.CommandText = """
-                SELECT COUNT(*) FROM devices
+                SELECT hostname FROM devices
                 WHERE hostname = $hostname COLLATE NOCASE
                   AND object_guid = $guid AND identity_status = 'AD identity matched';
                 """;
             inventory.Parameters.AddWithValue("$hostname", hostname);
             inventory.Parameters.AddWithValue("$guid", guid);
-            var count = Convert.ToInt64(await inventory.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
-            if (count != 1)
+            var inventoryHostname = await inventory.ExecuteScalarAsync(cancellationToken);
+            if (inventoryHostname is null)
                 throw new InvalidOperationException("Hostname and AD object GUID do not match a current imported inventory identity.");
+            // Preserve the inventory's canonical hostname casing rather than the caller's input.
+            hostname = Convert.ToString(inventoryHostname, System.Globalization.CultureInfo.InvariantCulture)!;
         }
 
         await using (var existing = connection.CreateCommand())
