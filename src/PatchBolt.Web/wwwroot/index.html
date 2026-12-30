@@ -58,7 +58,12 @@
       </select>
       <button id="clear-inventory-filters">Clear</button>
     </section>
-    <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>OPERATING SYSTEM</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th></tr></thead><tbody id="devices"><tr><td colspan="5" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
+    <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>OPERATING SYSTEM</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th><th>IDENTITY HISTORY</th></tr></thead><tbody id="devices"><tr><td colspan="6" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
+    <section class="discovery identity-history" id="identity-history-panel" hidden>
+      <div class="section-head"><div><h2 id="identity-history-title">Endpoint identity history</h2><p>AD object identity lifecycle · historical records do not prove the current endpoint identity</p></div><button id="close-identity-history">Close</button></div>
+      <div id="identity-history-message" class="discovery-message">Select an endpoint to view its identity history.</div>
+      <div class="table-wrap"><table><thead><tr><th>AD OBJECT GUID</th><th>DIRECTORY NAME</th><th>OPERATING SYSTEM</th><th>FIRST SEEN (UTC)</th><th>LAST SEEN (UTC)</th><th>RETIRED (UTC)</th><th>STATE</th></tr></thead><tbody id="identity-history-events"><tr><td colspan="7" class="empty">No history loaded.</td></tr></tbody></table></div>
+    </section>
     <footer><span>PATCHBOLT.AI · CONTROL PLANE</span><span>Agentless architecture · Manual operations</span></footer>
   </main>
   <script src="/app.js"></script>
