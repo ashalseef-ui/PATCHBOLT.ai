@@ -2,7 +2,7 @@
 
 Agentless enterprise patch-management platform for centrally managed Windows endpoints.
 
-> Status: foundation scaffold. No endpoint scan or deployment operation is exposed yet. Remote execution will be introduced only behind authenticated, audited application services and explicit operator actions.
+> Status: foundation scaffold. The API can record an authenticated manual online/offline scan request, but does not execute it or contact endpoints. Deployment and restart remain unavailable. Remote execution will be introduced only behind authenticated, audited application services and explicit operator actions.
 
 ## Current foundation capabilities
 
@@ -14,7 +14,9 @@ Agentless enterprise patch-management platform for centrally managed Windows end
 - Persistent manual job records, tested state transitions, bounded per-endpoint progress and transactional active-job locks (no worker or remote execution yet).
 - Light, responsive elevated-glass browser interface for multiple administrators using one hosted instance.
 
-These are foundation capabilities only. Independent endpoint identity verification and every remote scan/deployment/restart workflow remain gated and are not exposed.
+These are foundation capabilities only. The manual scan API creates a queue record only; independent endpoint identity verification and remote scan/deployment/restart execution remain gated and are not exposed.
+
+See [MANUAL-JOBS.md](docs/MANUAL-JOBS.md) for the queue API, access rules, persisted states and explicit no-execution boundary.
 
 ## Architecture
 
