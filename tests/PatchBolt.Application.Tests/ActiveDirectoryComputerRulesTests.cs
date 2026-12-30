@@ -37,7 +37,7 @@ public sealed class ActiveDirectoryComputerRulesTests
     [InlineData("not-a-filetime")]
     [InlineData("0")]
     [InlineData("-1")]
-    [InlineData("999999999999999999")]
+    [InlineData("9223372036854775807")]
     public void Invalid_or_missing_last_logon_filetime_is_unknown(string? value) =>
         Assert.Null(ActiveDirectoryComputerRules.ParseLastLogonFileTime(value));
 
