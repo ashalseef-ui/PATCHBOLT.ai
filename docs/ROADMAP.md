@@ -10,7 +10,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add explicit AD-to-inventory import with a fresh AD re-query and objectGUID identity conflict protection.
 - [x] Add durable audit event storage, bounded administrator-only query API, and dashboard activity view for discovery/import operations.
 - [ ] Add identity-to-role mapping integration tests against Windows/IIS.
-- [ ] Add AD discovery tests for stale records, disabled accounts, server/DC classification and malformed names.
+- [x] Add AD discovery rule tests for stale records, disabled accounts, server/DC classification and malformed names.
 - [x] Add inventory search and composable filters for hostname/IP, OS, subnet, patch status and identity status (application service, API validation and tests).
 - [ ] Add inventory grouping and saved operational views.
 - [x] Add AD identity lifecycle history, hostname-reuse retirement/reset, schema backfill and administrator-only history API.
