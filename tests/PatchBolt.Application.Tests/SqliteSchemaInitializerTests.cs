@@ -52,6 +52,8 @@ public sealed class SqliteSchemaInitializerTests
                     (SELECT COUNT(*) FROM pragma_table_info('manual_job_targets') WHERE name = 'progress_percent'),
                     (SELECT COUNT(*) FROM pragma_table_info('manual_job_targets') WHERE name = 'progress_message'),
                     (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts');
+                    (SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name = 'operating_system_version'),
+                    (SELECT MAX(version) FROM schema_migrations);
                 """;
             using var reader = verify.ExecuteReader();
             Assert.True(reader.Read());
@@ -69,6 +71,8 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(11));
             Assert.Equal(1, reader.GetInt32(12));
             Assert.Equal(1, reader.GetInt32(13));
+            Assert.Equal(1, reader.GetInt32(14));
+            Assert.Equal(7, reader.GetInt32(15));
         }
         finally
         {
