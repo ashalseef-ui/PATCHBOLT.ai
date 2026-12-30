@@ -23,7 +23,7 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
     public async Task<IReadOnlyList<AuditEvent>> GetRecentAsync(
         int take, string? actor, string? action, CancellationToken cancellationToken)
     {
-        take = Math.Clamp(take, 1, 200);
+        take = Math.Clamp(take, 1, 5000);
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
