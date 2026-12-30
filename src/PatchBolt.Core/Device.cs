@@ -10,7 +10,8 @@ public sealed record Device(
     string ObjectGuid = "",
     string DistinguishedName = "",
     DateTimeOffset? LastDiscoveredUtc = null,
-    string IdentityStatus = "Unverified");
+    string IdentityStatus = "Unverified",
+    string OperatingSystemVersion = "");
 
 public sealed record DashboardSummary(
     int TotalDevices,
