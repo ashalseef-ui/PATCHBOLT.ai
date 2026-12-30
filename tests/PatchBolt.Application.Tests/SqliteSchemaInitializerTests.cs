@@ -56,10 +56,17 @@ public sealed class SqliteSchemaInitializerTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
+            ClearDatabasePool(path);
             if (File.Exists(path)) File.Delete(path);
             if (File.Exists(path + "-wal")) File.Delete(path + "-wal");
             if (File.Exists(path + "-shm")) File.Delete(path + "-shm");
         }
+    }
+
+    private static void ClearDatabasePool(string path)
+    {
+        using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+        SqliteConnection.ClearPool(connection);
     }
 }
