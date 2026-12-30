@@ -93,6 +93,51 @@ public static class SqliteSchemaInitializer
                 index.ExecuteNonQuery();
             }
 
+            if (currentVersion < 2)
+            {
+                using var history = connection.CreateCommand();
+                history.Transaction = transaction;
+                history.CommandText = """
+                    CREATE TABLE IF NOT EXISTS device_identity_history (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        hostname TEXT NOT NULL COLLATE NOCASE,
+                        object_guid TEXT NOT NULL,
+                        distinguished_name TEXT NOT NULL DEFAULT '',
+                        operating_system TEXT NOT NULL DEFAULT '',
+                        first_seen_utc TEXT NOT NULL,
+                        last_seen_utc TEXT NOT NULL,
+                        retired_utc TEXT NULL,
+                        lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('Current', 'Retired'))
+                    );
+
+                    CREATE UNIQUE INDEX IF NOT EXISTS ux_identity_history_current_hostname
+                    ON device_identity_history(hostname COLLATE NOCASE)
+                    WHERE lifecycle_state = 'Current';
+
+                    CREATE INDEX IF NOT EXISTS ix_identity_history_hostname
+                    ON device_identity_history(hostname COLLATE NOCASE, first_seen_utc DESC);
+
+                    INSERT INTO device_identity_history
+                        (hostname, object_guid, distinguished_name, operating_system,
+                         first_seen_utc, last_seen_utc, lifecycle_state)
+                    SELECT hostname, object_guid, distinguished_name, operating_system,
+                           COALESCE(last_discovered_utc, $applied),
+                           COALESCE(last_discovered_utc, $applied), 'Current'
+                    FROM devices
+                    WHERE object_guid IS NOT NULL AND object_guid <> ''
+                      AND NOT EXISTS (
+                          SELECT 1 FROM device_identity_history h
+                          WHERE h.hostname = devices.hostname COLLATE NOCASE
+                            AND h.object_guid = devices.object_guid
+                      );
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (2, $applied);
+                    """;
+                history.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                history.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
