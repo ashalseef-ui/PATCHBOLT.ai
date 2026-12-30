@@ -39,6 +39,12 @@ GET /api/jobs/{id}
 
 Requires Operator. The requesting account can read its own job; Administrators can read any job. Job IDs are opaque GUIDs.
 
+## Cancel or request stop
+
+`POST /api/jobs/{id}/cancel` requires Operator. An operator may act only on their own jobs; Administrators may act on any job. A queued job transitions to Cancelled and releases its active endpoint locks. A running job transitions to StopRequested; a future worker must observe that signal between operations and complete verified cleanup. Terminal jobs and jobs already stopping reject duplicate requests.
+
+Because the execution worker is not implemented, the current API can only cancel a queued record or record a stop request for a running record. It never sends a remote cancellation command or contacts an endpoint.
+
 ## State and progress
 
 Persisted states are `Queued`, `Running`, `StopRequested`, `Done`, `Incomplete`, `Failed`, and `Cancelled`. Terminal transitions release the active endpoint lock. Per-target progress is bounded to 0–100 and a 512-character message.
