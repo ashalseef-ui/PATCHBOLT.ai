@@ -75,4 +75,36 @@ public sealed class InstallerExecutionRulesTests
         Assert.Equal(2, InstallerExecutionRules.MaximumInstallerBusyRetries);
         Assert.Equal(60, InstallerExecutionRules.InstallerBusyRetryDelaySeconds);
     }
+    [Theory]
+    [InlineData(0, 2, false)]
+    [InlineData(1, 2, false)]
+    [InlineData(0, 1, true)]
+    [InlineData(0, 0, false)]
+    public void Multi_file_update_is_skipped_only_when_every_variant_is_not_applicable(
+        int applied, int notApplicable, bool expected) =>
+        Assert.Equal(expected, InstallerExecutionRules.AllPackageVariantsNotApplicable(applied, notApplicable));
+
+    [Theory]
+    [InlineData(-2147023293, "Recovery partition")]
+    [InlineData(-2146498270, "0x800f0922")]
+    [InlineData(-2146498529, "0x800f081f")]
+    [InlineData(-2146498168, "0x800f0988")]
+    [InlineData(-2147024894, "0x80070002")]
+    [InlineData(-2147024891, "0x80070005")]
+    [InlineData(-2147024809, "0x80070057")]
+    [InlineData(-2147024784, "Insufficient disk space")]
+    [InlineData(112, "Insufficient disk space")]
+    [InlineData(1618, "retry attempts were exhausted")]
+    [InlineData(1603, "fatal error")]
+    public void Known_installer_failures_have_operator_safe_diagnostics(int code, string expectedText)
+    {
+        Assert.Contains(expectedText, InstallerExecutionRules.FormatFailure(code), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Unknown_installer_failure_keeps_numeric_exit_code()
+    {
+        Assert.Contains("Exit code: 12345", InstallerExecutionRules.FormatFailure(12345));
+    }
+
 }
