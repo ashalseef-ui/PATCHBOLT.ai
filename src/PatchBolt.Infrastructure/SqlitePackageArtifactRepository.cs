@@ -86,7 +86,19 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
             }
             else
             {
-                File.Move(stagingPath, finalPath);
+                try
+                {
+                    File.Move(stagingPath, finalPath);
+                }
+                catch (IOException) when (File.Exists(finalPath))
+                {
+                    // Another upload may have won the same content-addressed move.
+                    // Verify the winner rather than failing a legitimate concurrent deduplication.
+                    var concurrentHash = await ComputeSha256Async(finalPath, cancellationToken);
+                    if (!string.Equals(concurrentHash, actualHash, StringComparison.Ordinal))
+                        throw new IOException("Concurrent content-addressed package failed integrity verification.");
+                    File.Delete(stagingPath);
+                }
             }
 
             var now = DateTimeOffset.UtcNow;
