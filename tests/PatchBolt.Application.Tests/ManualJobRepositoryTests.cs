@@ -82,6 +82,36 @@ public sealed class ManualJobRepositoryTests
         finally { TryDelete(path); }
     }
 
+
+    [Fact]
+    public async Task Concurrent_job_creation_for_same_endpoint_allows_only_one_owner()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var firstRepository = new SqliteManualJobRepository(path);
+            var secondRepository = new SqliteManualJobRepository(path);
+            var guid = Guid.NewGuid().ToString("D");
+
+            async Task<bool> TryCreate(SqliteManualJobRepository repository)
+            {
+                try
+                {
+                    await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                        [("PC-RACE", guid)], CancellationToken.None);
+                    return true;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            }
+
+            var results = await Task.WhenAll(TryCreate(firstRepository), TryCreate(secondRepository));
+            Assert.Single(results.Where(result => result));
+        }
+        finally { TryDelete(path); }
+    }
     [Fact]
     public async Task Invalid_target_identity_is_rejected_before_job_creation()
     {
