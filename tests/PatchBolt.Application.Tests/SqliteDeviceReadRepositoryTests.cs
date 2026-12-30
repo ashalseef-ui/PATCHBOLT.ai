@@ -54,9 +54,9 @@ public sealed class SqliteDeviceReadRepositoryTests
         finally
         {
             ClearDatabasePool(path);
-            if (File.Exists(path)) File.Delete(path);
-            if (File.Exists(path + "-wal")) File.Delete(path + "-wal");
-            if (File.Exists(path + "-shm")) File.Delete(path + "-shm");
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(path + "-wal")) File.Delete(path + "-wal"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(path + "-shm")) File.Delete(path + "-shm"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -81,9 +81,9 @@ public sealed class SqliteDeviceReadRepositoryTests
         finally
         {
             ClearDatabasePool(path);
-            if (File.Exists(path)) File.Delete(path);
-            if (File.Exists(path + "-wal")) File.Delete(path + "-wal");
-            if (File.Exists(path + "-shm")) File.Delete(path + "-shm");
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(path + "-wal")) File.Delete(path + "-wal"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(path + "-shm")) File.Delete(path + "-shm"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
