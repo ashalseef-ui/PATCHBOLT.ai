@@ -15,6 +15,29 @@ function updateSelection() {
   byId('selection-count').textContent = selected + ' selected';
   byId('import-selected').disabled = selected === 0 || !currentSession?.canOperate;
 }
+async function loadDevices() {
+  const params = new URLSearchParams();
+  const values = { search: byId('inventory-search').value, operatingSystem: byId('inventory-os').value,
+    subnet: byId('inventory-subnet').value, status: byId('inventory-status').value,
+    identityStatus: byId('inventory-identity').value };
+  for (const [key, value] of Object.entries(values)) if (value.trim()) params.set(key, value.trim());
+  const devices = await json('/api/devices?' + params.toString());
+  byId('device-count').textContent = devices.length + ' MATCHING DEVICES';
+  const body = byId('devices'); body.replaceChildren();
+  if (!devices.length) {
+    const row = document.createElement('tr'), cell = document.createElement('td');
+    cell.colSpan = 5; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
+    row.append(cell); body.append(row); return;
+  }
+  for (const device of devices) {
+    const row = document.createElement('tr');
+    for (const value of [device.hostname, device.operatingSystem, device.ipAddress, device.status,
+      device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
+      const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+    }
+    body.append(row);
+  }
+}
 async function load() {
   try {
     currentSession = await json('/api/session');
@@ -31,27 +54,12 @@ async function load() {
       byId('discovery-message').textContent = 'Your account is authenticated but has no Viewer role. Ask a PatchBolt administrator for access.';
       return;
     }
-    const [summary, devices] = await Promise.all([json('/api/dashboard/summary'), json('/api/devices')]);
+    const summary = await json('/api/dashboard/summary');
     byId('total').textContent = summary.totalDevices;
     byId('compliant').textContent = summary.compliantDevices;
     byId('missing').textContent = summary.devicesWithMissingPatches;
     byId('failed').textContent = summary.failedDevices;
-    byId('device-count').textContent = devices.length + ' DEVICES';
-    const body = byId('devices');
-    body.replaceChildren();
-    if (!devices.length) {
-      const row = document.createElement('tr'), cell = document.createElement('td');
-      cell.colSpan = 5; cell.className = 'empty'; cell.textContent = 'No endpoints have been inventoried yet.';
-      row.append(cell); body.append(row); return;
-    }
-    for (const device of devices) {
-      const row = document.createElement('tr');
-      for (const value of [device.hostname, device.operatingSystem, device.ipAddress, device.status,
-        device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
-        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
-      }
-      body.append(row);
-    }
+    await loadDevices();
   } catch (error) {
     byId('username').textContent = 'Authentication / API unavailable';
     byId('auth').textContent = error.message;
@@ -152,6 +160,12 @@ byId('apply-audit-filter').addEventListener('click', loadAudit);
 byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('refresh').addEventListener('click', load);
+byId('inventory-search').addEventListener('input', () => { clearTimeout(window.inventoryFilterTimer); window.inventoryFilterTimer = setTimeout(loadDevices, 250); });
+for (const id of ['inventory-os','inventory-subnet','inventory-status','inventory-identity']) byId(id).addEventListener('change', loadDevices);
+byId('clear-inventory-filters').addEventListener('click', () => {
+  for (const id of ['inventory-search','inventory-os','inventory-subnet','inventory-status','inventory-identity']) byId(id).value = '';
+  loadDevices();
+});
 byId('preview-discovery').addEventListener('click', previewDiscovery);
 byId('import-selected').addEventListener('click', importSelected);
 byId('select-all').addEventListener('change', event => {
