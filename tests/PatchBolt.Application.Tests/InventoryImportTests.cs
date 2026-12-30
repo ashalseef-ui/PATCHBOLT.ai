@@ -25,7 +25,7 @@ public sealed class InventoryImportTests
     }
 
     [Fact]
-    public async Task Import_retires_previous_identity_when_hostname_is_reused_and_clears_old_patch_state()
+    public async Task Import_requires_explicit_retirement_before_hostname_reuse()
     {
         using var database = new TemporaryDatabase();
         var repository = new SqliteInventoryRepository(database.Path);
@@ -33,42 +33,35 @@ public sealed class InventoryImportTests
         var replacement = Computer("PC-01", Guid.NewGuid());
 
         await repository.ImportAsync([original], CancellationToken.None);
-        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
-            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = database.Path }.ToString()))
-        {
-            await connection.OpenAsync();
-            await using var seed = connection.CreateCommand();
-            seed.CommandText = "UPDATE devices SET status = 'Compliant', last_scan_utc = '2026-12-01T00:00:00Z', ip_address = '10.0.0.5', subnet = '10.0.0.0/24' WHERE hostname = 'PC-01';";
-            await seed.ExecuteNonQueryAsync();
-        }
+        var refused = await repository.ImportAsync([replacement], CancellationToken.None);
+        Assert.Equal(0, refused.Imported);
+        Assert.Equal(0, refused.Updated);
+        Assert.Single(refused.Conflicts);
+        Assert.Contains("administrator must explicitly retire", refused.Conflicts[0]);
 
-        var result = await repository.ImportAsync([replacement], CancellationToken.None);
+        Assert.True(await repository.RetireIdentityAsync("PC-01", original.ObjectGuid, CancellationToken.None));
+        var imported = await repository.ImportAsync([replacement], CancellationToken.None);
 
-        Assert.Equal(0, result.Imported);
-        Assert.Equal(1, result.Updated);
-        Assert.Empty(result.Conflicts);
+        Assert.Equal(1, imported.Updated);
+        Assert.Empty(imported.Conflicts);
 
-        await using var verifyConnection = new Microsoft.Data.Sqlite.SqliteConnection(
-            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = database.Path }.ToString());
-        await verifyConnection.OpenAsync();
-        await using var verify = verifyConnection.CreateCommand();
-        verify.CommandText = """
-            SELECT
-                (SELECT COUNT(*) FROM device_identity_history WHERE hostname = 'PC-01' AND object_guid = $oldGuid AND lifecycle_state = 'Retired'),
-                (SELECT COUNT(*) FROM device_identity_history WHERE hostname = 'PC-01' AND object_guid = $newGuid AND lifecycle_state = 'Current'),
-                (SELECT status FROM devices WHERE hostname = 'PC-01'),
-                (SELECT last_scan_utc IS NULL FROM devices WHERE hostname = 'PC-01'),
-                (SELECT ip_address FROM devices WHERE hostname = 'PC-01');
-            """;
-        verify.Parameters.AddWithValue("$oldGuid", original.ObjectGuid);
-        verify.Parameters.AddWithValue("$newGuid", replacement.ObjectGuid);
-        await using var reader = await verify.ExecuteReaderAsync();
-        Assert.True(await reader.ReadAsync());
-        Assert.Equal(1, reader.GetInt32(0));
-        Assert.Equal(1, reader.GetInt32(1));
-        Assert.Equal("Discovered", reader.GetString(2));
-        Assert.Equal(1, reader.GetInt32(3));
-        Assert.Equal("", reader.GetString(4));
+        var history = await new SqliteDeviceIdentityHistoryReadRepository(database.Path)
+            .GetByHostnameAsync("PC-01", CancellationToken.None);
+        Assert.Equal(2, history.Count);
+        Assert.Contains(history, item => item.ObjectGuid == original.ObjectGuid && item.LifecycleState == "Retired");
+        Assert.Contains(history, item => item.ObjectGuid == replacement.ObjectGuid && item.LifecycleState == "Current");
+    }
+
+    [Fact]
+    public async Task Retire_identity_requires_matching_expected_ad_guid()
+    {
+        using var database = new TemporaryDatabase();
+        var repository = new SqliteInventoryRepository(database.Path);
+        var original = Computer("PC-01", Guid.NewGuid());
+        await repository.ImportAsync([original], CancellationToken.None);
+
+        Assert.False(await repository.RetireIdentityAsync("PC-01", Guid.NewGuid().ToString("D"), CancellationToken.None));
+        Assert.False(await repository.RetireIdentityAsync("UNKNOWN-PC", original.ObjectGuid, CancellationToken.None));
     }
 
     [Fact]
@@ -155,6 +148,10 @@ public sealed class InventoryImportTests
         public Task<InventoryImportResult> ImportAsync(
             IReadOnlyList<DiscoveredComputer> computers, CancellationToken cancellationToken) =>
             Task.FromResult(new InventoryImportResult(computers.Count, 0, []));
+
+        public Task<bool> RetireIdentityAsync(
+            string hostname, string expectedObjectGuid, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
     }
 
     private sealed class TemporaryDatabase : IDisposable
