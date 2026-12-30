@@ -31,7 +31,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add safe manual online/offline scan queue API with current AD identity revalidation, durable audit and no-execution boundary; validate request types and target selections.
 - [ ] Add bounded requester-scoped job history API and operator/admin job monitor UI (pending CI verification).
 - [ ] Implement manual scan execution (online/offline), job ownership, progress, cancellation, endpoint safety checks and verified cleanup.
-- [ ] Add package repository, provenance, Microsoft Authenticode/hash verification and repository integrity tests.
+- [x] Add content-addressed central package storage, SHA-256 verification, safe filename rules, deduplication and metadata persistence with tests.
+- [ ] Add trusted publisher policy, Microsoft/third-party Authenticode verification, provenance review and package integrity gates before deployment.
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
 - [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.
 - [x] Refresh IIS deployment, security and audit runbooks to match implemented foundation controls.
