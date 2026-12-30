@@ -5,6 +5,9 @@ public static class ActiveDirectoryComputerRules
     public static bool IsValidComputerName(string name) =>
         !string.IsNullOrWhiteSpace(name) &&
         name.Length <= 63 &&
+        name[0] is not '.' and not '-' &&
+        name[^1] is not '.' and not '-' &&
+        !name.Contains("..", StringComparison.Ordinal) &&
         name.All(character =>
             character is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or
                 >= '0' and <= '9' or '.' or '_' or '-');
