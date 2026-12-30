@@ -2,9 +2,9 @@
 
 ## Scope and prerequisites
 
-The scripts in \`scripts/\` perform an offline file-level backup of the configured PatchBolt data directory, which contains the SQLite database and central package repository. They stop the IIS application pool before copying so SQLite is not being written while the database and package files are captured.
+The scripts in `scripts/` perform an offline file-level backup of the configured PatchBolt data directory, which contains the SQLite database and central package repository. They stop the IIS application pool before copying so SQLite is not being written while the database and package files are captured.
 
-Run from an elevated Windows PowerShell 5.1 or later session on the PatchBolt host. The IIS \`WebAdministration\` module and \`robocopy.exe\` must be available. Use a dedicated backup volume or protected network destination; do not place backups inside the live data directory or vice versa.
+Run from an elevated Windows PowerShell 5.1 or later session on the PatchBolt host. The IIS `WebAdministration` module and `robocopy.exe` must be available. Use a dedicated backup volume or protected network destination; do not place backups inside the live data directory or vice versa.
 
 The IIS application-pool identity should have only the access required for normal application operation. Backup operators need controlled read access to the data directory and write access to the backup destination. Protect backups as sensitive enterprise operational data.
 
@@ -12,34 +12,34 @@ The IIS application-pool identity should have only the access required for norma
 
 Example:
 
-\`\`\`powershell
-.\scripts\Backup-PatchBolt.ps1 \`
-  -AppPoolName 'PatchBolt' \`
-  -DataDirectory 'D:\ProgramData\PatchBolt.ai' \`
+```powershell
+.\scripts\Backup-PatchBolt.ps1 `
+  -AppPoolName 'PatchBolt' `
+  -DataDirectory 'D:\ProgramData\PatchBolt.ai' `
   -BackupRoot 'E:\PatchBolt-Backups'
-\`\`\`
+```
 
 The script:
 1. Validates that the live data and backup paths do not contain one another.
 2. Stops the named application pool if it was running and waits for it to stop.
 3. Copies the data directory with Robocopy.
-4. Creates \`.patchbolt-backup-manifest.json\` with each relative file path, byte length and SHA-256.
+4. Creates `.patchbolt-backup-manifest.json` with each relative file path, byte length and SHA-256.
 5. Restarts the application pool if it was running before the backup.
 
 A Robocopy exit code of 8 or higher is treated as failure. Keep multiple dated backups and copy them to a separate protected location. Do not treat a successful copy as proof of recoverability until a restore drill passes.
 
 ## Restore a backup
 
-Restore is destructive and requires the explicit \`-ConfirmRestore\` switch. Review the source backup and target path first.
+Restore is destructive and requires the explicit `-ConfirmRestore` switch. Review the source backup and target path first.
 
-\`\`\`powershell
-.\scripts\Restore-PatchBolt.ps1 \`
-  -AppPoolName 'PatchBolt' \`
-  -BackupDirectory 'E:\PatchBolt-Backups\PatchBolt-YYYYMMDD-HHMMSS' \`
-  -DataDirectory 'D:\ProgramData\PatchBolt.ai' \`
-  -RollbackRoot 'E:\PatchBolt-Rollback' \`
+```powershell
+.\scripts\Restore-PatchBolt.ps1 `
+  -AppPoolName 'PatchBolt' `
+  -BackupDirectory 'E:\PatchBolt-Backups\PatchBolt-YYYYMMDD-HHMMSS' `
+  -DataDirectory 'D:\ProgramData\PatchBolt.ai' `
+  -RollbackRoot 'E:\PatchBolt-Rollback' `
   -ConfirmRestore
-\`\`\`
+```
 
 The restore script validates every backup file against the manifest before stopping IIS. It then makes a pre-restore copy of the current data, mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore. If restore fails, preserve both the backup and pre-restore copy for recovery.
 
@@ -49,7 +49,7 @@ Before production use, perform a controlled restore to a non-production host or 
 - The database opens and schema migrations remain valid.
 - Device inventory, identity history, audit history and manual job history are present.
 - Package metadata and all package file hashes match.
-- The web app starts and \`/health/ready\` returns ready.
+- The web app starts and `/health/ready` returns ready.
 - The app pool is running and the expected Windows authentication / role mappings still work.
 
 The scripts are initial operational tooling and require validation on the target Windows Server/IIS version, storage ACLs and backup destination before they are treated as production-approved. They do not configure backup encryption, off-host replication, retention, or disaster-recovery infrastructure.
