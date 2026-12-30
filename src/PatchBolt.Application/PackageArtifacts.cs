@@ -1,0 +1,40 @@
+namespace PatchBolt.Application;
+
+public sealed record PackageArtifact(
+    string Id,
+    string FileName,
+    string Sha256,
+    long SizeBytes,
+    string PackageExtension,
+    string StoredRelativePath,
+    string ImportedBy,
+    DateTimeOffset ImportedUtc,
+    string SignatureStatus);
+
+public interface IPackageArtifactRepository
+{
+    Task<PackageArtifact> StoreAsync(
+        Stream content, string fileName, string expectedSha256, string importedBy,
+        CancellationToken cancellationToken);
+    Task<PackageArtifact?> GetAsync(string id, CancellationToken cancellationToken);
+    Task<IReadOnlyList<PackageArtifact>> GetRecentAsync(int take, CancellationToken cancellationToken);
+}
+
+public static class PackageArtifactRules
+{
+    private static readonly HashSet<string> SupportedExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".msu", ".cab", ".msi", ".msp", ".exe" };
+
+    public static bool IsSupportedFileName(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 180 ||
+            fileName != Path.GetFileName(fileName) ||
+            fileName.Contains('/') || fileName.Contains('\\') ||
+            fileName.Contains(':') || fileName is "." or "..")
+            return false;
+        return SupportedExtensions.Contains(Path.GetExtension(fileName));
+    }
+
+    public static bool IsValidSha256(string? value) =>
+        value is { Length: 64 } && value.All(Uri.IsHexDigit);
+}
