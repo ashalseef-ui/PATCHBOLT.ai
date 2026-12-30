@@ -91,6 +91,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                     ? """
                       UPDATE devices SET
                           operating_system = $os,
+                          operating_system_version = $osVersion,
                           ip_address = '',
                           subnet = '',
                           status = 'Discovered',
@@ -103,12 +104,13 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                       """
                     : """
                       INSERT INTO devices
-                          (hostname, operating_system, status, object_guid, distinguished_name,
+                          (hostname, operating_system, operating_system_version, status, object_guid, distinguished_name,
                            last_discovered_utc, identity_status)
                       VALUES
-                          ($name, $os, 'Discovered', $guid, $dn, $discovered, 'AD identity matched')
+                          ($name, $os, $osVersion, 'Discovered', $guid, $dn, $discovered, 'AD identity matched')
                       ON CONFLICT(hostname) DO UPDATE SET
                           operating_system = excluded.operating_system,
+                          operating_system_version = excluded.operating_system_version,
                           object_guid = excluded.object_guid,
                           distinguished_name = excluded.distinguished_name,
                           last_discovered_utc = excluded.last_discovered_utc,
@@ -116,6 +118,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                       """;
                 command.Parameters.AddWithValue("$name", computer.Name);
                 command.Parameters.AddWithValue("$os", computer.OperatingSystem ?? "");
+                command.Parameters.AddWithValue("$osVersion", computer.OperatingSystemVersion ?? "");
                 command.Parameters.AddWithValue("$guid", guid);
                 command.Parameters.AddWithValue("$dn", computer.DistinguishedName ?? "");
                 command.Parameters.AddWithValue("$discovered", discoveredUtc);
