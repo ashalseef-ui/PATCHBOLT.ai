@@ -44,6 +44,21 @@ public sealed class EndpointIdentityVerificationServiceTests
     }
 
     [Fact]
+    public async Task Verification_rejects_directory_result_for_a_different_hostname()
+    {
+        var directory = new FakeDirectory(new("PC-OTHER", AdGuid, "example.test", "CN=PC-OTHER,DC=example,DC=test"));
+        var baseline = new FakeBaselineRepository(new(1, Host, AdGuid, Hardware, Machine,
+            "EXAMPLE\\\\admin", DateTimeOffset.UtcNow, "Current"));
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, baseline, probe);
+
+        var result = await service.VerifyAsync(Host, "", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.Mismatch, result.Decision);
+        Assert.False(probe.Called);
+    }
+
+    [Fact]
     public async Task Verification_requires_enrollment_when_no_approved_baseline_exists()
     {
         var directory = new FakeDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));

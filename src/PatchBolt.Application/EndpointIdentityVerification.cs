@@ -39,6 +39,11 @@ public sealed class EndpointIdentityVerificationService
             return new(name, EndpointIdentityDecision.Mismatch,
                 "No enabled Active Directory computer object was found for this hostname.", null, null, null);
 
+        if (!string.Equals(currentDirectoryIdentity.Hostname, name, StringComparison.OrdinalIgnoreCase))
+            return new(name, EndpointIdentityDecision.Mismatch,
+                "Active Directory returned a different computer name for the requested hostname.",
+                currentDirectoryIdentity.AdObjectGuid, null, null);
+
         if (!Guid.TryParse(currentDirectoryIdentity.AdObjectGuid, out var currentGuid))
             return new(name, EndpointIdentityDecision.Unverifiable,
                 "Active Directory returned an invalid object GUID.", null, null, null);

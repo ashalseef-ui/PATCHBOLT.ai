@@ -30,6 +30,7 @@ builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddSingleton<IActiveDirectoryDiscovery, ActiveDirectoryDiscovery>();
+builder.Services.AddSingleton<IActiveDirectoryIdentityReader, ActiveDirectoryIdentityReader>();
 
 builder.Services.AddAuthentication(IISDefaults.AuthenticationScheme);
 builder.Services.AddPatchBoltAuthorization();
