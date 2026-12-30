@@ -77,7 +77,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
 
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
 
         foreach (var computer in computers)
         {
@@ -142,11 +142,11 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
     }
 
     private static async Task<string?> ScalarAsync(
-        SqliteConnection connection, System.Data.Common.DbTransaction transaction,
+        SqliteConnection connection, SqliteTransaction transaction,
         string sql, CancellationToken cancellationToken, params (string Name, string Value)[] parameters)
     {
         await using var command = connection.CreateCommand();
-        command.Transaction = (SqliteTransaction)transaction;
+        command.Transaction = transaction;
         command.CommandText = sql;
         foreach (var (name, value) in parameters)
             command.Parameters.AddWithValue(name, value);

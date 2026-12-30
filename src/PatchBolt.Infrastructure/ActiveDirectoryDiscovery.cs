@@ -1,5 +1,6 @@
 using System.DirectoryServices;
 using System.Globalization;
+using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using PatchBolt.Application;
 
@@ -9,6 +10,7 @@ public sealed class ActiveDirectoryDiscovery : IActiveDirectoryDiscovery
 {
     public Task<DiscoveryPreview> PreviewAsync(string searchBase, int staleDays, CancellationToken cancellationToken)
     {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Active Directory discovery requires Windows.");
         if (staleDays is < 0 or > 3650) throw new ArgumentOutOfRangeException(nameof(staleDays));
         if (searchBase.Length > 512 || searchBase.Contains('\n') || searchBase.Contains('\r'))
             throw new ArgumentException("Invalid configured LDAP search base.", nameof(searchBase));
@@ -16,6 +18,7 @@ public sealed class ActiveDirectoryDiscovery : IActiveDirectoryDiscovery
         return Task.Run(() => Read(searchBase, staleDays, cancellationToken), cancellationToken);
     }
 
+    [SupportedOSPlatform("windows")]
     private static DiscoveryPreview Read(string searchBase, int staleDays, CancellationToken ct)
     {
         using var root = string.IsNullOrWhiteSpace(searchBase)
