@@ -7,6 +7,8 @@ public sealed record ManualJobTarget(
     DateTimeOffset CreatedUtc,
     DateTimeOffset? StartedUtc,
     DateTimeOffset? FinishedUtc,
+    int ProgressPercent,
+    string ProgressMessage,
     string Outcome);
 
 public sealed record ManualJob(
@@ -33,4 +35,7 @@ public interface IManualJobRepository
     Task<bool> TryTransitionAsync(
         string id, ManualJobState expectedState, ManualJobState nextState,
         string outcome, CancellationToken cancellationToken);
+    Task<bool> UpdateTargetProgressAsync(
+        string jobId, string hostname, int progressPercent, string progressMessage,
+        CancellationToken cancellationToken);
 }
