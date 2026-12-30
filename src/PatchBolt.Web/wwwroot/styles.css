@@ -89,3 +89,7 @@ footer{display:flex;justify-content:space-between;color:#9aa5b6;font-size:9px;le
 .saved-view-controls select{flex:1}
 .saved-view-controls input{flex:1}
 @media(max-width:480px){.saved-view-controls{display:grid;grid-template-columns:1fr}.saved-view-controls select,.saved-view-controls input{width:100%}}
+
+#jobs{scroll-margin-top:22px}
+#jobs td:nth-child(2){font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;overflow-wrap:anywhere;max-width:190px}
+#jobs td:last-child{max-width:280px;white-space:normal}
