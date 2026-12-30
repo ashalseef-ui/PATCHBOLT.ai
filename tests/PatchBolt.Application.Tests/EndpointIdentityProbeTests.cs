@@ -69,6 +69,20 @@ public sealed class EndpointIdentityProbeTests
     }
 
     [Fact]
+    public void Assessment_rejects_stale_or_implausibly_future_probe_results()
+    {
+        var baseline = new EndpointIdentityBaseline("PC-01", AdGuid, Hardware, Machine);
+        var now = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var stale = new EndpointIdentityProbeResult("PC-01", "example.test", Hardware, Machine, now.AddMinutes(-6));
+        var future = new EndpointIdentityProbeResult("PC-01", "example.test", Hardware, Machine, now.AddMinutes(3));
+
+        Assert.Equal(EndpointIdentityDecision.Unverifiable,
+            EndpointIdentityProbeAssessmentRules.Assess(baseline, AdGuid, "example.test", stale, now).Decision);
+        Assert.Equal(EndpointIdentityDecision.Unverifiable,
+            EndpointIdentityProbeAssessmentRules.Assess(baseline, AdGuid, "example.test", future, now).Decision);
+    }
+
+    [Fact]
     public void Script_is_fixed_read_only_and_keeps_machine_guid_separate()
     {
         var script = PowerShellEndpointIdentityProbeScript.Create();

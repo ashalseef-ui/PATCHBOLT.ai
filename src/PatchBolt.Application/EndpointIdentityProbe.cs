@@ -93,10 +93,16 @@ public static class EndpointIdentityProbeAssessmentRules
         EndpointIdentityBaseline baseline,
         string currentAdObjectGuid,
         string expectedDomain,
-        EndpointIdentityProbeResult observation)
+        EndpointIdentityProbeResult observation,
+        DateTimeOffset? nowUtc = null)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(observation);
+
+        var now = (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        if (observation.CollectedUtc < now.AddMinutes(-5) || observation.CollectedUtc > now.AddMinutes(2))
+            return new(EndpointIdentityDecision.Unverifiable,
+                "The endpoint identity observation is stale or has an implausible future timestamp. Run a fresh probe.");
 
         if (!string.Equals(baseline.Hostname, observation.ComputerName, StringComparison.OrdinalIgnoreCase))
             return new(EndpointIdentityDecision.Mismatch, "The responding endpoint hostname does not match the requested inventory hostname.");
