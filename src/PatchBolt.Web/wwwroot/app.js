@@ -519,6 +519,18 @@ byId('export-audit').addEventListener('click', () => {
   if (action) query.set('action', action);
   byId('export-audit').href = '/api/audit/export?' + query.toString();
 });
+byId('export-inventory').addEventListener('click', () => {
+  const query = new URLSearchParams();
+  const values = {
+    search: byId('inventory-search').value,
+    operatingSystem: byId('inventory-os').value,
+    subnet: byId('inventory-subnet').value,
+    status: byId('inventory-status').value,
+    identityStatus: byId('inventory-identity').value
+  };
+  for (const [key, value] of Object.entries(values)) if (value.trim()) query.set(key, value.trim());
+  byId('export-inventory').href = '/api/devices/export?' + query.toString();
+});
 byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('refresh').addEventListener('click', load);
