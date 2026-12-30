@@ -488,6 +488,14 @@ byId('save-inventory-view').addEventListener('click', saveInventoryView);
 byId('saved-view-name').addEventListener('input', () => byId('saved-view-name').setCustomValidity(''));
 byId('delete-inventory-view').addEventListener('click', deleteInventoryView);
 byId('apply-audit-filter').addEventListener('click', loadAudit);
+byId('export-audit').addEventListener('click', () => {
+  const query = new URLSearchParams({ take: '1000' });
+  const actor = byId('audit-actor').value.trim();
+  const action = byId('audit-action').value.trim();
+  if (actor) query.set('actor', actor);
+  if (action) query.set('action', action);
+  byId('export-audit').href = '/api/audit/export?' + query.toString();
+});
 byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('refresh').addEventListener('click', load);
