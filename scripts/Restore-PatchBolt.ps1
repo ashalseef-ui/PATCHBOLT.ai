@@ -20,7 +20,8 @@ $manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw 'Backup manifest is missing.'
 }
-if ($rollbackRoot.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
+if ([string]::Equals($rollbackRoot.TrimEnd('\'), $data.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
+    $rollbackRoot.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
     $data.StartsWith($rollbackRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Rollback root and live data directory must not contain one another.'
 }
