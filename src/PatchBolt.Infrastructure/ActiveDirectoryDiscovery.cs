@@ -1,7 +1,6 @@
 using System.DirectoryServices;
 using System.Globalization;
 using System.Runtime.Versioning;
-using System.Text.RegularExpressions;
 using PatchBolt.Application;
 
 namespace PatchBolt.Infrastructure;
@@ -43,20 +42,21 @@ public sealed class ActiveDirectoryDiscovery : IActiveDirectoryDiscovery
             string Value(string key) => item.Properties[key].Count > 0
                 ? Convert.ToString(item.Properties[key][0], CultureInfo.InvariantCulture) ?? "" : "";
             var name = Value("name");
-            if (!Regex.IsMatch(name, @"^[A-Za-z0-9._-]{1,63}$")) { skipped++; continue; }
+            if (!ActiveDirectoryComputerRules.IsValidComputerName(name)) { skipped++; continue; }
 
             DateTimeOffset? lastLogon = null;
             if (long.TryParse(Value("lastLogonTimestamp"), out var fileTime) && fileTime > 0)
                 lastLogon = DateTimeOffset.FromFileTime(fileTime);
-            var stale = staleDays > 0 && (lastLogon is null || lastLogon < DateTimeOffset.UtcNow.AddDays(-staleDays));
-            if (stale) { skipped++; continue; }
+            var uac = int.TryParse(Value("userAccountControl"), out var flags) ? flags : 0;
+            if (ActiveDirectoryComputerRules.IsDisabled(uac) ||
+                ActiveDirectoryComputerRules.IsStale(lastLogon, staleDays, DateTimeOffset.UtcNow))
+            {
+                skipped++;
+                continue;
+            }
 
             var os = Value("operatingSystem");
-            var uac = int.TryParse(Value("userAccountControl"), out var flags) ? flags : 0;
-            var primaryGroup = Value("primaryGroupID");
-            var isDc = (uac & 0x2000) != 0 || primaryGroup is "516" or "521";
-            var role = isDc ? "Domain controller" :
-                os.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "Member server" : "Workstation";
+            var role = ActiveDirectoryComputerRules.ClassifyRole(os, uac, Value("primaryGroupID"));
             var guid = item.Properties["objectGUID"].Count > 0 && item.Properties["objectGUID"][0] is byte[] bytes && bytes.Length == 16
                 ? new Guid(bytes).ToString("D") : "";
             found.Add(new DiscoveredComputer(name, os, Value("distinguishedName"), guid, role, lastLogon));
