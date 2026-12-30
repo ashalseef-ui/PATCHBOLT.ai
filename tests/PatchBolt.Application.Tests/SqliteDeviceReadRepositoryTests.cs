@@ -27,10 +27,19 @@ public sealed class SqliteDeviceReadRepositoryTests
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
                 command.CommandText = """
-                    UPDATE devices SET status = CASE hostname
-                        WHEN 'PC-01' THEN 'Unknown'
-                        WHEN 'PC-02' THEN 'Failed'
-                        ELSE 'Unknown' END;
+                    UPDATE devices SET
+                        ip_address = CASE hostname
+                            WHEN 'PC-01' THEN '10.0.0.1'
+                            WHEN 'PC-02' THEN '10.0.0.2'
+                            ELSE '10.1.0.2' END,
+                        subnet = CASE hostname
+                            WHEN 'PC-01' THEN '10.0.0.0/24'
+                            WHEN 'PC-02' THEN '10.0.0.0/24'
+                            ELSE '10.1.0.0/24' END,
+                        status = CASE hostname
+                            WHEN 'PC-01' THEN 'Unknown'
+                            WHEN 'PC-02' THEN 'Failed'
+                            ELSE 'Unknown' END;
                     """;
                 await command.ExecuteNonQueryAsync();
             }
