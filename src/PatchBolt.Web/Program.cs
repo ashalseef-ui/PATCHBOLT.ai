@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Server.IISIntegration;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
 using PatchBolt.Web;
@@ -24,6 +25,7 @@ builder.Services.AddSingleton<IActiveDirectoryDiscovery, ActiveDirectoryDiscover
 
 builder.Services.AddAuthentication(IISDefaults.AuthenticationScheme);
 builder.Services.AddPatchBoltAuthorization();
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, AuditingAuthorizationResultHandler>();
 
 var app = builder.Build();
 app.UseHttpsRedirection();
