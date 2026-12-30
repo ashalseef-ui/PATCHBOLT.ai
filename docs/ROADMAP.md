@@ -31,6 +31,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add persistent manual job records, legal state transitions, bounded per-target progress and transactional one-active-job-per-endpoint locks (CI verified).
 - [x] Add safe manual online/offline scan queue API with current AD identity revalidation, durable audit and no-execution boundary; validate request types and target selections.
 - [x] Add bounded requester-scoped job history API and operator/admin job monitor UI (CI verified).
+- [ ] Add requester-scoped job cancellation and stop-request API/UI with audit coverage (pending CI verification).
 - [ ] Implement manual scan execution (online/offline), job ownership, progress, cancellation, endpoint safety checks and verified cleanup.
 - [x] Add content-addressed central package storage, SHA-256 verification, safe filename rules, deduplication and metadata persistence with tests.
 - [x] Add authenticated operator package upload and library APIs/UI with server-computed SHA-256 checks, bounded request size and explicit Pending signature state (CI verified).
