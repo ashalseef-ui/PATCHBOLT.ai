@@ -3,23 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>PatchBolt.ai · Enterprise Console</title>
+  <meta name="theme-color" content="#f3f6fb">\n  <meta name="description" content="PatchBolt.ai enterprise patch management control plane">\n  <title>PatchBolt.ai · Enterprise Console</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <aside class="sidebar">
     <div class="brand"><span class="bolt">ϟ</span><span>PatchBolt<span class="muted">.ai</span></span></div>
     <div class="nav-label">WORKSPACE</div>
-    <a class="nav active" href="/">▦ <span>Overview</span></a>
+    <a class="nav active" href="#top">⌂ <span>Overview</span></a>
     <a class="nav" href="#discovery" id="discovery-nav">⌕ <span>AD discovery</span></a>
     <a class="nav" href="#audit" id="audit-nav" hidden>☷ <span>Audit history</span></a>
-    <a class="nav disabled" aria-disabled="true">◫ <span>Endpoints</span><small>Later</small></a>
-    <a class="nav disabled" aria-disabled="true">⌁ <span>Scan center</span><small>Later</small></a>
+    <a class="nav" href="#inventory" id="inventory-nav">◫ <span>Endpoints</span></a>
+    <a class="nav disabled" aria-disabled="true">⌁ <span>Scan center</span><small>In build</small></a>
     <a class="nav disabled" aria-disabled="true">⇧ <span>Deployment</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">☷ <span>Reports</span><small>Later</small></a>
     <div class="side-bottom"><span class="status-dot"></span> Core services online</div>
   </aside>
-  <main>
+  <main id="top">
     <header><div><div class="eyebrow">PATCH MANAGEMENT / CONTROL PLANE</div><h1>Overview</h1><p class="sub">Your enterprise patch posture, in one place.</p></div>
       <div class="profile"><span class="avatar">AD</span><div><b id="username">Checking identity…</b><small id="auth">Windows authentication</small></div></div>
     </header>
@@ -43,7 +43,7 @@
       <div id="audit-message" class="discovery-message">Audit history is available to PatchBolt administrators.</div>
       <div class="table-wrap"><table><thead><tr><th>TIME (UTC)</th><th>ACTOR</th><th>ACTION</th><th>RESULT</th></tr></thead><tbody id="audit-events"><tr><td colspan="4" class="empty">No audit events loaded.</td></tr></tbody></table></div>
     </section>
-    <section class="section-head lower"><div><h2>Inventory</h2><p>Central inventory · newest scan first</p></div><span class="pill neutral" id="device-count">0 DEVICES</span></section>
+    <section class="section-head lower" id="inventory"><div><h2>Inventory</h2><p>Central inventory · scan and verification capabilities are not yet enabled</p></div><span class="pill neutral" id="device-count">0 DEVICES</span></section>
     <section class="inventory-filters" aria-label="Inventory filters">
       <input id="inventory-search" type="search" maxlength="128" placeholder="Search hostname, IP or subnet">
       <input id="inventory-os" type="search" maxlength="128" placeholder="Operating system">
