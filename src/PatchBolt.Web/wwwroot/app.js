@@ -55,7 +55,7 @@ async function loadDevices() {
     }
     for (const device of grouped.get(groupName)) {
       const row = document.createElement('tr');
-      for (const value of [device.hostname, device.operatingSystem, device.ipAddress, device.status,
+      for (const value of [device.hostname, device.operatingSystemVersion ? device.operatingSystem + ' · ' + device.operatingSystemVersion : device.operatingSystem, device.ipAddress, device.status,
         device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
