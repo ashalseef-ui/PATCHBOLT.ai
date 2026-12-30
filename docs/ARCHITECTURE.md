@@ -30,3 +30,7 @@ Managed Windows endpoints (agentless; only approved protocols)
 ## Legacy integration
 
 The existing desktop application is a .NET 8 WinForms executable with static global state and direct UI-to-remote-operation coupling. It cannot be loaded as a web service as-is. The migration should extract small, stateless services from the existing Core/Remote code into the new Core/Application/Infrastructure boundaries, then test those services without a UI. Do not copy WinForms files into the web project.
+
+## Remote execution design gate
+
+The remote execution trust boundary, service-identity model, agentless footprint, cleanup ownership and endpoint safety gates are documented in [REMOTE-EXECUTION-DESIGN.md](REMOTE-EXECUTION-DESIGN.md). It is a design and acceptance register only; no remote endpoint execution is currently enabled.
