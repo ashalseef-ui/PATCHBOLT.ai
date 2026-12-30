@@ -41,6 +41,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add authenticated operator package upload and library APIs/UI with server-computed SHA-256 checks, bounded request size and explicit Pending signature state (CI verified).
 - [ ] Add trusted publisher policy, Microsoft/third-party Authenticode verification, provenance review and package integrity gates before deployment.
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
+- [ ] Port and test explicit workstation-only restart permission, three-check offline confirmation, startup grace period and boot-time verification rules (pending CI verification).
 - [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.
 - [x] Refresh IIS deployment, security and audit runbooks to match implemented foundation controls.
 
