@@ -17,23 +17,10 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
             Cache = SqliteCacheMode.Shared,
             DefaultTimeout = 10
         }.ToString();
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            PRAGMA busy_timeout=10000;
-            CREATE TABLE IF NOT EXISTS audit_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                occurred_utc TEXT NOT NULL,
-                actor TEXT NOT NULL,
-                action TEXT NOT NULL,
-                outcome TEXT NOT NULL
-            );
-            """;
-        command.ExecuteNonQuery();
+        SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    public async Task<IReadOnlyList<AuditEvent>> GetRecentAsync(
+    public async Task<IReadOnlyList<AuditEvent>>    public async Task<IReadOnlyList<AuditEvent>> GetRecentAsync(
         int take, string? actor, string? action, CancellationToken cancellationToken)
     {
         take = Math.Clamp(take, 1, 200);

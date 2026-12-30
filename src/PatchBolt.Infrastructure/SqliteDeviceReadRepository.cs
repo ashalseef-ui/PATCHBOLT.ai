@@ -18,55 +18,10 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
             Cache = SqliteCacheMode.Shared,
             DefaultTimeout = 10
         }.ToString();
-        Initialize();
+        SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    private void Initialize()
-    {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            PRAGMA journal_mode=WAL;
-            PRAGMA busy_timeout=10000;
-            CREATE TABLE IF NOT EXISTS devices (
-                hostname TEXT PRIMARY KEY COLLATE NOCASE,
-                operating_system TEXT NOT NULL DEFAULT '',
-                ip_address TEXT NOT NULL DEFAULT '',
-                subnet TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL DEFAULT 'Unknown',
-                last_scan_utc TEXT NULL
-            );
-            CREATE TABLE IF NOT EXISTS audit_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                occurred_utc TEXT NOT NULL,
-                actor TEXT NOT NULL,
-                action TEXT NOT NULL,
-                outcome TEXT NOT NULL
-            );
-            """;
-        command.ExecuteNonQuery();
-        EnsureColumn(connection, "object_guid", "TEXT NOT NULL DEFAULT ''");
-        EnsureColumn(connection, "distinguished_name", "TEXT NOT NULL DEFAULT ''");
-        EnsureColumn(connection, "last_discovered_utc", "TEXT NULL");
-        EnsureColumn(connection, "identity_status", "TEXT NOT NULL DEFAULT 'Unverified'");
-    }
-
-    private static void EnsureColumn(SqliteConnection connection, string name, string definition)
-    {
-        using var check = connection.CreateCommand();
-        check.CommandText = "PRAGMA table_info(devices);";
-        using var reader = check.ExecuteReader();
-        while (reader.Read())
-            if (string.Equals(reader.GetString(1), name, StringComparison.OrdinalIgnoreCase))
-                return;
-        reader.Close();
-        using var alter = connection.CreateCommand();
-        alter.CommandText = $"ALTER TABLE devices ADD COLUMN {name} {definition};";
-        alter.ExecuteNonQuery();
-    }
-
-    public async Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Device>>    public async Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken)
     {
         var result = new List<Device>();
         await using var connection = new SqliteConnection(_connectionString);

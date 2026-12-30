@@ -18,24 +18,10 @@ public sealed class SqliteAuditWriter : IAuditWriter
             DefaultTimeout = 10
         }.ToString();
 
-        // Audit can be the first database consumer on a request, so initialize its table independently.
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            PRAGMA busy_timeout=10000;
-            CREATE TABLE IF NOT EXISTS audit_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                occurred_utc TEXT NOT NULL,
-                actor TEXT NOT NULL,
-                action TEXT NOT NULL,
-                outcome TEXT NOT NULL
-            );
-            """;
-        command.ExecuteNonQuery();
+        SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    public async Task WriteAsync(string actor, string action, string outcome, CancellationToken cancellationToken)
+    public async Task WriteAsync    public async Task WriteAsync(string actor, string action, string outcome, CancellationToken cancellationToken)
     {
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);

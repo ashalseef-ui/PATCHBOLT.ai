@@ -17,58 +17,10 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
             Cache = SqliteCacheMode.Shared,
             DefaultTimeout = 10
         }.ToString();
-        Initialize();
+        SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    private void Initialize()
-    {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            PRAGMA journal_mode=WAL;
-            PRAGMA busy_timeout=10000;
-            CREATE TABLE IF NOT EXISTS devices (
-                hostname TEXT PRIMARY KEY COLLATE NOCASE,
-                operating_system TEXT NOT NULL DEFAULT '',
-                ip_address TEXT NOT NULL DEFAULT '',
-                subnet TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL DEFAULT 'Unknown',
-                last_scan_utc TEXT NULL
-            );
-            """;
-        command.ExecuteNonQuery();
-
-        EnsureColumn(connection, "object_guid", "TEXT NOT NULL DEFAULT ''");
-        EnsureColumn(connection, "distinguished_name", "TEXT NOT NULL DEFAULT ''");
-        EnsureColumn(connection, "last_discovered_utc", "TEXT NULL");
-        EnsureColumn(connection, "identity_status", "TEXT NOT NULL DEFAULT 'Unverified'");
-
-        using var index = connection.CreateCommand();
-        index.CommandText = """
-            CREATE UNIQUE INDEX IF NOT EXISTS ux_devices_object_guid
-            ON devices(object_guid)
-            WHERE object_guid IS NOT NULL AND object_guid <> '';
-            """;
-        index.ExecuteNonQuery();
-    }
-
-    private static void EnsureColumn(SqliteConnection connection, string name, string definition)
-    {
-        using var check = connection.CreateCommand();
-        check.CommandText = "PRAGMA table_info(devices);";
-        using var reader = check.ExecuteReader();
-        while (reader.Read())
-            if (string.Equals(reader.GetString(1), name, StringComparison.OrdinalIgnoreCase))
-                return;
-        reader.Close();
-
-        using var alter = connection.CreateCommand();
-        alter.CommandText = $"ALTER TABLE devices ADD COLUMN {name} {definition};";
-        alter.ExecuteNonQuery();
-    }
-
-    public async Task<InventoryImportResult> ImportAsync(
+    public async Task<InventoryImportResult>    public async Task<InventoryImportResult> ImportAsync(
         IReadOnlyList<DiscoveredComputer> computers, CancellationToken cancellationToken)
     {
         var imported = 0;

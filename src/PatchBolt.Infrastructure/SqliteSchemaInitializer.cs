@@ -1,0 +1,116 @@
+using Microsoft.Data.Sqlite;
+
+namespace PatchBolt.Infrastructure;
+
+public static class SqliteSchemaInitializer
+{
+    private static readonly object InitializationLock = new();
+
+    public static void Initialize(string databasePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        var fullPath = Path.GetFullPath(databasePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = fullPath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared,
+            DefaultTimeout = 10
+        }.ToString();
+
+        lock (InitializationLock)
+        {
+            using var connection = new SqliteConnection(connectionString);
+            connection.Open();
+
+            using (var pragmas = connection.CreateCommand())
+            {
+                pragmas.CommandText = "PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL;";
+                pragmas.ExecuteNonQuery();
+            }
+
+            using var transaction = connection.BeginTransaction();
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = """
+                    CREATE TABLE IF NOT EXISTS schema_migrations (
+                        version INTEGER PRIMARY KEY,
+                        applied_utc TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS devices (
+                        hostname TEXT PRIMARY KEY COLLATE NOCASE,
+                        operating_system TEXT NOT NULL DEFAULT '',
+                        ip_address TEXT NOT NULL DEFAULT '',
+                        subnet TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'Unknown',
+                        last_scan_utc TEXT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS audit_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        occurred_utc TEXT NOT NULL,
+                        actor TEXT NOT NULL,
+                        action TEXT NOT NULL,
+                        outcome TEXT NOT NULL
+                    );
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            long currentVersion;
+            using (var version = connection.CreateCommand())
+            {
+                version.Transaction = transaction;
+                version.CommandText = "SELECT COALESCE(MAX(version), 0) FROM schema_migrations;";
+                currentVersion = Convert.ToInt64(version.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            if (currentVersion < 1)
+            {
+                EnsureDeviceColumn(connection, transaction, "object_guid", "TEXT NOT NULL DEFAULT ''");
+                EnsureDeviceColumn(connection, transaction, "distinguished_name", "TEXT NOT NULL DEFAULT ''");
+                EnsureDeviceColumn(connection, transaction, "last_discovered_utc", "TEXT NULL");
+                EnsureDeviceColumn(connection, transaction, "identity_status", "TEXT NOT NULL DEFAULT 'Unverified'");
+
+                using var index = connection.CreateCommand();
+                index.Transaction = transaction;
+                index.CommandText = """
+                    CREATE UNIQUE INDEX IF NOT EXISTS ux_devices_object_guid
+                    ON devices(object_guid)
+                    WHERE object_guid IS NOT NULL AND object_guid <> '';
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (1, $applied);
+                    """;
+                index.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                index.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+    }
+
+    private static void EnsureDeviceColumn(
+        SqliteConnection connection, SqliteTransaction transaction, string name, string definition)
+    {
+        using var check = connection.CreateCommand();
+        check.Transaction = transaction;
+        check.CommandText = "PRAGMA table_info(devices);";
+        using var reader = check.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), name, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+
+        using var alter = connection.CreateCommand();
+        alter.Transaction = transaction;
+        alter.CommandText = $"ALTER TABLE devices ADD COLUMN {name} {definition};";
+        alter.ExecuteNonQuery();
+    }
+}
