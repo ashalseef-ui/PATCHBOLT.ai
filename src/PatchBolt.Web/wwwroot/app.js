@@ -221,6 +221,77 @@ async function deleteInventoryView() {
     button.disabled = !byId('saved-inventory-views').value;
   }
 }
+async function loadPackages() {
+  if (!currentSession?.canOperate) return;
+  const message = byId('package-message');
+  message.textContent = 'Loading central package library…';
+  try {
+    const artifacts = await json('/api/packages?take=100');
+    const body = byId('package-events'); body.replaceChildren();
+    for (const artifact of artifacts) {
+      const row = document.createElement('tr');
+      const values = [
+        artifact.fileName,
+        formatBytes(artifact.sizeBytes),
+        artifact.sha256,
+        artifact.importedBy,
+        new Date(artifact.importedUtc).toISOString().replace('T',' ').replace('Z',''),
+        artifact.signatureStatus === 'Verified' ? 'Verified' : artifact.signatureStatus === 'Rejected' ? 'Rejected' : 'Pending'
+      ];
+      for (const value of values) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      body.append(row);
+    }
+    if (!artifacts.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 6; cell.className = 'empty'; cell.textContent = 'No package artifacts have been uploaded.';
+      row.append(cell); body.append(row);
+    }
+    message.textContent = artifacts.length + ' package(s) shown · only SHA-256 integrity is checked. Authenticode trust is pending and deployment is disabled.';
+  } catch (error) {
+    message.textContent = error.message;
+  }
+}
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  const units = ['B','KB','MB','GB'];
+  let value = bytes, unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return value.toFixed(unit ? 1 : 0) + ' ' + units[unit];
+}
+async function uploadPackage(event) {
+  event.preventDefault();
+  const file = byId('package-file').files[0];
+  const digest = byId('package-sha256').value.trim();
+  if (!file || !/^[a-f0-9]{64}$/i.test(digest)) {
+    byId('package-message').textContent = 'Choose a package file and enter its 64-character SHA-256 digest.';
+    return;
+  }
+  if (file.size > 4294967295) {
+    byId('package-message').textContent = 'The web upload limit is 4 GiB minus 1 byte. Use an approved offline import process for larger files.';
+    return;
+  }
+  const button = byId('upload-package');
+  button.disabled = true; button.textContent = 'Uploading…';
+  byId('package-message').textContent = 'Uploading package and calculating SHA-256 on the server. Do not close this page.';
+  try {
+    const query = new URLSearchParams({ fileName: file.name, sha256: digest });
+    const saved = await json('/api/packages?' + query.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file
+    });
+    byId('package-message').textContent =
+      saved.fileName + ' stored successfully. SHA-256 matched. Signature status is Pending; it is not approved for deployment.';
+    byId('package-upload').reset();
+    await loadPackages();
+  } catch (error) {
+    byId('package-message').textContent = error.message;
+  } finally {
+    button.disabled = false; button.textContent = 'Upload and verify hash';
+  }
+}
 async function loadJobs() {
   if (!currentSession?.canOperate) return;
   const message = byId('jobs-message');
@@ -269,11 +340,14 @@ async function load() {
     byId('import-selected').hidden = !currentSession.canOperate;
     byId('audit-nav').hidden = !currentSession.isAdministrator;
     byId('jobs-nav').hidden = !currentSession.canOperate;
+    byId('packages-nav').hidden = !currentSession.canOperate;
+    byId('packages').hidden = !currentSession.canOperate;
     byId('jobs').hidden = !currentSession.canOperate;
     byId('audit').hidden = !currentSession.isAdministrator;
     if (currentSession.isAdministrator) await loadSavedViews();
     if (currentSession.isAdministrator) await loadAudit();
     if (currentSession.canOperate) await loadJobs();
+    if (currentSession.canOperate) await loadPackages();
     if (!currentSession.canView) {
       byId('discovery-message').textContent = 'Your account is authenticated but has no Viewer role. Ask a PatchBolt administrator for access.';
       return;
@@ -381,6 +455,8 @@ async function loadAudit() {
 }
 byId('refresh-audit').addEventListener('click', loadAudit);
 byId('refresh-jobs').addEventListener('click', loadJobs);
+byId('refresh-packages').addEventListener('click', loadPackages);
+byId('package-upload').addEventListener('submit', uploadPackage);
 byId('close-identity-history').addEventListener('click', () => { byId('identity-history-panel').hidden = true; });
 byId('retire-identity').addEventListener('click', retireCurrentIdentity);
 byId('saved-inventory-views').addEventListener('change', event => applySavedInventoryView(event.target.value));
