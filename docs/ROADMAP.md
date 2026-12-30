@@ -9,6 +9,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add read-only Active Directory discovery preview; no endpoint write or remote execution.
 - [x] Add explicit AD-to-inventory import with a fresh AD re-query and objectGUID identity conflict protection.
 - [x] Add durable audit event storage, bounded administrator-only query API, and dashboard activity view for discovery/import operations.
+- [ ] Add administrator-only bounded audit CSV export with formula-injection protection, matching filters and tests (pending CI verification).
 - [x] Modularize inventory, discovery and audit API route registration into focused endpoint modules.
 - [x] Audit authenticated authorization denials without weakening deny-by-default behavior.
 - [x] Add deterministic role-inheritance unit tests, including unknown-role deny-by-default behavior.
