@@ -97,6 +97,11 @@ async function loadIdentityHistory(hostname) {
       for (const value of values) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
+      const actionCell = document.createElement('td');
+      const verify = document.createElement('button');
+      verify.type = 'button'; verify.className = 'history-button'; verify.textContent = 'Recheck hash';
+      verify.addEventListener('click', () => verifyPackageIntegrity(artifact.id, verify));
+      actionCell.append(verify); row.append(actionCell);
       body.append(row);
     }
     if (!events.length) {
@@ -245,12 +250,30 @@ async function loadPackages() {
     }
     if (!artifacts.length) {
       const row = document.createElement('tr'), cell = document.createElement('td');
-      cell.colSpan = 6; cell.className = 'empty'; cell.textContent = 'No package artifacts have been uploaded.';
+      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No package artifacts have been uploaded.';
       row.append(cell); body.append(row);
     }
     message.textContent = artifacts.length + ' package(s) shown · only SHA-256 integrity is checked. Authenticode trust is pending and deployment is disabled.';
   } catch (error) {
     message.textContent = error.message;
+  }
+}
+async function verifyPackageIntegrity(id, button) {
+  button.disabled = true; button.textContent = 'Checking…';
+  const message = byId('package-message');
+  try {
+    const response = await fetch('/api/packages/' + encodeURIComponent(id) + '/verify-integrity', { method: 'POST' });
+    const result = await response.json();
+    if (!response.ok || !result.isIntact) {
+      message.textContent = 'INTEGRITY CHECK FAILED · ' + (result.actualSha256 || 'file missing') +
+        ' · expected ' + result.expectedSha256 + '. Do not use this package.';
+      return;
+    }
+    message.textContent = 'Stored package bytes match the recorded SHA-256. This verifies file integrity only; Authenticode publisher trust remains Pending.';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false; button.textContent = 'Recheck hash';
   }
 }
 function formatBytes(bytes) {
