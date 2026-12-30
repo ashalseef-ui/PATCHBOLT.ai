@@ -1,0 +1,74 @@
+using PatchBolt.Application;
+
+namespace PatchBolt.Web;
+
+public static class InventoryEndpoints
+{
+    public static IEndpointRouteBuilder MapInventoryEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/devices", async (
+            string? search, string? operatingSystem, string? subnet, string? status, string? identityStatus,
+            IDashboardService service, CancellationToken ct) =>
+        {
+            if ((search?.Length ?? 0) > 128 || (operatingSystem?.Length ?? 0) > 128 ||
+                (subnet?.Length ?? 0) > 64 || (status?.Length ?? 0) > 64 || (identityStatus?.Length ?? 0) > 64)
+                return Results.BadRequest(new { error = "One or more inventory filters are too long." });
+            return Results.Ok(await service.GetDevicesAsync(
+                new DeviceFilter(search, operatingSystem, subnet, status, identityStatus), ct));
+        }).RequireAuthorization(PatchBoltRoles.Viewer);
+
+        app.MapGet("/api/devices/{hostname}/identity-history", async (
+            string hostname, IDeviceIdentityHistoryReadRepository repository, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(hostname) || hostname.Length > 63)
+                return Results.BadRequest(new { error = "A valid hostname is required." });
+            return Results.Ok(await repository.GetByHostnameAsync(hostname, ct));
+        }).RequireAuthorization(PatchBoltRoles.Administrator);
+
+        app.MapPost("/api/inventory/import", async (
+            ImportInventoryRequest request, HttpContext context, IConfiguration configuration,
+            IActiveDirectoryDiscovery discovery, IInventoryImportService importer,
+            IAuditWriter audit, CancellationToken ct) =>
+        {
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            if (request.ObjectGuids is null || request.ObjectGuids.Count is < 1 or > 5000)
+                return Results.BadRequest(new { error = "Select between 1 and 5,000 directory computers." });
+
+            try
+            {
+                var preview = await discovery.PreviewAsync(
+                    configuration["Discovery:SearchBase"] ?? "",
+                    configuration.GetValue("Discovery:StaleDays", 90), ct);
+                var result = await importer.ImportSelectedAsync(preview.Computers, request.ObjectGuids, ct);
+                await audit.WriteAsync(actor, "Active Directory inventory import",
+                    $"Imported {result.Imported}; updated {result.Updated}; conflicts {result.Conflicts.Count}.", ct);
+                return Results.Ok(result);
+            }
+            catch (ArgumentException ex)
+            {
+                await audit.WriteAsync(actor, "Active Directory inventory import", $"Rejected: {ex.Message}", CancellationToken.None);
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                await audit.WriteAsync(actor, "Active Directory inventory import", $"Conflict: {ex.Message}", CancellationToken.None);
+                return Results.Conflict(new { error = ex.Message });
+            }
+            catch (OperationCanceledException)
+            {
+                await audit.WriteAsync(actor, "Active Directory inventory import", "Cancelled", CancellationToken.None);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                await audit.WriteAsync(actor, "Active Directory inventory import",
+                    $"Failed: {ex.GetType().Name}", CancellationToken.None);
+                throw;
+            }
+        }).RequireAuthorization(PatchBoltRoles.Operator);
+
+        return app;
+    }
+}
+
+public sealed record ImportInventoryRequest(IReadOnlyList<string> ObjectGuids);
