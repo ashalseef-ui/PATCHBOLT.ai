@@ -11,6 +11,7 @@ var dataDirectory = builder.Configuration["PatchBolt:DataDirectory"]
 var databasePath = Path.Combine(dataDirectory, "patchbolt.db");
 
 builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRepository(databasePath));
+builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddSingleton<IActiveDirectoryDiscovery, ActiveDirectoryDiscovery>();
 
@@ -54,11 +55,30 @@ app.MapGet("/api/devices", async (IDashboardService service, CancellationToken c
     Results.Ok(await service.GetDevicesAsync(ct))).RequireAuthorization(PatchBoltRoles.Viewer);
 
 app.MapGet("/api/discovery/preview", async (
-    IConfiguration configuration, IActiveDirectoryDiscovery discovery, CancellationToken ct) =>
+    HttpContext context, IConfiguration configuration, IActiveDirectoryDiscovery discovery,
+    IAuditWriter audit, CancellationToken ct) =>
 {
-    var searchBase = configuration["Discovery:SearchBase"] ?? "";
-    var staleDays = configuration.GetValue("Discovery:StaleDays", 90);
-    return Results.Ok(await discovery.PreviewAsync(searchBase, staleDays, ct));
+    var actor = context.User.Identity?.Name ?? "Unknown";
+    try
+    {
+        var searchBase = configuration["Discovery:SearchBase"] ?? "";
+        var staleDays = configuration.GetValue("Discovery:StaleDays", 90);
+        var result = await discovery.PreviewAsync(searchBase, staleDays, ct);
+        await audit.WriteAsync(actor, "Active Directory discovery preview",
+            $"Success: {result.TotalWindowsComputers} computers, {result.SkippedStaleOrUnsupported} skipped.", ct);
+        return Results.Ok(result);
+    }
+    catch (OperationCanceledException)
+    {
+        await audit.WriteAsync(actor, "Active Directory discovery preview", "Cancelled", CancellationToken.None);
+        throw;
+    }
+    catch (Exception ex)
+    {
+        await audit.WriteAsync(actor, "Active Directory discovery preview",
+            $"Failed: {ex.GetType().Name}: {ex.Message}", CancellationToken.None);
+        throw;
+    }
 }).RequireAuthorization(PatchBoltRoles.Operator);
 
 app.Run();
