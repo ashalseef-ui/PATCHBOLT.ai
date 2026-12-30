@@ -65,6 +65,7 @@ app.MapGet("/api/dashboard/summary", async (IDashboardService service, Cancellat
 app.MapInventoryEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapAuditEndpoints();
+app.MapManualJobEndpoints();
 
 app.Run();
 
