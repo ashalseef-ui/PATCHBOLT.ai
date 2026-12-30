@@ -11,6 +11,7 @@ Agentless enterprise patch-management platform for centrally managed Windows end
 - Central SQLite inventory with composable filters, grouping and administrator-shared saved views.
 - AD identity lifecycle history, guarded hostname-reuse retirement and independent hardware UUID validation rules.
 - Administrator-only audit and identity history views; authenticated authorization denials are audited.
+- Persistent manual job records, tested state transitions and transactional per-endpoint active-job locks (no worker or remote execution yet).
 - Light, responsive elevated-glass browser interface for multiple administrators using one hosted instance.
 
 These are foundation capabilities only. Independent endpoint identity verification and every remote scan/deployment/restart workflow remain gated and are not exposed.
