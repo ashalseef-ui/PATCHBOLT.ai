@@ -55,6 +55,18 @@ public static class ManualJobEndpoints
             }
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
+        app.MapGet("/api/jobs", async (
+            int? take, HttpContext context, IManualJobRepository jobs,
+            IAuthorizationService authorization, CancellationToken ct) =>
+        {
+            if (take is < 1 or > 100)
+                return Results.BadRequest(new { error = "Job history limit must be between 1 and 100." });
+            var administrator = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Administrator);
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            var history = await jobs.GetRecentAsync(take ?? 50, administrator.Succeeded ? null : actor, ct);
+            return Results.Ok(history);
+        }).RequireAuthorization(PatchBoltRoles.Operator);
+
         app.MapGet("/api/jobs/{id}", async (
             string id, HttpContext context, IManualJobRepository jobs,
             IAuthorizationService authorization, CancellationToken ct) =>
