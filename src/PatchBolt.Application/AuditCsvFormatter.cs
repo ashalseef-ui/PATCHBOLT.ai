@@ -27,7 +27,10 @@ public static class AuditCsvFormatter
     private static void AppendCell(StringBuilder builder, string? value)
     {
         value ??= string.Empty;
-        if (value.Length > 0 && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+        var firstMeaningful = value.TrimStart(' ', '\t', '\r', '\n');
+        if (value.Length > 0 &&
+            (firstMeaningful.Length == 0 || firstMeaningful[0] is '=' or '+' or '-' or '@' ||
+             value[0] is '\t' or '\r' or '\n'))
             value = "'" + value;
         builder.Append('"').Append(value.Replace("\"", "\"\"", StringComparison.Ordinal)).Append('"');
     }
