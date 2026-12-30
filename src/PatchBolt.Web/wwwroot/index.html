@@ -50,6 +50,7 @@
       <input id="inventory-search" type="search" maxlength="128" placeholder="Search hostname, IP or subnet">
       <input id="inventory-os" type="search" maxlength="128" placeholder="Operating system">
       <input id="inventory-subnet" type="search" maxlength="64" placeholder="Subnet / VLAN">
+      <select id="inventory-group" aria-label="Group inventory"><option value="">No grouping</option><option value="subnet">Group by subnet</option><option value="operatingSystem">Group by operating system</option><option value="status">Group by patch status</option><option value="identityStatus">Group by identity state</option></select>
       <select id="inventory-status" aria-label="Patch status">
         <option value="">All patch statuses</option><option>Unknown</option><option>Compliant</option><option>Missing patches</option><option>Failed</option>
       </select>
