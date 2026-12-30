@@ -23,7 +23,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add administrator-shared saved inventory views with persistent filters and audit events.
 - [x] Add AD identity lifecycle history, hostname-reuse retirement/reset, schema backfill and administrator-only history API.
 - [x] Port desktop update classification, install-order ranking, required-update gate, numeric KB ordering and KB5001716 standalone-deployment exclusion into tested UI-independent application rules.
-- [ ] Add Windows 10/11 and Server lifecycle assessment rules with edition-aware dates, explicit ESU uncertainty, LTSC review and tests (pending CI verification).
+- [x] Add Windows 10/11 and Server lifecycle assessment rules with edition-aware dates, explicit ESU uncertainty, LTSC review and tests (CI verified; source review 2026-12-30).
 - [x] Port desktop patch outcome/verification semantics and concurrent failure-brake threshold rules into tested UI-independent application services.
 - [x] Port desktop endpoint preflight decision rules into pure, tested application services (server/DC/unknown role protection, pending reboot, battery, disabled services, active servicing and disk capacity).
 - [x] Port desktop installer retry, exit-code, required-update failure-brake, Windows checkpoint, multi-file not-applicable aggregation and operator-safe failure diagnostics (CI verified).
