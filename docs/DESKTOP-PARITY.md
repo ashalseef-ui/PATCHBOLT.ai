@@ -43,6 +43,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Online scan through Windows Update Agent.
 - [ ] Offline scan through wsusscn2.cab for endpoints without internet access.
 - [ ] Warn when offline catalog is missing or older than 35 days; temporary scan service must be unregistered in a finally/cleanup path.
+- [x] Port and unit-test edition-aware Windows 10/11 and Server lifecycle assessment rules with explicit ESU uncertainty and LTSC review. AD/endpoint build collection and UI/report integration remain open.
 - [ ] Capture OS, build, subnet, IP, logged-on user, pending reboot and update policy/service indicators.
 - [ ] Report restrictive Windows Update policy without modifying policy, service startup, GPO or endpoint configuration.
 - [ ] Classify Driver, Servicing Stack, .NET, Defender/MSRT, Feature Upgrade, Security/Cumulative and Other updates consistently in UI, storage and reports.
