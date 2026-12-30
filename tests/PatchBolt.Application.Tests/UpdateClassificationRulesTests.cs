@@ -59,4 +59,18 @@ public sealed class UpdateClassificationRulesTests
     public void Missing_kb_number_sorts_after_numbered_updates_within_category() =>
         Assert.True(UpdateInstallOrder.KnowledgeBaseNumber("Cumulative Update") >
                     UpdateInstallOrder.KnowledgeBaseNumber("Cumulative Update (KB5070001)"));
+    [Theory]
+    [InlineData("Update for Windows KB5001716", "")]
+    [InlineData("Windows update", "KB5001716")]
+    [InlineData("Windows update", "KB5001717")]
+    public void Standalone_deployment_exclusion_matches_desktop_rule(
+        string title, string knowledgeBase)
+    {
+        var excluded = UpdateClassificationRules.IsExcludedFromStandaloneDeployment(title, knowledgeBase);
+        Assert.Equal(
+            title.Contains("KB5001716", StringComparison.OrdinalIgnoreCase) ||
+            knowledgeBase.Contains("KB5001716", StringComparison.OrdinalIgnoreCase),
+            excluded);
+    }
+
 }
