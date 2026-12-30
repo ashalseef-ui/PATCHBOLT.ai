@@ -12,6 +12,11 @@ public sealed class ActiveDirectoryComputerRulesTests
     [InlineData("", false)]
     [InlineData("name with spaces", false)]
     [InlineData("bad/name", false)]
+    [InlineData(".hidden", false)]
+    [InlineData("trailing.", false)]
+    [InlineData("-leading", false)]
+    [InlineData("trailing-", false)]
+    [InlineData("two..dots", false)]
     public void Computer_name_validation_is_strict(string name, bool expected) =>
         Assert.Equal(expected, ActiveDirectoryComputerRules.IsValidComputerName(name));
 
