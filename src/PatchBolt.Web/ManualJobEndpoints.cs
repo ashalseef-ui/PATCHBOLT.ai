@@ -23,16 +23,10 @@ public static class ManualJobEndpoints
                 return Results.BadRequest(new { error = "Only manual online or offline scan jobs can be queued. Deployment and restart remain unavailable." });
 
             var inventory = await devices.GetDevicesAsync(null, ct);
-            var byName = inventory.ToDictionary(device => device.Hostname, StringComparer.OrdinalIgnoreCase);
-            foreach (var target in request.Targets)
-            {
-                if (!byName.TryGetValue(target.Hostname, out var device) ||
-                    !Guid.TryParse(device.ObjectGuid, out var currentGuid) ||
-                    !Guid.TryParse(target.AdObjectGuid, out var expectedGuid) ||
-                    currentGuid != expectedGuid ||
-                    !string.Equals(device.IdentityStatus, "AD identity matched", StringComparison.Ordinal))
-                    return Results.Conflict(new { error = $"Endpoint {target.Hostname} is not currently associated with the supplied AD identity. Refresh inventory before queuing." });
-            }
+            var targetIdentities = request.Targets
+                .Select(target => new ManualScanTargetIdentity(target.Hostname, target.AdObjectGuid)).ToArray();
+            if (!ManualScanRequestRules.MatchesCurrentInventory(inventory, targetIdentities, out var mismatchedHostname))
+                return Results.Conflict(new { error = $"Endpoint {mismatchedHostname} is not currently associated with the supplied AD identity. Refresh inventory before queuing." });
 
             try
             {
