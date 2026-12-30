@@ -60,4 +60,4 @@ The application layer now defines these job types: OnlineScan, OfflineScan, Depl
 - StopRequested → Done, Incomplete, Failed or Cancelled.
 - Done, Incomplete, Failed and Cancelled are terminal.
 
-A stop request is not proof that a remote installer stopped. A running operation may finish and must report its actual outcome. Job persistence, target locks, ownership, progress, cancellation transport and remote execution are not implemented by these state rules alone.
+A stop request is not proof that a remote installer stopped. A running operation may finish and must report its actual outcome. Persistent job records and a transactional one-active-job-per-host lock are implemented as a foundation. Worker ownership enforcement, per-target progress, cancellation transport and remote execution remain unimplemented.
