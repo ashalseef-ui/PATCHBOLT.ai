@@ -138,6 +138,35 @@ public static class SqliteSchemaInitializer
                 history.ExecuteNonQuery();
             }
 
+            if (currentVersion < 3)
+            {
+                using var views = connection.CreateCommand();
+                views.Transaction = transaction;
+                views.CommandText = """
+                    CREATE TABLE IF NOT EXISTS saved_inventory_views (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        owner TEXT NOT NULL,
+                        search TEXT NOT NULL DEFAULT '',
+                        operating_system TEXT NOT NULL DEFAULT '',
+                        subnet TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT '',
+                        identity_status TEXT NOT NULL DEFAULT '',
+                        created_utc TEXT NOT NULL,
+                        updated_utc TEXT NOT NULL,
+                        UNIQUE(owner, name)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_saved_inventory_views_owner
+                    ON saved_inventory_views(owner COLLATE NOCASE, name COLLATE NOCASE);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (3, $applied);
+                    """;
+                views.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                views.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
