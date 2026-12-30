@@ -37,6 +37,33 @@ public sealed class PackageArtifactRepositoryTests
         finally { Cleanup(root, database); }
     }
 
+
+    [Fact]
+    public async Task Concurrent_duplicate_uploads_share_one_verified_content_address()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        var repositoryRoot = Path.Combine(root, "packages");
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, repositoryRoot);
+            var bytes = new byte[2 * 1024 * 1024];
+            RandomNumberGenerator.Fill(bytes);
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+
+            var results = await Task.WhenAll(
+                repository.StoreAsync(new MemoryStream(bytes), "first.msu", hash, @"DOMAIN\alice", CancellationToken.None),
+                repository.StoreAsync(new MemoryStream(bytes), "second.msu", hash, @"DOMAIN\bob", CancellationToken.None));
+
+            Assert.Equal(results[0].Id, results[1].Id);
+            Assert.Equal(hash, results[0].Sha256);
+            Assert.Single(Directory.GetFiles(Path.Combine(repositoryRoot, "sha256", hash[..2])));
+            Assert.Single(await repository.GetRecentAsync(100, CancellationToken.None));
+            Assert.Empty(Directory.GetFiles(Path.Combine(repositoryRoot, ".staging")));
+        }
+        finally { Cleanup(root, database); }
+    }
+
     [Fact]
     public async Task Store_rejects_hash_mismatch_without_persisting_metadata()
     {
