@@ -229,6 +229,36 @@ public static class SqliteSchemaInitializer
                 versionFive.ExecuteNonQuery();
             }
 
+            if (currentVersion < 6)
+            {
+                using var packages = connection.CreateCommand();
+                packages.Transaction = transaction;
+                packages.CommandText = """
+                    CREATE TABLE IF NOT EXISTS package_artifacts (
+                        id TEXT PRIMARY KEY,
+                        file_name TEXT NOT NULL,
+                        sha256 TEXT NOT NULL UNIQUE,
+                        size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+                        package_extension TEXT NOT NULL,
+                        stored_relative_path TEXT NOT NULL,
+                        imported_by TEXT NOT NULL,
+                        imported_utc TEXT NOT NULL,
+                        signature_status TEXT NOT NULL CHECK (signature_status IN ('Pending', 'Verified', 'Rejected')),
+                        signer_subject TEXT NOT NULL DEFAULT '',
+                        signer_thumbprint TEXT NOT NULL DEFAULT '',
+                        signature_checked_utc TEXT NULL
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_package_artifacts_imported
+                    ON package_artifacts(imported_utc DESC);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (6, $applied);
+                    """;
+                packages.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                packages.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
