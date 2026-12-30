@@ -66,7 +66,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         alter.ExecuteNonQuery();
     }
 
-    public async Task<IReadOnlyList<Device>> GetDevicesAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken)
     {
         var result = new List<Device>();
         await using var connection = new SqliteConnection(_connectionString);
@@ -75,8 +75,25 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         command.CommandText = """
             SELECT hostname, operating_system, ip_address, subnet, status, last_scan_utc,
                    object_guid, distinguished_name, last_discovered_utc, identity_status
-            FROM devices ORDER BY hostname COLLATE NOCASE;
+            FROM devices
+            WHERE
+                ($search IS NULL OR
+                    hostname LIKE $search ESCAPE '\' OR
+                    operating_system LIKE $search ESCAPE '\' OR
+                    ip_address LIKE $search ESCAPE '\' OR
+                    subnet LIKE $search ESCAPE '\')
+                AND ($operatingSystem IS NULL OR operating_system LIKE $operatingSystem ESCAPE '\')
+                AND ($subnet IS NULL OR subnet LIKE $subnet ESCAPE '\')
+                AND ($status IS NULL OR status LIKE $status ESCAPE '\')
+                AND ($identityStatus IS NULL OR identity_status LIKE $identityStatus ESCAPE '\')
+            ORDER BY hostname COLLATE NOCASE;
             """;
+        AddContainsParameter(command, "$search", filter?.Search);
+        AddContainsParameter(command, "$operatingSystem", filter?.OperatingSystem);
+        AddContainsParameter(command, "$subnet", filter?.Subnet);
+        AddContainsParameter(command, "$status", filter?.Status);
+        AddContainsParameter(command, "$identityStatus", filter?.IdentityStatus);
+
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
@@ -91,5 +108,15 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 reader.GetString(7), discovered, reader.GetString(9)));
         }
         return result;
+    }
+
+    private static void AddContainsParameter(SqliteCommand command, string name, string? value)
+    {
+        var normalized = string.IsNullOrWhiteSpace(value)
+            ? null
+            : $"%{value.Trim().Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("%", "\\%", StringComparison.Ordinal)
+                .Replace("_", "\\_", StringComparison.Ordinal)}%";
+        command.Parameters.AddWithValue(name, (object?)normalized ?? DBNull.Value);
     }
 }
