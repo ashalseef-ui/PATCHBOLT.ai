@@ -1,0 +1,72 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string] $AppPoolName,
+    [Parameter(Mandatory)] [string] $DataDirectory,
+    [Parameter(Mandatory)] [string] $BackupRoot
+)
+
+$ErrorActionPreference = 'Stop'
+Import-Module WebAdministration
+
+$data = [IO.Path]::GetFullPath($DataDirectory)
+$root = [IO.Path]::GetFullPath($BackupRoot)
+if (-not (Test-Path -LiteralPath $data -PathType Container)) {
+    throw "PatchBolt data directory does not exist: $data"
+}
+if ($root.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
+    $data.StartsWith($root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Backup root and live data directory must not contain one another.'
+}
+
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$destination = Join-Path $root "PatchBolt-$stamp"
+New-Item -ItemType Directory -Path $destination -Force | Out-Null
+
+$poolStarted = $false
+try {
+    $pool = Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop
+    $poolStarted = $pool.Value -eq 'Started'
+    if ($poolStarted) {
+        Stop-WebAppPool -Name $AppPoolName
+        $deadline = (Get-Date).AddMinutes(2)
+        do {
+            Start-Sleep -Seconds 2
+            $state = (Get-WebAppPoolState -Name $AppPoolName).Value
+        } while ($state -ne 'Stopped' -and (Get-Date) -lt $deadline)
+        if ($state -ne 'Stopped') { throw "IIS application pool '$AppPoolName' did not stop." }
+    }
+
+    & robocopy.exe $data $destination /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
+    if ($LASTEXITCODE -ge 8) { throw "Robocopy backup failed with exit code $LASTEXITCODE." }
+
+    $files = Get-ChildItem -LiteralPath $destination -File -Recurse |
+        Where-Object { $_.Name -ne 'manifest.json' } |
+        ForEach-Object {
+            [pscustomobject]@{
+                Path = [IO.Path]::GetRelativePath($destination, $_.FullName)
+                Length = $_.Length
+                Sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+            }
+        }
+    $manifest = [pscustomobject]@{
+        FormatVersion = 1
+        CreatedUtc = [DateTime]::UtcNow.ToString('O')
+        SourceDirectory = $data
+        Files = @($files)
+    }
+    $manifest | ConvertTo-Json -Depth 5 |
+        Set-Content -LiteralPath (Join-Path $destination 'manifest.json') -Encoding UTF8
+    Write-Output "Backup completed and hashed: $destination"
+}
+finally {
+    if ($poolStarted) {
+        Start-WebAppPool -Name $AppPoolName
+        $deadline = (Get-Date).AddMinutes(2)
+        do {
+            Start-Sleep -Seconds 2
+            $state = (Get-WebAppPoolState -Name $AppPoolName).Value
+        } while ($state -ne 'Started' -and (Get-Date) -lt $deadline)
+        if ($state -ne 'Started') { throw "IIS application pool '$AppPoolName' did not restart." }
+    }
+}
