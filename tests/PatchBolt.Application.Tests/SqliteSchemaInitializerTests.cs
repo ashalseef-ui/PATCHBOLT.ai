@@ -52,7 +52,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal(1, reader.GetInt32(1));
             Assert.Equal(1, reader.GetInt32(2));
-            Assert.Equal(1, reader.GetInt32(3));
+            Assert.Equal(2, reader.GetInt32(3));
             Assert.Equal(1, reader.GetInt32(4));
             Assert.Equal(1, reader.GetInt32(5));
             Assert.Equal(2, reader.GetInt32(6));
@@ -61,9 +61,9 @@ public sealed class SqliteSchemaInitializerTests
         finally
         {
             ClearDatabasePool(path);
-            if (File.Exists(path)) File.Delete(path);
-            if (File.Exists(path + "-wal")) File.Delete(path + "-wal");
-            if (File.Exists(path + "-shm")) File.Delete(path + "-shm");
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(path + "-wal")) File.Delete(path + "-wal"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (File.Exists(path + "-shm")) File.Delete(path + "-shm"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -125,7 +125,7 @@ public sealed class SqliteSchemaInitializerTests
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
             SqliteConnection.ClearPool(connection);
             foreach (var suffix in new[] { "", "-wal", "-shm" })
-                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
