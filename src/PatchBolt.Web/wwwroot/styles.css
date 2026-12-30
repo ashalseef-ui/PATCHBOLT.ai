@@ -71,3 +71,8 @@ footer{display:flex;justify-content:space-between;color:#9aa5b6;font-size:9px;le
 @media(max-width:760px){.sidebar{width:65px;padding:20px 8px}.brand{margin:0 8px 42px}.brand>span:last-child,.nav span,.nav small,.nav-label,.side-bottom{display:none}.nav{justify-content:center;padding:12px 0}.nav.active:before{left:-8px}main{padding:24px 15px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}header{align-items:flex-start;gap:15px;flex-direction:column}.profile{align-self:flex-end;margin-top:-5px}.banner{align-items:flex-start}.pill{display:none}}
 @media(max-width:480px){.sidebar{width:53px}.metrics{gap:8px}.metric{padding:13px}.metric strong{font-size:27px}.banner{padding:15px;gap:11px}.section-head{align-items:flex-start}.audit-filters{flex-direction:column}.audit-filters input{width:100%}.inventory-filters{display:grid;grid-template-columns:1fr 1fr}.inventory-filters input:first-child{grid-column:1/-1}.inventory-filters select{min-width:0}footer{gap:8px;flex-direction:column}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
+
+.history-button{padding:6px 10px;font-size:10px;border-radius:9px}
+.identity-history{scroll-margin-top:22px}
+.identity-history .table-wrap{max-height:420px}
+.identity-history td:first-child{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px}
