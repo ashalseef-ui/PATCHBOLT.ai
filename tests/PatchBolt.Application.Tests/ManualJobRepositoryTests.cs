@@ -112,6 +112,34 @@ public sealed class ManualJobRepositoryTests
         }
         finally { TryDelete(path); }
     }
+
+    [Fact]
+    public async Task Per_endpoint_progress_is_persisted_only_while_job_is_active()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [("PC-PROGRESS", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+            Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 10, "Too early", CancellationToken.None));
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Running, "Started", CancellationToken.None));
+            Assert.True(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 37, "Checking Windows Update Agent", CancellationToken.None));
+            Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 101, "Invalid percentage", CancellationToken.None));
+
+            var loaded = await repository.GetAsync(job.Id, CancellationToken.None);
+            var target = Assert.Single(Assert.NotNull(loaded).Targets);
+            Assert.Equal(37, target.ProgressPercent);
+            Assert.Equal("Checking Windows Update Agent", target.ProgressMessage);
+
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Running,
+                ManualJobState.Done, "Scan completed", CancellationToken.None));
+            Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 100, "Late update", CancellationToken.None));
+        }
+        finally { TryDelete(path); }
+    }
     [Fact]
     public async Task Invalid_target_identity_is_rejected_before_job_creation()
     {
