@@ -40,7 +40,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
             new(Host, Guid.NewGuid().ToString("D"), "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityEnrollmentService(directory, baselines, probe);
+        var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.EnrollAsync(Host, "", "EXAMPLE\\admin", CancellationToken.None));
@@ -72,7 +72,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "example.test",
             "03000200-0400-0500-0006-000700080009", Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityEnrollmentService(directory, baselines, probe);
+        var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.EnrollAsync(Host, "", "EXAMPLE\\admin", CancellationToken.None));
@@ -88,7 +88,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
             new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "other.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityEnrollmentService(directory, baselines, probe);
+        var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.EnrollAsync(Host, "", "EXAMPLE\\admin", CancellationToken.None));
@@ -105,7 +105,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
         var directory = new SequenceDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository(existing);
         var probe = new CapturingProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityEnrollmentService(directory, baselines, probe);
+        var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.EnrollAsync(Host, "", "EXAMPLE\\admin", CancellationToken.None));

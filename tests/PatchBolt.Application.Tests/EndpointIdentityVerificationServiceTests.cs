@@ -36,7 +36,7 @@ public sealed class EndpointIdentityVerificationServiceTests
         var baseline = new FakeBaselineRepository(new(1, Host, AdGuid, Hardware, Machine,
             "EXAMPLE\\admin", DateTimeOffset.UtcNow, "Current"));
         var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityVerificationService(directory, baseline, probe);
+        var service = new EndpointIdentityVerificationService(directory, Inventory(AdGuid), baseline, probe);
 
         var result = await service.VerifyAsync(Host, "", CancellationToken.None);
 
@@ -51,7 +51,7 @@ public sealed class EndpointIdentityVerificationServiceTests
         var baseline = new FakeBaselineRepository(new(1, Host, AdGuid, Hardware, Machine,
             "EXAMPLE\\\\admin", DateTimeOffset.UtcNow, "Current"));
         var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityVerificationService(directory, baseline, probe);
+        var service = new EndpointIdentityVerificationService(directory, Inventory(AdGuid), baseline, probe);
 
         var result = await service.VerifyAsync(Host, "", CancellationToken.None);
 
