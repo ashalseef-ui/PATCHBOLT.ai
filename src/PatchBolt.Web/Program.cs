@@ -57,8 +57,16 @@ app.MapGet("/api/session", async (HttpContext context, IAuthorizationService aut
 app.MapGet("/api/dashboard/summary", async (IDashboardService service, CancellationToken ct) =>
     Results.Ok(await service.GetSummaryAsync(ct))).RequireAuthorization(PatchBoltRoles.Viewer);
 
-app.MapGet("/api/devices", async (IDashboardService service, CancellationToken ct) =>
-    Results.Ok(await service.GetDevicesAsync(ct))).RequireAuthorization(PatchBoltRoles.Viewer);
+app.MapGet("/api/devices", async (
+    string? search, string? operatingSystem, string? subnet, string? status, string? identityStatus,
+    IDashboardService service, CancellationToken ct) =>
+{
+    if ((search?.Length ?? 0) > 128 || (operatingSystem?.Length ?? 0) > 128 ||
+        (subnet?.Length ?? 0) > 64 || (status?.Length ?? 0) > 64 || (identityStatus?.Length ?? 0) > 64)
+        return Results.BadRequest(new { error = "One or more inventory filters are too long." });
+    return Results.Ok(await service.GetDevicesAsync(
+        new DeviceFilter(search, operatingSystem, subnet, status, identityStatus), ct));
+}).RequireAuthorization(PatchBoltRoles.Viewer);
 
 app.MapGet("/api/audit", async (
     int? take, string? actor, string? action, IAuditReadRepository repository, CancellationToken ct) =>
