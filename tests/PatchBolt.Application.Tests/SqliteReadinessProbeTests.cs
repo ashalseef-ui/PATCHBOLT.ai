@@ -22,6 +22,7 @@ public sealed class SqliteReadinessProbeTests
                 await connection.OpenAsync();
             }
 
+            SqliteSchemaInitializer.Initialize(database);
             var probe = new SqliteReadinessProbe(database, packages);
             Assert.True(await probe.IsReadyAsync(CancellationToken.None));
             Assert.Empty(Directory.GetFiles(packages, ".patchbolt-readiness-*"));
