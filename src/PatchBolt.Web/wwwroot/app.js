@@ -1,6 +1,8 @@
 const byId = id => document.getElementById(id);
 let currentSession = null;
 let currentDiscovery = [];
+let currentHistoryHostname = null;
+let currentIdentityGuid = null;
 async function json(url, options) {
   const response = await fetch(url, options);
   if (!response.ok) {
@@ -58,6 +60,10 @@ async function loadIdentityHistory(hostname) {
   const body = byId('identity-history-events'); body.replaceChildren();
   try {
     const events = await json('/api/devices/' + encodeURIComponent(hostname) + '/identity-history');
+    currentHistoryHostname = hostname;
+    const currentIdentity = events.find(item => item.lifecycleState === 'Current');
+    currentIdentityGuid = currentIdentity?.objectGuid || null;
+    byId('retire-identity').hidden = !currentIdentityGuid;
     for (const item of events) {
       const row = document.createElement('tr');
       const values = [item.objectGuid, item.distinguishedName, item.operatingSystem,
@@ -79,6 +85,35 @@ async function loadIdentityHistory(hostname) {
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
     message.textContent = error.message;
+  }
+}
+async function retireCurrentIdentity() {
+  if (!currentHistoryHostname || !currentIdentityGuid) return;
+  const hostname = currentHistoryHostname;
+  const expectedObjectGuid = currentIdentityGuid;
+  const confirmed = confirm(
+    'Retire the current AD identity for ' + hostname + '?\\n\\n' +
+    'This is an explicit administrative action. Existing scan state and network metadata will be cleared. ' +
+    'The old AD identity will remain in history. You must re-run AD discovery and explicitly import the replacement. ' +
+    'This does not prove the physical endpoint identity.'
+  );
+  if (!confirmed) return;
+  const button = byId('retire-identity');
+  button.disabled = true; button.textContent = 'Retiring…';
+  try {
+    await json('/api/inventory/retire-identity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hostname, expectedObjectGuid })
+    });
+    await loadDevices();
+    await loadIdentityHistory(hostname);
+    byId('identity-history-message').textContent =
+      'Previous identity retired. Refresh AD discovery, then explicitly import the replacement identity.';
+  } catch (error) {
+    byId('identity-history-message').textContent = error.message;
+  } finally {
+    button.disabled = false; button.textContent = 'Retire current identity';
   }
 }
 async function load() {
@@ -200,6 +235,7 @@ async function loadAudit() {
 }
 byId('refresh-audit').addEventListener('click', loadAudit);
 byId('close-identity-history').addEventListener('click', () => { byId('identity-history-panel').hidden = true; });
+byId('retire-identity').addEventListener('click', retireCurrentIdentity);
 byId('apply-audit-filter').addEventListener('click', loadAudit);
 byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
