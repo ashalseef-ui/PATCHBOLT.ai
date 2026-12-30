@@ -58,13 +58,20 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                 continue;
             }
 
-            var hostnameReused = existingGuid is not null &&
+            if (existingGuid is not null && existingGuid.Length > 0 &&
+                !string.Equals(existingGuid, guid, StringComparison.OrdinalIgnoreCase))
+            {
+                conflicts.Add($"{computer.Name}: hostname is already associated with a different AD object GUID. An administrator must explicitly retire the old identity before re-import.");
+                continue;
+            }
+
+            // A legacy row without an AD GUID, or an explicitly retired identity, must not
+            // carry forward patch or network state into the newly associated directory identity.
+            var identityChanged = existingGuid is not null &&
                 !string.Equals(existingGuid, guid, StringComparison.OrdinalIgnoreCase);
 
-            if (hostnameReused)
+            if (identityChanged)
             {
-                // Retire the previous AD identity before replacing it. Patch state and network
-                // metadata are cleared so results from the previous machine cannot follow the name.
                 await using var retire = connection.CreateCommand();
                 retire.Transaction = transaction;
                 retire.CommandText = """
@@ -80,7 +87,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
             await using (var command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
-                command.CommandText = hostnameReused
+                command.CommandText = identityChanged
                     ? """
                       UPDATE devices SET
                           operating_system = $os,
@@ -153,6 +160,65 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
 
         await transaction.CommitAsync(cancellationToken);
         return new InventoryImportResult(imported, updated, conflicts);
+    }
+
+    public async Task<bool> RetireIdentityAsync(
+        string hostname, string expectedObjectGuid, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(hostname) || hostname.Length > 63 ||
+            !Guid.TryParse(expectedObjectGuid, out var parsedGuid))
+            throw new ArgumentException("A valid hostname and expected AD object GUID are required.");
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        var currentGuid = await ScalarAsync(connection, transaction,
+            "SELECT object_guid FROM devices WHERE hostname = $name COLLATE NOCASE;",
+            cancellationToken, ("$name", hostname.Trim()));
+
+        if (!string.Equals(currentGuid, parsedGuid.ToString("D"), StringComparison.OrdinalIgnoreCase))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        var retiredUtc = DateTimeOffset.UtcNow.ToString("O");
+        await using (var history = connection.CreateCommand())
+        {
+            history.Transaction = transaction;
+            history.CommandText = """
+                UPDATE device_identity_history
+                SET lifecycle_state = 'Retired', retired_utc = $retired
+                WHERE hostname = $name COLLATE NOCASE AND object_guid = $guid
+                  AND lifecycle_state = 'Current';
+                """;
+            history.Parameters.AddWithValue("$retired", retiredUtc);
+            history.Parameters.AddWithValue("$name", hostname.Trim());
+            history.Parameters.AddWithValue("$guid", parsedGuid.ToString("D"));
+            await history.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var device = connection.CreateCommand())
+        {
+            device.Transaction = transaction;
+            device.CommandText = """
+                UPDATE devices SET
+                    object_guid = '',
+                    distinguished_name = '',
+                    last_discovered_utc = NULL,
+                    identity_status = 'Retired - awaiting re-import',
+                    status = 'Unknown',
+                    last_scan_utc = NULL,
+                    ip_address = '',
+                    subnet = ''
+                WHERE hostname = $name COLLATE NOCASE;
+                """;
+            device.Parameters.AddWithValue("$name", hostname.Trim());
+            await device.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     private static async Task<string?> ScalarAsync(
