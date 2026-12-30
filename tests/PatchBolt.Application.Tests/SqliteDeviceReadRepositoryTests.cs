@@ -16,7 +16,7 @@ public sealed class SqliteDeviceReadRepositoryTests
             var inventory = new SqliteInventoryRepository(path);
             var computers = new[]
             {
-                new DiscoveredComputer("PC-01", "Windows 11 Enterprise", "CN=PC-01", Guid.NewGuid().ToString("D"), "Workstation", null),
+                new DiscoveredComputer("PC-01", "Windows 11 Enterprise", "CN=PC-01", Guid.NewGuid().ToString("D"), "Workstation", null, "10.0 (26100)"),
                 new DiscoveredComputer("PC-02", "Windows 10", "CN=PC-02", Guid.NewGuid().ToString("D"), "Workstation", null),
                 new DiscoveredComputer("SRV-01", "Windows Server 2022", "CN=SRV-01", Guid.NewGuid().ToString("D"), "Server", null)
             };
@@ -50,6 +50,10 @@ public sealed class SqliteDeviceReadRepositoryTests
                 CancellationToken.None);
 
             Assert.Equal("PC-01", Assert.Single(filtered).Hostname);
+            var buildFiltered = await repository.GetDevicesAsync(
+                new DeviceFilter(OperatingSystem: "26100"), CancellationToken.None);
+            var buildDevice = Assert.Single(buildFiltered);
+            Assert.Equal("10.0 (26100)", buildDevice.OperatingSystemVersion);
         }
         finally
         {
