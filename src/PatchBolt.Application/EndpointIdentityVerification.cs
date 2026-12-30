@@ -17,15 +17,18 @@ public sealed record EndpointIdentityVerificationResult(
 public sealed class EndpointIdentityVerificationService
 {
     private readonly IActiveDirectoryIdentityReader _directory;
+    private readonly IDeviceReadRepository _inventory;
     private readonly IEndpointIdentityBaselineRepository _baselines;
     private readonly IEndpointIdentityProbe _probe;
 
     public EndpointIdentityVerificationService(
         IActiveDirectoryIdentityReader directory,
+        IDeviceReadRepository inventory,
         IEndpointIdentityBaselineRepository baselines,
         IEndpointIdentityProbe probe)
     {
         _directory = directory;
+        _inventory = inventory;
         _baselines = baselines;
         _probe = probe;
     }
@@ -47,6 +50,10 @@ public sealed class EndpointIdentityVerificationService
         if (!Guid.TryParse(currentDirectoryIdentity.AdObjectGuid, out var currentGuid))
             return new(name, EndpointIdentityDecision.Unverifiable,
                 "Active Directory returned an invalid object GUID.", null, null, null);
+
+        if (!await CurrentInventoryIdentityGuard.MatchesAsync(_inventory, name, currentGuid.ToString("D"), cancellationToken))
+            return new(name, EndpointIdentityDecision.Mismatch,
+                "The current imported inventory identity does not match the fresh Active Directory object GUID. Refresh inventory before probing.", currentGuid.ToString("D"), null, null);
 
         var baseline = await _baselines.GetCurrentAsync(name, cancellationToken);
         if (baseline is null)

@@ -1,4 +1,5 @@
 using PatchBolt.Application;
+using PatchBolt.Core;
 using Xunit;
 
 namespace PatchBolt.Application.Tests;
@@ -18,7 +19,7 @@ public sealed class EndpointIdentityEnrollmentServiceTests
             new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var baselines = new CapturingBaselineRepository();
         var probe = new CapturingProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityEnrollmentService(directory, baselines, probe);
+        var service = new EndpointIdentityEnrollmentService(directory, Inventory(AdGuid), baselines, probe);
 
         var result = await service.EnrollAsync(Host, "", "EXAMPLE\\admin", CancellationToken.None);
 
@@ -45,6 +46,21 @@ public sealed class EndpointIdentityEnrollmentServiceTests
             service.EnrollAsync(Host, "", "EXAMPLE\\admin", CancellationToken.None));
 
         Assert.True(probe.Called);
+        Assert.Null(baselines.Approval);
+    }
+
+    [Fact]
+    public async Task Enrollment_refuses_to_probe_when_inventory_AD_identity_is_not_current()
+    {
+        var directory = new SequenceDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+        var baselines = new CapturingBaselineRepository();
+        var probe = new CapturingProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityEnrollmentService(directory, Inventory(Guid.NewGuid().ToString("D")), baselines, probe);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.EnrollAsync(Host, "", "EXAMPLE\\\\admin", CancellationToken.None));
+
+        Assert.False(probe.Called);
         Assert.Null(baselines.Approval);
     }
 
@@ -96,6 +112,17 @@ public sealed class EndpointIdentityEnrollmentServiceTests
 
         Assert.Equal(0, directory.Calls);
         Assert.False(probe.Called);
+    }
+
+    private static FakeInventory Inventory(string guid) => new(new Device(
+        Host, "Windows 11", "", "", "Unknown", null, guid, "", null, "AD identity matched"));
+
+    private sealed class FakeInventory : IDeviceReadRepository
+    {
+        private readonly IReadOnlyList<Device> _devices;
+        public FakeInventory(params Device[] devices) => _devices = devices;
+        public Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken) =>
+            Task.FromResult(_devices);
     }
 
     private sealed class SequenceDirectory(params CurrentDirectoryEndpointIdentity?[] identities) : IActiveDirectoryIdentityReader

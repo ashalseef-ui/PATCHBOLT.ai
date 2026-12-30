@@ -1,4 +1,5 @@
 using PatchBolt.Application;
+using PatchBolt.Core;
 using Xunit;
 
 namespace PatchBolt.Application.Tests;
@@ -17,7 +18,7 @@ public sealed class EndpointIdentityVerificationServiceTests
         var baseline = new FakeBaselineRepository(new(1, Host, AdGuid, Hardware, Machine,
             "EXAMPLE\\admin", DateTimeOffset.UtcNow, "Current"));
         var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityVerificationService(directory, baseline, probe);
+        var service = new EndpointIdentityVerificationService(directory, Inventory(AdGuid), baseline, probe);
 
         var result = await service.VerifyAsync(Host, "OU=Workstations,DC=example,DC=test", CancellationToken.None);
 
@@ -63,7 +64,7 @@ public sealed class EndpointIdentityVerificationServiceTests
     {
         var directory = new FakeDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
         var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityVerificationService(directory, new FakeBaselineRepository(null), probe);
+        var service = new EndpointIdentityVerificationService(directory, Inventory(AdGuid), new FakeBaselineRepository(null), probe);
 
         var result = await service.VerifyAsync(Host, "", CancellationToken.None);
 
@@ -75,8 +76,23 @@ public sealed class EndpointIdentityVerificationServiceTests
     public async Task Verification_fails_closed_when_directory_object_is_missing()
     {
         var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityVerificationService(new FakeDirectory(null),
+        var service = new EndpointIdentityVerificationService(new FakeDirectory(null), Inventory(AdGuid),
             new FakeBaselineRepository(null), probe);
+
+        var result = await service.VerifyAsync(Host, "", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.Mismatch, result.Decision);
+        Assert.False(probe.Called);
+    }
+
+    [Fact]
+    public async Task Verification_does_not_probe_when_imported_inventory_is_stale_or_unmatched()
+    {
+        var directory = new FakeDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+        var baseline = new FakeBaselineRepository(new(1, Host, AdGuid, Hardware, Machine,
+            "EXAMPLE\\\\admin", DateTimeOffset.UtcNow, "Current"));
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, Inventory(Guid.NewGuid().ToString("D")), baseline, probe);
 
         var result = await service.VerifyAsync(Host, "", CancellationToken.None);
 
@@ -89,11 +105,22 @@ public sealed class EndpointIdentityVerificationServiceTests
     {
         var directory = new FakeDirectory(null);
         var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
-        var service = new EndpointIdentityVerificationService(directory, new FakeBaselineRepository(null), probe);
+        var service = new EndpointIdentityVerificationService(directory, Inventory(AdGuid), new FakeBaselineRepository(null), probe);
 
         await Assert.ThrowsAsync<ArgumentException>(() => service.VerifyAsync("../PC-01", "", CancellationToken.None));
         Assert.False(directory.Called);
         Assert.False(probe.Called);
+    }
+
+    private static FakeInventory Inventory(string guid) => new(new Device(
+        Host, "Windows 11", "", "", "Unknown", null, guid, "", null, "AD identity matched"));
+
+    private sealed class FakeInventory : IDeviceReadRepository
+    {
+        private readonly IReadOnlyList<PatchBolt.Core.Device> _devices;
+        public FakeInventory(params PatchBolt.Core.Device[] devices) => _devices = devices;
+        public Task<IReadOnlyList<PatchBolt.Core.Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken) =>
+            Task.FromResult(_devices);
     }
 
     private sealed class FakeDirectory(CurrentDirectoryEndpointIdentity? identity) : IActiveDirectoryIdentityReader

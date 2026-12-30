@@ -10,15 +10,18 @@ public sealed record EndpointIdentityEnrollmentResult(
 public sealed class EndpointIdentityEnrollmentService
 {
     private readonly IActiveDirectoryIdentityReader _directory;
+    private readonly IDeviceReadRepository _inventory;
     private readonly IEndpointIdentityBaselineRepository _baselines;
     private readonly IEndpointIdentityProbe _probe;
 
     public EndpointIdentityEnrollmentService(
         IActiveDirectoryIdentityReader directory,
+        IDeviceReadRepository inventory,
         IEndpointIdentityBaselineRepository baselines,
         IEndpointIdentityProbe probe)
     {
         _directory = directory;
+        _inventory = inventory;
         _baselines = baselines;
         _probe = probe;
     }
@@ -35,12 +38,18 @@ public sealed class EndpointIdentityEnrollmentService
             throw new InvalidOperationException("A current identity baseline already exists. Retire it explicitly before re-enrollment.");
 
         var initialDirectoryIdentity = await ReadAndValidateDirectoryIdentityAsync(name, searchBase, cancellationToken);
+        if (!await CurrentInventoryIdentityGuard.MatchesAsync(_inventory, name, initialDirectoryIdentity.AdObjectGuid, cancellationToken))
+            throw new InvalidOperationException("The current imported inventory identity does not match Active Directory. Refresh inventory before enrollment.");
+
         var observation = await _probe.ProbeAsync(name, cancellationToken);
         ValidateProbeCandidate(name, initialDirectoryIdentity.Domain, observation);
 
         // Re-query AD after the remote probe. If the object was replaced while the probe ran,
         // do not persist identity evidence against the stale directory object.
         var finalDirectoryIdentity = await ReadAndValidateDirectoryIdentityAsync(name, searchBase, cancellationToken);
+        if (!await CurrentInventoryIdentityGuard.MatchesAsync(_inventory, name, finalDirectoryIdentity.AdObjectGuid, cancellationToken))
+            throw new InvalidOperationException("The imported inventory identity changed during enrollment. No baseline was saved.");
+
         if (!Guid.TryParse(initialDirectoryIdentity.AdObjectGuid, out var initialGuid) ||
             !Guid.TryParse(finalDirectoryIdentity.AdObjectGuid, out var finalGuid) ||
             initialGuid != finalGuid ||
