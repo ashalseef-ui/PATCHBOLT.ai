@@ -24,6 +24,7 @@ var packageDirectory = builder.Configuration["PatchBolt:PackageDirectory"]
     ?? Path.Combine(dataDirectory, "packages");
 builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
     new SqlitePackageArtifactRepository(databasePath, packageDirectory));
+builder.Services.AddSingleton(_ => new SqliteReadinessProbe(databasePath, packageDirectory));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
@@ -44,6 +45,10 @@ app.MapGet("/styles.css", () => Results.File(Path.Combine(webRoot, "styles.css")
 app.MapGet("/app.js", () => Results.File(Path.Combine(webRoot, "app.js"), "text/javascript; charset=utf-8")).RequireAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", application = "PatchBolt.ai" })).AllowAnonymous();
+app.MapGet("/health/ready", async (SqliteReadinessProbe probe, CancellationToken ct) =>
+    await probe.IsReadyAsync(ct)
+        ? Results.Ok(new { status = "ready", application = "PatchBolt.ai" })
+        : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)).AllowAnonymous();
 
 app.MapGet("/api/session", async (HttpContext context, IAuthorizationService authorization) =>
 {
