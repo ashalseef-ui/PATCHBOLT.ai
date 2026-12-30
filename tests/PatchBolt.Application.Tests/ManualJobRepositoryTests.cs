@@ -1,0 +1,109 @@
+using PatchBolt.Application;
+using PatchBolt.Infrastructure;
+using Xunit;
+
+namespace PatchBolt.Application.Tests;
+
+public sealed class ManualJobRepositoryTests
+{
+    [Fact]
+    public async Task Job_is_persisted_with_target_identity_snapshot_and_correlation_id()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var created = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [("PC-01", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+            var loaded = await repository.GetAsync(created.Id, CancellationToken.None);
+            Assert.NotNull(loaded);
+            Assert.Equal(ManualJobState.Queued, loaded.State);
+            Assert.Equal(ManualJobType.OnlineScan, loaded.Type);
+            Assert.Equal("DOMAIN\\operator", loaded.RequestedBy);
+            Assert.False(string.IsNullOrWhiteSpace(loaded.CorrelationId));
+            Assert.Equal("PC-01", Assert.Single(loaded.Targets).Hostname);
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
+    public async Task Active_endpoint_lock_prevents_duplicate_jobs_and_partial_batch_creation()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var guid = Guid.NewGuid().ToString("D");
+            await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [("PC-01", guid)], CancellationToken.None);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repository.CreateAsync(ManualJobType.OfflineScan, "DOMAIN\\operator",
+                    [("PC-02", Guid.NewGuid().ToString("D")), ("PC-01", guid)], CancellationToken.None));
+
+            var second = await repository.CreateAsync(ManualJobType.OfflineScan, "DOMAIN\\operator",
+                [("PC-02", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            Assert.Equal(ManualJobState.Queued, second.State);
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
+    public async Task Job_transition_uses_expected_state_and_releases_endpoint_lock_when_terminal()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var created = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [("PC-01", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+            Assert.True(await repository.TryTransitionAsync(created.Id, ManualJobState.Queued,
+                ManualJobState.Running, "Started", CancellationToken.None));
+            Assert.False(await repository.TryTransitionAsync(created.Id, ManualJobState.Queued,
+                ManualJobState.Cancelled, "Stale state", CancellationToken.None));
+            Assert.True(await repository.TryTransitionAsync(created.Id, ManualJobState.Running,
+                ManualJobState.StopRequested, "Operator requested stop", CancellationToken.None));
+            Assert.True(await repository.TryTransitionAsync(created.Id, ManualJobState.StopRequested,
+                ManualJobState.Cancelled, "Stopped and confirmed", CancellationToken.None));
+
+            var loaded = await repository.GetAsync(created.Id, CancellationToken.None);
+            Assert.NotNull(loaded);
+            Assert.Equal(ManualJobState.Cancelled, loaded.State);
+            Assert.NotNull(loaded.StartedUtc);
+            Assert.NotNull(loaded.FinishedUtc);
+            Assert.Equal(ManualJobState.Cancelled, Assert.Single(loaded.Targets).State);
+
+            var next = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [("PC-01", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            Assert.Equal(ManualJobState.Queued, next.State);
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
+    public async Task Invalid_target_identity_is_rejected_before_job_creation()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                    [("bad/name", Guid.NewGuid().ToString("D"))], CancellationToken.None));
+        }
+        finally { TryDelete(path); }
+    }
+
+    private static string NewDatabasePath() =>
+        Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
+
+    private static void TryDelete(string path)
+    {
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+            try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+    }
+}
