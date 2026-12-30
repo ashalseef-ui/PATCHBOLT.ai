@@ -1,0 +1,96 @@
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+using PatchBolt.Application;
+using PatchBolt.Infrastructure;
+using Xunit;
+
+namespace PatchBolt.Application.Tests;
+
+public sealed class PackageArtifactRepositoryTests
+{
+    [Fact]
+    public async Task Store_verifies_sha256_and_deduplicates_content_addressed_package()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        var repositoryRoot = Path.Combine(root, "packages");
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, repositoryRoot);
+            var bytes = System.Text.Encoding.UTF8.GetBytes("sample signed package bytes");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+
+            var first = await repository.StoreAsync(new MemoryStream(bytes), "update.msu",
+                hash, @"DOMAIN\operator", CancellationToken.None);
+            var second = await repository.StoreAsync(new MemoryStream(bytes), "renamed.msu",
+                hash, @"DOMAIN\admin", CancellationToken.None);
+
+            Assert.Equal(first.Id, second.Id);
+            Assert.Equal(hash, first.Sha256);
+            Assert.Equal(bytes.Length, first.SizeBytes);
+            Assert.Equal(".msu", first.PackageExtension);
+            Assert.Equal("Pending", first.SignatureStatus);
+            Assert.True(File.Exists(Path.Combine(repositoryRoot, first.StoredRelativePath.Replace('/', Path.DirectorySeparatorChar))));
+            Assert.Equal(first, await repository.GetAsync(first.Id, CancellationToken.None));
+            Assert.Single(await repository.GetRecentAsync(100, CancellationToken.None));
+        }
+        finally { Cleanup(root, database); }
+    }
+
+    [Fact]
+    public async Task Store_rejects_hash_mismatch_without_persisting_metadata()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, Path.Combine(root, "packages"));
+            var bytes = System.Text.Encoding.UTF8.GetBytes("tampered bytes");
+            var wrongHash = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("expected bytes")));
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => repository.StoreAsync(
+                new MemoryStream(bytes), "update.cab", wrongHash, @"DOMAIN\operator", CancellationToken.None));
+            Assert.Empty(await repository.GetRecentAsync(100, CancellationToken.None));
+            Assert.Empty(Directory.GetFiles(Path.Combine(root, "packages", ".staging")));
+        }
+        finally { Cleanup(root, database); }
+    }
+
+    [Theory]
+    [InlineData("../outside.msu")]
+    [InlineData("..\\outside.msu")]
+    [InlineData("script.ps1")]
+    [InlineData("payload.zip")]
+    [InlineData("")]
+    public void Package_filename_rules_reject_paths_and_unsupported_types(string fileName) =>
+        Assert.False(PackageArtifactRules.IsSupportedFileName(fileName));
+
+    [Theory]
+    [InlineData(".msu")]
+    [InlineData(".cab")]
+    [InlineData(".msi")]
+    [InlineData(".msp")]
+    [InlineData(".exe")]
+    public void Package_filename_rules_allow_supported_installer_types(string extension) =>
+        Assert.True(PackageArtifactRules.IsSupportedFileName("update" + extension));
+
+    private static string NewRoot()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-package-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void Cleanup(string root, string database)
+    {
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+        }.ToString()))
+            SqliteConnection.ClearPool(connection);
+        try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}
