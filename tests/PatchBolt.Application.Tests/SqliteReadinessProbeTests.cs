@@ -32,6 +32,7 @@ public sealed class SqliteReadinessProbeTests
         }
         finally
         {
+            ClearPool(database);
             try { Directory.Delete(root, recursive: true); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -80,10 +81,19 @@ public sealed class SqliteReadinessProbeTests
         }
         finally
         {
+            ClearPool(database);
             try { Directory.Delete(root, recursive: true); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    private static void ClearPool(string databasePath)
+    {
+        if (!File.Exists(databasePath)) return;
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = databasePath }.ToString());
+        Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
     }
 
 }
