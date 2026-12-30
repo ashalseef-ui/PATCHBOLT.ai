@@ -4,6 +4,17 @@ Agentless enterprise patch-management platform for centrally managed Windows end
 
 > Status: foundation scaffold. No endpoint scan or deployment operation is exposed yet. Remote execution will be introduced only behind authenticated, audited application services and explicit operator actions.
 
+## Current foundation capabilities
+
+- IIS Windows Authentication with Viewer, Operator, Approver and Administrator domain-group policies.
+- Read-only Active Directory computer discovery and explicit server-side revalidated inventory import.
+- Central SQLite inventory with composable filters, grouping and administrator-shared saved views.
+- AD identity lifecycle history, guarded hostname-reuse retirement and independent hardware UUID validation rules.
+- Administrator-only audit and identity history views; authenticated authorization denials are audited.
+- Light, responsive elevated-glass browser interface for multiple administrators using one hosted instance.
+
+These are foundation capabilities only. Independent endpoint identity verification and every remote scan/deployment/restart workflow remain gated and are not exposed.
+
 ## Architecture
 
 - `src/PatchBolt.Web`: browser UI and HTTP host
