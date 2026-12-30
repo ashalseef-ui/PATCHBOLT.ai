@@ -22,7 +22,7 @@ public sealed class SqliteDeviceReadRepositoryTests
             };
             await inventory.ImportAsync(computers, CancellationToken.None);
 
-            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString()))
             {
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
@@ -90,7 +90,7 @@ public sealed class SqliteDeviceReadRepositoryTests
     private static void ClearDatabasePool(string path)
     {
         using var connection = new SqliteConnection(
-            new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
         SqliteConnection.ClearPool(connection);
     }
 }
