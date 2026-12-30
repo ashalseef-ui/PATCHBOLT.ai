@@ -42,6 +42,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
 - [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.
 - [x] Refresh IIS deployment, security and audit runbooks to match implemented foundation controls.
+- [ ] Add database and package-storage readiness endpoint with fail-closed dependency checks (pending CI verification).
 - [ ] Add desktop-parity reporting, backup/restore, health monitoring, EDR review and operational hardening.
 - [ ] Consider automation only after every manual workflow and operational acceptance gate in DESKTOP-PARITY.md passes and the owner explicitly authorizes it.
 
