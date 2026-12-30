@@ -1,0 +1,63 @@
+using PatchBolt.Application;
+using PatchBolt.Infrastructure;
+using Xunit;
+
+namespace PatchBolt.Application.Tests;
+
+public sealed class DeviceIdentityHistoryTests
+{
+    [Fact]
+    public async Task History_repository_returns_retired_and_current_identities_for_hostname()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-history-{Guid.NewGuid():N}.db");
+        try
+        {
+            var inventory = new SqliteInventoryRepository(path);
+            var original = Computer(Guid.NewGuid());
+            var replacement = Computer(Guid.NewGuid());
+            await inventory.ImportAsync([original], CancellationToken.None);
+            await inventory.ImportAsync([replacement], CancellationToken.None);
+
+            var repository = new SqliteDeviceIdentityHistoryReadRepository(path);
+            var history = await repository.GetByHostnameAsync("pc-history", CancellationToken.None);
+
+            Assert.Equal(2, history.Count);
+            Assert.Contains(history, item => item.ObjectGuid == original.ObjectGuid &&
+                item.LifecycleState == "Retired" && item.RetiredUtc is not null);
+            Assert.Contains(history, item => item.ObjectGuid == replacement.ObjectGuid &&
+                item.LifecycleState == "Current" && item.RetiredUtc is null);
+        }
+        finally
+        {
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+        }
+    }
+
+    [Fact]
+    public async Task History_repository_rejects_invalid_hostname()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-history-{Guid.NewGuid():N}.db");
+        try
+        {
+            var repository = new SqliteDeviceIdentityHistoryReadRepository(path);
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                repository.GetByHostnameAsync(new string('x', 64), CancellationToken.None));
+        }
+        finally
+        {
+            using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                if (File.Exists(path + suffix)) File.Delete(path + suffix);
+        }
+    }
+
+    private static DiscoveredComputer Computer(Guid guid) =>
+        new("PC-HISTORY", "Windows 11", "CN=PC-HISTORY,OU=Workstations,DC=example,DC=test",
+            guid.ToString("D"), "Workstation", DateTimeOffset.UtcNow);
+}
