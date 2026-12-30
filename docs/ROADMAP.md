@@ -22,8 +22,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Port desktop update classification, install-order ranking, required-update gate, numeric KB ordering and KB5001716 standalone-deployment exclusion into tested UI-independent application rules.
 - [x] Port desktop patch outcome/verification semantics and concurrent failure-brake threshold rules into tested UI-independent application services.
 - [x] Port desktop endpoint preflight decision rules into pure, tested application services (server/DC/unknown role protection, pending reboot, battery, disabled services, active servicing and disk capacity).
-- [x] Port desktop installer retry, exit-code, required-update failure-brake and Windows checkpoint decision rules (CI verified).
-- [ ] Port desktop multi-file not-applicable aggregation and operator-safe installer exit-code diagnostics (pending CI verification).
+- [x] Port desktop installer retry, exit-code, required-update failure-brake and Windows checkpoint decision rules (CI verified); additional multi-file not-applicable aggregation and operator-safe failure diagnostics are under test.
+
 - [ ] Extract remaining reusable endpoint/domain logic from desktop application into UI-independent, testable services.
 - [x] Add pure hardware UUID normalization and dummy OEM UUID rejection tests, keeping MachineGuid fallback labelled separately.
 - [x] Define agentless remote execution trust boundary, gMSA/IIS delegation model, EDR review and cleanup acceptance gate.
@@ -33,8 +33,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add persistent manual job records, legal state transitions, bounded per-target progress and transactional one-active-job-per-endpoint locks (CI verified).
 - [x] Add safe manual online/offline scan queue API with current AD identity revalidation, durable audit and no-execution boundary; validate request types and target selections.
 - [x] Add bounded requester-scoped job history API and operator/admin job monitor UI (CI verified).
-- [ ] Add requester-scoped job cancellation and stop-request API/UI with audit coverage (pending CI verification).
-- [ ] Add explicit job ownership access-rule tests and audit denied cross-requester read/stop attempts (pending CI verification).
+- [ ] Add requester-scoped job cancellation and stop-request API/UI, including access-rule tests and audit of denied cross-requester read/stop attempts (pending CI verification).
+
 - [ ] Implement manual scan execution (online/offline), job ownership, progress, cancellation, endpoint safety checks and verified cleanup.
 - [x] Add content-addressed central package storage, SHA-256 verification, safe filename rules, deduplication and metadata persistence with tests.
 - [x] Add authenticated operator package upload and library APIs/UI with server-computed SHA-256 checks, bounded request size and explicit Pending signature state (CI verified).
@@ -42,8 +42,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
 - [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.
 - [x] Refresh IIS deployment, security and audit runbooks to match implemented foundation controls.
-- [ ] Add database and package-storage readiness endpoint with fail-closed dependency checks (pending CI verification).
-- [ ] Add desktop-parity reporting, backup/restore, health monitoring, EDR review and operational hardening.
+
+- [ ] Add database/package-storage readiness, desktop-parity reporting, backup/restore, health monitoring, EDR review and operational hardening.
 - [ ] Consider automation only after every manual workflow and operational acceptance gate in DESKTOP-PARITY.md passes and the owner explicitly authorizes it.
 
 No endpoint operation should be exposed until the corresponding authorization, audit, safety, cancellation, cleanup and integration tests exist. No automatic scheduling or unattended deployment is in scope before manual acceptance.
