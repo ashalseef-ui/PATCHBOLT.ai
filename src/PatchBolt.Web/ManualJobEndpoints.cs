@@ -12,18 +12,12 @@ public static class ManualJobEndpoints
             IAuditWriter audit, CancellationToken ct) =>
         {
             var actor = context.User.Identity?.Name ?? "Unknown";
-            if (request.Targets is null || request.Targets.Count is < 1 or > 5000)
-                return Results.BadRequest(new { error = "Select between 1 and 5,000 inventoried endpoints." });
-            if (request.Type is not ("OnlineScan" or "OfflineScan"))
+            if (!ManualScanRequestRules.IsValidSelection(
+                    request.Targets?.Select(target => new ManualScanTargetIdentity(target.Hostname, target.AdObjectGuid)).ToArray(),
+                    out var selectionError))
+                return Results.BadRequest(new { error = selectionError });
+            if (!ManualScanRequestRules.IsSupportedScanType(request.Type))
                 return Results.BadRequest(new { error = "Only manual online or offline scan jobs can be queued. Deployment and restart remain unavailable." });
-
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var target in request.Targets)
-            {
-                if (!ActiveDirectoryComputerRules.IsValidComputerName(target.Hostname) ||
-                    !Guid.TryParse(target.AdObjectGuid, out _) || !seen.Add(target.Hostname))
-                    return Results.BadRequest(new { error = "Targets must contain unique valid hostnames and AD object GUIDs." });
-            }
 
             var inventory = await devices.GetDevicesAsync(null, ct);
             var byName = inventory.ToDictionary(device => device.Hostname, StringComparer.OrdinalIgnoreCase);
