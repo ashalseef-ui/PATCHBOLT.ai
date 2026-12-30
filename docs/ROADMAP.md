@@ -14,7 +14,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Add identity-to-role mapping integration tests against Windows/IIS.
 - [x] Add AD discovery rule tests for stale records, disabled accounts, server/DC classification and malformed names.
 - [x] Add inventory search and composable filters for hostname/IP, OS, subnet, patch status and identity status (application service, API validation and tests).
-- [ ] Add inventory grouping and saved operational views.
+- [x] Add inventory grouping by subnet, OS, patch status and identity state.
+- [ ] Add saved operational views shared across authorized administrators.
 - [x] Add AD identity lifecycle history, hostname-reuse retirement/reset, schema backfill and administrator-only history API.
 - [ ] Extract reusable endpoint/domain logic from desktop application into UI-independent, testable services.
 - [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.
