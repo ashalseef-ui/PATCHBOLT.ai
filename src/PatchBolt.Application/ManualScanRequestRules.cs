@@ -29,6 +29,30 @@ public static class ManualScanRequestRules
         return true;
     }
 
+    public static bool MatchesCurrentInventory(
+        IReadOnlyList<PatchBolt.Core.Device> inventory,
+        IReadOnlyList<ManualScanTargetIdentity> targets,
+        out string? mismatchedHostname)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        ArgumentNullException.ThrowIfNull(targets);
+        var current = inventory.ToDictionary(device => device.Hostname, StringComparer.OrdinalIgnoreCase);
+        foreach (var target in targets)
+        {
+            if (!current.TryGetValue(target.Hostname, out var device) ||
+                !Guid.TryParse(device.ObjectGuid, out var currentGuid) ||
+                !Guid.TryParse(target.AdObjectGuid, out var expectedGuid) ||
+                currentGuid != expectedGuid ||
+                !string.Equals(device.IdentityStatus, "AD identity matched", StringComparison.Ordinal))
+            {
+                mismatchedHostname = target.Hostname;
+                return false;
+            }
+        }
+        mismatchedHostname = null;
+        return true;
+    }
+
     public static bool IsSupportedScanType(string? type) =>
         type is "OnlineScan" or "OfflineScan";
 }
