@@ -15,8 +15,11 @@ public static partial class RemoteJobOwnershipRules
     [GeneratedRegex(@"^[0-9a-f]{12}$", RegexOptions.CultureInvariant)]
     private static partial Regex JobIdPattern();
 
-    [GeneratedRegex(@"^PatchBolt_[A-Za-z0-9_-]+_[0-9a-f]{12}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^PatchBolt_(?:identity-probe|scan|scan-online|scan-offline|deploy|msi|remove|list|reboot|restart|verify|relay|post-restart-verify)_[0-9a-f]{12}$", RegexOptions.CultureInvariant)]
     private static partial Regex TaskNamePattern();
+
+    [GeneratedRegex(@"^(?:identity-probe|scan|scan-online|scan-offline|deploy|msi|remove|list|reboot|restart|verify|relay|post-restart-verify)$", RegexOptions.CultureInvariant)]
+    private static partial Regex OperationPattern();
 
     [GeneratedRegex(@"^pk-([0-9a-f]{12})$", RegexOptions.CultureInvariant)]
     private static partial Regex DirectoryNamePattern();
@@ -33,10 +36,8 @@ public static partial class RemoteJobOwnershipRules
 
     public static string CreateTaskName(string operation, string jobId)
     {
-        if (string.IsNullOrWhiteSpace(operation) ||
-            operation.Length > 32 ||
-            !operation.All(character => char.IsAsciiLetterOrDigit(character) || character == '-'))
-            throw new ArgumentException("Invalid remote job operation name.", nameof(operation));
+        if (string.IsNullOrWhiteSpace(operation) || !OperationPattern().IsMatch(operation))
+            throw new ArgumentException("Unsupported remote job operation name.", nameof(operation));
         if (!IsValidJobId(jobId))
             throw new ArgumentException("Invalid remote job identifier.", nameof(jobId));
         return $"PatchBolt_{operation}_{jobId}";

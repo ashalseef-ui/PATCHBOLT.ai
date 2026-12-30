@@ -16,6 +16,7 @@ public sealed class RemoteJobOwnershipRulesTests
         Assert.True(RemoteJobOwnershipRules.IsOwnedTaskIdentity(name, RemoteJobOwnershipRules.TaskRegistrationMarker));
         Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(name, "other marker"));
         Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity("PatchBolt_legacy_0123456789ab", RemoteJobOwnershipRules.TaskRegistrationMarker));
+        Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateTaskName("legacy", JobId));
         Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity("PatchBolt_scan_0123456789AB", RemoteJobOwnershipRules.TaskRegistrationMarker));
     }
 
