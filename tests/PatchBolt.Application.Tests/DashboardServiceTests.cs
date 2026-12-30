@@ -70,7 +70,20 @@ public sealed class DashboardServiceTests
         public Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken)
         {
             LastFilter = filter;
-            return Task.FromResult<IReadOnlyList<Device>>(items);
+            static bool Contains(string value, string? query) =>
+                string.IsNullOrWhiteSpace(query) || value.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
+            var result = items
+                .Where(d => filter is null ||
+                    string.IsNullOrWhiteSpace(filter.Search) ||
+                    Contains(d.Hostname, filter.Search) || Contains(d.OperatingSystem, filter.Search) ||
+                    Contains(d.IpAddress, filter.Search) || Contains(d.Subnet, filter.Search))
+                .Where(d => filter is null || Contains(d.OperatingSystem, filter.OperatingSystem))
+                .Where(d => filter is null || Contains(d.Subnet, filter.Subnet))
+                .Where(d => filter is null || Contains(d.Status, filter.Status))
+                .Where(d => filter is null || Contains(d.IdentityStatus, filter.IdentityStatus))
+                .OrderBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            return Task.FromResult<IReadOnlyList<Device>>(result);
         }
     }
 }
