@@ -13,7 +13,9 @@ public sealed class AuditCsvFormatterTests
             new AuditEvent(7, DateTimeOffset.Parse("2026-12-30T10:00:00Z"), "DOMAIN\\alice",
                 "Inventory, import", "=HYPERLINK(\"https://invalid\")"),
             new AuditEvent(8, DateTimeOffset.Parse("2026-12-30T10:01:00Z"), "+cmd",
-                "Audit\r\nInjected", "Normal \"quoted\" text")
+                "Audit\r\nInjected", "Normal \"quoted\" text"),
+            new AuditEvent(9, DateTimeOffset.Parse("2026-12-30T10:02:00Z"), "DOMAIN\\bob",
+                "Leading space", "  =SUM(1,1)")
         };
 
         var csv = System.Text.Encoding.UTF8.GetString(AuditCsvFormatter.Format(events));
@@ -22,6 +24,7 @@ public sealed class AuditCsvFormatterTests
         Assert.Contains("\"Audit\r\nInjected\"", csv);
         Assert.Contains("\"Normal \"\"quoted\"\" text\"", csv);
         Assert.Contains("\"'+cmd\"", csv);
+        Assert.Contains("\"'  =SUM(1,1)\"", csv);
     }
 
     [Fact]
