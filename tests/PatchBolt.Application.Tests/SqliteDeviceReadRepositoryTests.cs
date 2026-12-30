@@ -16,9 +16,9 @@ public sealed class SqliteDeviceReadRepositoryTests
             var inventory = new SqliteInventoryRepository(path);
             var computers = new[]
             {
-                new DiscoveredComputer("PC-01", "Windows 11 Enterprise", "10.0.0.1", "10.0.0.0/24", Guid.NewGuid().ToString("D"), "CN=PC-01"),
-                new DiscoveredComputer("PC-02", "Windows 10", "10.0.0.2", "10.0.0.0/24", Guid.NewGuid().ToString("D"), "CN=PC-02"),
-                new DiscoveredComputer("SRV-01", "Windows Server 2022", "10.1.0.2", "10.1.0.0/24", Guid.NewGuid().ToString("D"), "CN=SRV-01")
+                new DiscoveredComputer("PC-01", "Windows 11 Enterprise", "CN=PC-01", Guid.NewGuid().ToString("D"), "Workstation", null),
+                new DiscoveredComputer("PC-02", "Windows 10", "CN=PC-02", Guid.NewGuid().ToString("D"), "Workstation", null),
+                new DiscoveredComputer("SRV-01", "Windows Server 2022", "CN=SRV-01", Guid.NewGuid().ToString("D"), "Server", null)
             };
             await inventory.ImportAsync(computers, CancellationToken.None);
 
@@ -59,8 +59,8 @@ public sealed class SqliteDeviceReadRepositoryTests
             var inventory = new SqliteInventoryRepository(path);
             await inventory.ImportAsync(new[]
             {
-                new DiscoveredComputer("PC-100", "Windows 11", "10.0.0.1", "10.0.0.0/24", Guid.NewGuid().ToString("D"), "CN=PC-100"),
-                new DiscoveredComputer("PC-200", "Windows 11", "10.0.0.2", "10.0.0.0/24", Guid.NewGuid().ToString("D"), "CN=PC-200")
+                new DiscoveredComputer("PC-100", "Windows 11", "CN=PC-100", Guid.NewGuid().ToString("D"), "Workstation", null),
+                new DiscoveredComputer("PC-200", "Windows 11", "CN=PC-200", Guid.NewGuid().ToString("D"), "Workstation", null)
             }, CancellationToken.None);
 
             var repository = new SqliteDeviceReadRepository(path);
