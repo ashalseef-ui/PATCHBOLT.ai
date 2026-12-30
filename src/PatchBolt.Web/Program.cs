@@ -20,6 +20,10 @@ builder.Services.AddSingleton<IAuditReadRepository>(_ => new SqliteAuditReadRepo
 builder.Services.AddSingleton<IDeviceIdentityHistoryReadRepository>(_ => new SqliteDeviceIdentityHistoryReadRepository(databasePath));
 builder.Services.AddSingleton<ISavedInventoryViewRepository>(_ => new SqliteSavedInventoryViewRepository(databasePath));
 builder.Services.AddSingleton<IManualJobRepository>(_ => new SqliteManualJobRepository(databasePath));
+var packageDirectory = builder.Configuration["PatchBolt:PackageDirectory"]
+    ?? Path.Combine(dataDirectory, "packages");
+builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
+    new SqlitePackageArtifactRepository(databasePath, packageDirectory));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
@@ -66,6 +70,7 @@ app.MapInventoryEndpoints();
 app.MapDiscoveryEndpoints();
 app.MapAuditEndpoints();
 app.MapManualJobEndpoints();
+app.MapPackageArtifactEndpoints();
 
 app.Run();
 
