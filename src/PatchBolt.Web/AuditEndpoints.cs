@@ -9,6 +9,8 @@ public static class AuditEndpoints
         app.MapGet("/api/audit", async (
             int? take, string? actor, string? action, IAuditReadRepository repository, CancellationToken ct) =>
         {
+            if (take is < 1 or > 200)
+                return Results.BadRequest(new { error = "Audit history limit must be between 1 and 200." });
             if ((actor?.Length ?? 0) > 256 || (action?.Length ?? 0) > 128)
                 return Results.BadRequest(new { error = "Audit filters are too long." });
             return Results.Ok(await repository.GetRecentAsync(take ?? 100, actor, action, ct));
