@@ -13,10 +13,11 @@ Agentless enterprise patch-management platform for centrally managed Windows end
 - Administrator-only audit and identity history views; authenticated authorization denials are audited.
 - Persistent manual job records, tested state transitions, bounded per-endpoint progress and transactional active-job locks (no worker or remote execution yet).
 - Light, responsive elevated-glass browser interface for multiple administrators using one hosted instance.
+- Central content-addressed package library with authenticated uploads, server-computed SHA-256 verification and explicit Pending signature status; packages are not deployable.
 
 These are foundation capabilities only. The manual scan API creates a queue record only; independent endpoint identity verification and remote scan/deployment/restart execution remain gated and are not exposed.
 
-See [MANUAL-JOBS.md](docs/MANUAL-JOBS.md) for the queue API, access rules, persisted states and explicit no-execution boundary.
+See [MANUAL-JOBS.md](docs/MANUAL-JOBS.md) for the queue API and no-execution boundary, and [PACKAGE-REPOSITORY.md](docs/PACKAGE-REPOSITORY.md) for package upload, hash verification, IIS limits and publisher-trust gates.
 
 ## Architecture
 
