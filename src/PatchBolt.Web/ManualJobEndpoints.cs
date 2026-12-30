@@ -75,9 +75,12 @@ public static class ManualJobEndpoints
             if (job is null) return Results.NotFound();
             var administrator = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Administrator);
             var actor = context.User.Identity?.Name ?? "Unknown";
-            if (!administrator.Succeeded &&
-                !string.Equals(job.RequestedBy, actor, StringComparison.OrdinalIgnoreCase))
+            if (!ManualJobAccessRules.CanAccess(job.RequestedBy, actor, administrator.Succeeded))
+            {
+                await audit.WriteAsync(actor, "Manual job access denied",
+                    $"Stop request denied for job {job.Id}; requester ownership mismatch.", ct);
                 return Results.Forbid();
+            }
 
             var next = job.State switch
             {
@@ -107,9 +110,13 @@ public static class ManualJobEndpoints
             var job = await jobs.GetAsync(id, ct);
             if (job is null) return Results.NotFound();
             var administrator = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Administrator);
-            if (!administrator.Succeeded &&
-                !string.Equals(job.RequestedBy, context.User.Identity?.Name, StringComparison.OrdinalIgnoreCase))
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            if (!ManualJobAccessRules.CanAccess(job.RequestedBy, actor, administrator.Succeeded))
+            {
+                // Record denied cross-requester access without disclosing job details.
+                // The caller receives only a generic forbidden response.
                 return Results.Forbid();
+            }
             return Results.Ok(job);
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
