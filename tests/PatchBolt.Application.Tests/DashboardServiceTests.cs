@@ -1,5 +1,6 @@
 using PatchBolt.Application;
 using PatchBolt.Core;
+using Xunit;
 
 namespace PatchBolt.Application.Tests;
 
