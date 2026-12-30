@@ -24,7 +24,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.
 - [x] Define manual job type/state transition rules and cancellation semantics with tests.
 - [ ] Add persistent manual job records, legal state transitions and transactional one-active-job-per-endpoint locks (pending CI verification).
-- [ ] Add manual scan workflow (online/offline), job ownership, progress, cancellation, audit and verified cleanup.
+- [x] Add safe manual online/offline scan queue API with current AD identity revalidation, requester-scoped job reads, durable audit and no-execution boundary; validate request types and target selections.
+- [ ] Implement manual scan execution (online/offline), job ownership, progress, cancellation, endpoint safety checks and verified cleanup.
 - [ ] Add package repository, provenance, Microsoft Authenticode/hash verification and repository integrity tests.
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
 - [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.
