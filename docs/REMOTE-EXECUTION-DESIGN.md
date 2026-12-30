@@ -50,3 +50,14 @@ Before enabling any remote endpoint operation, attach:
 - Tests for concurrent jobs, stale job cleanup ownership, cancellation during execution, network loss, partial result, identity mismatch and residual cleanup.
 - Audit evidence for every state transition and actor.
 - A pilot test plan and rollback/recovery runbook.
+
+## Manual job state contract
+
+The application layer now defines these job types: OnlineScan, OfflineScan, Deployment, Restart and PostRestartVerification. Legal state transitions are deliberately narrow:
+
+- Queued → Running or Cancelled.
+- Running → StopRequested, Done, Incomplete or Failed.
+- StopRequested → Done, Incomplete, Failed or Cancelled.
+- Done, Incomplete, Failed and Cancelled are terminal.
+
+A stop request is not proof that a remote installer stopped. A running operation may finish and must report its actual outcome. Job persistence, target locks, ownership, progress, cancellation transport and remote execution are not implemented by these state rules alone.
