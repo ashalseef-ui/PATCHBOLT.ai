@@ -63,4 +63,35 @@ public sealed class PackagePublisherPolicyRulesTests
             [new PublisherAllowlistEntry(AllowedThumbprint, ["*"])]).Accepted);
         Assert.Null(PackagePublisherPolicyRules.NormalizeThumbprint("*"));
     }
+    [Fact]
+    public void Sha256_thumbprints_are_supported_and_normalized()
+    {
+        const string sha256 = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+        var result = PackagePublisherPolicyRules.Evaluate(true,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            ".cab", [new PublisherAllowlistEntry(sha256, [".cab"])]);
+        Assert.True(result.Accepted);
+        Assert.Equal(sha256, PackagePublisherPolicyRules.NormalizeThumbprint(sha256.ToLowerInvariant()));
+    }
+
+    [Fact]
+    public void Null_allowlist_and_blank_extension_fail_closed()
+    {
+        Assert.Equal("PublisherAllowlistEmpty",
+            PackagePublisherPolicyRules.Evaluate(true, AllowedThumbprint, ".msu", null!).Code);
+        Assert.Equal("PackageExtensionUnsupported",
+            PackagePublisherPolicyRules.Evaluate(true, AllowedThumbprint, " ",
+                [new PublisherAllowlistEntry(AllowedThumbprint, [".msu"])]).Code);
+    }
+
+    [Fact]
+    public void Invalid_extension_inside_any_allowlist_entry_invalidates_policy()
+    {
+        var result = PackagePublisherPolicyRules.Evaluate(true, AllowedThumbprint, ".msu",
+            [new PublisherAllowlistEntry(AllowedThumbprint, [".msu"]),
+             new PublisherAllowlistEntry("1123456789ABCDEF0123456789ABCDEF01234567", [".ps1"])]);
+        Assert.False(result.Accepted);
+        Assert.Equal("PublisherPolicyInvalid", result.Code);
+    }
+
 }
