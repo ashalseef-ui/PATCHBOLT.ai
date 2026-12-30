@@ -18,6 +18,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Add saved operational views shared across authorized administrators.
 - [x] Add AD identity lifecycle history, hostname-reuse retirement/reset, schema backfill and administrator-only history API.
 - [ ] Extract reusable endpoint/domain logic from desktop application into UI-independent, testable services.
+- [x] Add pure hardware UUID normalization and dummy OEM UUID rejection tests, keeping MachineGuid fallback labelled separately.
 - [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.
 - [ ] Add manual scan workflow (online/offline), job ownership, progress, cancellation, audit and verified cleanup.
 - [ ] Add package repository, provenance, Microsoft Authenticode/hash verification and repository integrity tests.
