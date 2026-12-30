@@ -7,10 +7,12 @@ public interface IDeviceReadRepository
     Task<IReadOnlyList<Device>> GetDevicesAsync(CancellationToken cancellationToken);
 }
 
+public sealed record DeviceFilter(string? Search = null, string? OperatingSystem = null, string? Subnet = null, string? Status = null, string? IdentityStatus = null);
+
 public interface IDashboardService
 {
     Task<DashboardSummary> GetSummaryAsync(CancellationToken cancellationToken);
-    Task<IReadOnlyList<Device>> GetDevicesAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter filter, CancellationToken cancellationToken);
 }
 
 public interface IAuditWriter
