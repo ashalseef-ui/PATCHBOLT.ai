@@ -35,11 +35,13 @@ This register is separate from the implementation roadmap. A feature can be impl
 ## Current verified evidence
 
 - GitHub Actions passed for commit `7ce33170982cb1b3148275ba5d6db15ca2c578e0`, including the regression test for transactional inventory identity validation.
+- GitHub Actions passed for commit `42e68e5b1092210829c0a7381309ce023ecb5110`: build succeeded and all 286 tests passed, including baseline persistence, placeholder rejection, inventory association and explicit retirement/re-enrollment.
 - The queue API revalidates the expected AD object GUID and identity status inside the SQLite transaction that creates the job and endpoint locks.
 - The queue records intent only; it does not contact endpoints.
-- Existing hardware UUID comparison rules are unit-tested, but the inventory schema does not yet store a trusted hardware UUID baseline and no independent remote endpoint probe is implemented.
+- Existing hardware UUID comparison rules are unit-tested. Schema version 8 now persists approved hardware UUID baselines, optional separately labelled MachineGuid, approver identity/time and retirement history. Approval persistence is bound transactionally to the current imported AD inventory identity and rejects placeholder UUIDs. There is still no independent remote endpoint probe, live AD re-query during enrollment, authenticated approval API or end-to-end endpoint verification.
 - No target Windows Server/IIS restore drill, production EDR/XDR review or four-admin acceptance has been recorded.
 
 ## Update log
 
 - 2026-12-30: Initial evidence-based production-readiness register created. Score: 0/8 gates passed. This is a conservative acceptance score, not a claim that the platform has no implemented foundation.
+- 2026-12-30: Endpoint identity gate advanced: approved hardware-baseline persistence and CI tests added. Gate remains Partial because the independent remote probe, fresh AD re-query and authenticated approval workflow are not implemented.

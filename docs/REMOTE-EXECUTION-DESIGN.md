@@ -33,6 +33,14 @@ The desktop reference uses SMB ADMIN$ and Task Scheduler remote management to st
 - Re-check endpoint ProductType/server role remotely. Domain controllers, member servers and unknown roles are protected by default.
 - An IP address without a previously verified hardware identity cannot be used for write-capable operations.
 
+## Implemented identity-baseline storage foundation (not endpoint verification)
+
+- SQLite schema version 8 stores approved hardware UUID baselines, optional MachineGuid as separately labelled weaker evidence, approver identity/time and retirement lifecycle.
+- The repository binds an approval candidate to the current imported inventory hostname + AD objectGUID inside an immediate SQLite transaction; it rejects placeholder UUIDs and prevents multiple current baselines for one hostname or AD objectGUID.
+- Re-enrollment requires explicit retirement of the previous baseline and preserves the prior row for history.
+- This is persistence only. There is no remote endpoint probe, no authenticated enrollment/approval endpoint, no fresh AD query at enrollment time and no claim that a device has been independently verified.
+- Only a future trusted read-only probe workflow may supply candidate hardware identity values. Never accept browser-supplied UUID values as endpoint evidence.
+
 ## Job gates
 
 A manual scan workflow must implement: endpoint identity verification, reachability, per-target lock, policy/service indicators (read-only), online Windows Update Agent scan, offline wsusscn2.cab scan, catalog age warning, atomic scan persistence, progress/cancellation, complete audit, and verified cleanup.
