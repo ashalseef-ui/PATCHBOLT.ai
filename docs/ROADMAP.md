@@ -22,7 +22,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Port desktop update classification, install-order ranking, required-update gate, numeric KB ordering and KB5001716 standalone-deployment exclusion into tested UI-independent application rules.
 - [x] Port desktop patch outcome/verification semantics and concurrent failure-brake threshold rules into tested UI-independent application services.
 - [x] Port desktop endpoint preflight decision rules into pure, tested application services (server/DC/unknown role protection, pending reboot, battery, disabled services, active servicing and disk capacity).
-- [ ] Port desktop installer retry, exit-code, required-update failure-brake and Windows checkpoint decision rules (pending CI verification).
+- [x] Port desktop installer retry, exit-code, required-update failure-brake and Windows checkpoint decision rules (CI verified).
 - [ ] Extract remaining reusable endpoint/domain logic from desktop application into UI-independent, testable services.
 - [x] Add pure hardware UUID normalization and dummy OEM UUID rejection tests, keeping MachineGuid fallback labelled separately.
 - [x] Define agentless remote execution trust boundary, gMSA/IIS delegation model, EDR review and cleanup acceptance gate.
@@ -33,6 +33,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add safe manual online/offline scan queue API with current AD identity revalidation, durable audit and no-execution boundary; validate request types and target selections.
 - [x] Add bounded requester-scoped job history API and operator/admin job monitor UI (CI verified).
 - [ ] Add requester-scoped job cancellation and stop-request API/UI with audit coverage (pending CI verification).
+- [ ] Add explicit job ownership access-rule tests and audit denied cross-requester read/stop attempts (pending CI verification).
 - [ ] Implement manual scan execution (online/offline), job ownership, progress, cancellation, endpoint safety checks and verified cleanup.
 - [x] Add content-addressed central package storage, SHA-256 verification, safe filename rules, deduplication and metadata persistence with tests.
 - [x] Add authenticated operator package upload and library APIs/UI with server-computed SHA-256 checks, bounded request size and explicit Pending signature state (CI verified).
