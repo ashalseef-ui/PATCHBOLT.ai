@@ -31,24 +31,46 @@ async function loadDevices() {
     cell.colSpan = 6; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
     row.append(cell); body.append(row); return;
   }
-  for (const device of devices) {
-    const row = document.createElement('tr');
-    for (const value of [device.hostname, device.operatingSystem, device.ipAddress, device.status,
-      device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
-      const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+  const groupBy = byId('inventory-group').value;
+  const grouped = new Map();
+  if (groupBy) {
+    for (const device of devices) {
+      const groupName = device[groupBy] || 'Unknown / not recorded';
+      if (!grouped.has(groupName)) grouped.set(groupName, []);
+      grouped.get(groupName).push(device);
     }
-    const historyCell = document.createElement('td');
-    if (currentSession?.isAdministrator) {
-      const historyButton = document.createElement('button');
-      historyButton.type = 'button'; historyButton.className = 'history-button';
-      historyButton.textContent = 'View history';
-      historyButton.addEventListener('click', () => loadIdentityHistory(device.hostname));
-      historyCell.append(historyButton);
-    } else {
-      historyCell.textContent = 'Admin only';
+  } else {
+    grouped.set('', devices);
+  }
+  const groupNames = [...grouped.keys()].sort((a, b) => a.localeCompare(b));
+  for (const groupName of groupNames) {
+    if (groupBy) {
+      const groupRow = document.createElement('tr');
+      groupRow.className = 'inventory-group-row';
+      const groupCell = document.createElement('td');
+      groupCell.colSpan = 6;
+      groupCell.textContent = groupName + ' · ' + grouped.get(groupName).length + ' endpoint(s)';
+      groupRow.append(groupCell); body.append(groupRow);
     }
-    row.append(historyCell);
-    body.append(row);
+    for (const device of grouped.get(groupName)) {
+      const row = document.createElement('tr');
+      for (const value of [device.hostname, device.operatingSystem, device.ipAddress, device.status,
+        device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      const historyCell = document.createElement('td');
+      if (currentSession?.isAdministrator) {
+        const historyButton = document.createElement('button');
+        historyButton.type = 'button'; historyButton.className = 'history-button';
+        historyButton.textContent = 'View history';
+        historyButton.addEventListener('click', () => loadIdentityHistory(device.hostname));
+        historyCell.append(historyButton);
+      } else {
+        historyCell.textContent = 'Admin only';
+      }
+      row.append(historyCell);
+      body.append(row);
+    }
   }
 }
 async function loadIdentityHistory(hostname) {
@@ -241,9 +263,9 @@ byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'En
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('refresh').addEventListener('click', load);
 byId('inventory-search').addEventListener('input', () => { clearTimeout(window.inventoryFilterTimer); window.inventoryFilterTimer = setTimeout(loadDevices, 250); });
-for (const id of ['inventory-os','inventory-subnet','inventory-status','inventory-identity']) byId(id).addEventListener('change', loadDevices);
+for (const id of ['inventory-os','inventory-subnet','inventory-status','inventory-identity','inventory-group']) byId(id).addEventListener('change', loadDevices);
 byId('clear-inventory-filters').addEventListener('click', () => {
-  for (const id of ['inventory-search','inventory-os','inventory-subnet','inventory-status','inventory-identity']) byId(id).value = '';
+  for (const id of ['inventory-search','inventory-os','inventory-subnet','inventory-status','inventory-identity','inventory-group']) byId(id).value = '';
   loadDevices();
 });
 byId('preview-discovery').addEventListener('click', previewDiscovery);
