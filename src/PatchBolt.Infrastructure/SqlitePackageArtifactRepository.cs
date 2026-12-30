@@ -154,6 +154,29 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         }
     }
 
+    public async Task<PackageIntegrityResult?> VerifyIntegrityAsync(
+        string id, CancellationToken cancellationToken)
+    {
+        var artifact = await GetAsync(id, cancellationToken);
+        if (artifact is null)
+            return null;
+
+        var rootPrefix = _repositoryRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(_repositoryRoot, artifact.StoredRelativePath));
+        if (!path.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(path))
+            return new PackageIntegrityResult(artifact.Id, artifact.Sha256, null, null, false);
+
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
+        var actualSize = stream.Length;
+        var intact = actualSize == artifact.SizeBytes &&
+            string.Equals(actualHash, artifact.Sha256, StringComparison.Ordinal);
+        return new PackageIntegrityResult(artifact.Id, artifact.Sha256, actualHash, actualSize, intact);
+    }
+
     public async Task<PackageArtifact?> GetAsync(string id, CancellationToken cancellationToken)
     {
         if (!Guid.TryParseExact(id, "N", out _)) return null;
