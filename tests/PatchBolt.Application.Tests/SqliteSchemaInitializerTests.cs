@@ -12,7 +12,7 @@ public sealed class SqliteSchemaInitializerTests
         var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-{Guid.NewGuid():N}.db");
         try
         {
-            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString()))
             {
                 connection.Open();
                 using var command = connection.CreateCommand();
@@ -33,7 +33,7 @@ public sealed class SqliteSchemaInitializerTests
             SqliteSchemaInitializer.Initialize(path);
             SqliteSchemaInitializer.Initialize(path);
 
-            using var migrated = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            using var migrated = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
             migrated.Open();
             using var verify = migrated.CreateCommand();
             verify.CommandText = """
@@ -70,7 +70,7 @@ public sealed class SqliteSchemaInitializerTests
     private static void ClearDatabasePool(string path)
     {
         using var connection = new SqliteConnection(
-            new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
         SqliteConnection.ClearPool(connection);
     }
     [Fact]
@@ -79,7 +79,7 @@ public sealed class SqliteSchemaInitializerTests
         var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v1-{Guid.NewGuid():N}.db");
         try
         {
-            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString()))
             {
                 connection.Open();
                 using var command = connection.CreateCommand();
@@ -106,7 +106,7 @@ public sealed class SqliteSchemaInitializerTests
             }
 
             SqliteSchemaInitializer.Initialize(path);
-            using var migrated = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            using var migrated = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
             migrated.Open();
             using var verify = migrated.CreateCommand();
             verify.CommandText = """
@@ -122,7 +122,7 @@ public sealed class SqliteSchemaInitializerTests
         }
         finally
         {
-            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
             SqliteConnection.ClearPool(connection);
             foreach (var suffix in new[] { "", "-wal", "-shm" })
                 if (File.Exists(path + suffix)) File.Delete(path + suffix);
