@@ -161,10 +161,12 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         if (artifact is null)
             return null;
 
-        var rootPrefix = _repositoryRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
         var path = Path.GetFullPath(Path.Combine(_repositoryRoot, artifact.StoredRelativePath));
-        if (!path.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) ||
+        var relative = Path.GetRelativePath(_repositoryRoot, path);
+        if (Path.IsPathRooted(relative) ||
+            relative == ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal) ||
             !File.Exists(path))
             return new PackageIntegrityResult(artifact.Id, artifact.Sha256, null, null, false);
 
