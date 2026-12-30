@@ -6,7 +6,7 @@ Before import, the server performs a new Active Directory discovery using the co
 
 ## Identity protections
 
-The SQLite inventory stores the AD object GUID and distinguished name. Import protects identity in both directions:
+The SQLite inventory stores the AD object GUID, distinguished name, and the AD operatingSystemVersion value when available. The version string is searchable and included in inventory CSV output; it is not treated as independently verified endpoint build evidence. Import protects identity in both directions:
 
 - If a hostname already belongs to a different non-empty AD object GUID, import reports a conflict and does not replace the existing identity.
 - If an AD object GUID is already assigned to a different hostname, import reports a conflict and does not move it automatically.
