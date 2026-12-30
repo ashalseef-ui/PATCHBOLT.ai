@@ -17,6 +17,23 @@ public static class InventoryEndpoints
                 new DeviceFilter(search, operatingSystem, subnet, status, identityStatus), ct));
         }).RequireAuthorization(PatchBoltRoles.Viewer);
 
+        app.MapGet("/api/devices/export", async (
+            string? search, string? operatingSystem, string? subnet, string? status, string? identityStatus,
+            HttpContext context, IDashboardService service, IAuditWriter audit, CancellationToken ct) =>
+        {
+            if ((search?.Length ?? 0) > 128 || (operatingSystem?.Length ?? 0) > 128 ||
+                (subnet?.Length ?? 0) > 64 || (status?.Length ?? 0) > 64 || (identityStatus?.Length ?? 0) > 64)
+                return Results.BadRequest(new { error = "One or more inventory filters are too long." });
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            var devices = await service.GetDevicesAsync(
+                new DeviceFilter(search, operatingSystem, subnet, status, identityStatus), ct);
+            await audit.WriteAsync(actor, "Inventory CSV export",
+                $"Exported {devices.Count} endpoint row(s) with current filters.", ct);
+            var bytes = InventoryCsvFormatter.Format(devices);
+            return Results.File(bytes, "text/csv; charset=utf-8",
+                $"PatchBolt-inventory-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}.csv");
+        }).RequireAuthorization(PatchBoltRoles.Viewer);
+
         app.MapGet("/api/devices/{hostname}/identity-history", async (
             string hostname, IDeviceIdentityHistoryReadRepository repository, CancellationToken ct) =>
         {
