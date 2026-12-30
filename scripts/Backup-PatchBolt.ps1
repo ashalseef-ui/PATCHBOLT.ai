@@ -44,7 +44,7 @@ try {
         Where-Object { $_.Name -ne 'manifest.json' } |
         ForEach-Object {
             [pscustomobject]@{
-                Path = [IO.Path]::GetRelativePath($destination, $_.FullName)
+                Path = $_.FullName.Substring($destination.TrimEnd('\\').Length + 1)
                 Length = $_.Length
                 Sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
             }
