@@ -16,6 +16,7 @@ var inventoryRepository = new SqliteInventoryRepository(databasePath);
 builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRepository(databasePath));
 builder.Services.AddSingleton<IInventoryRepository>(inventoryRepository);
 builder.Services.AddSingleton<IAuditReadRepository>(_ => new SqliteAuditReadRepository(databasePath));
+builder.Services.AddSingleton<IDeviceIdentityHistoryReadRepository>(_ => new SqliteDeviceIdentityHistoryReadRepository(databasePath));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
@@ -74,6 +75,14 @@ app.MapGet("/api/audit", async (
     if ((actor?.Length ?? 0) > 256 || (action?.Length ?? 0) > 128)
         return Results.BadRequest(new { error = "Audit filters are too long." });
     return Results.Ok(await repository.GetRecentAsync(take ?? 100, actor, action, ct));
+}).RequireAuthorization(PatchBoltRoles.Administrator);
+
+app.MapGet("/api/devices/{hostname}/identity-history", async (
+    string hostname, IDeviceIdentityHistoryReadRepository repository, CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(hostname) || hostname.Length > 63)
+        return Results.BadRequest(new { error = "A valid hostname is required." });
+    return Results.Ok(await repository.GetByHostnameAsync(hostname, ct));
 }).RequireAuthorization(PatchBoltRoles.Administrator);
 
 app.MapGet("/api/discovery/preview", async (
