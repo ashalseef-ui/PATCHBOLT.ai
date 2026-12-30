@@ -20,9 +20,22 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         SqliteSchemaInitializer.Initialize(databasePath);
     }
 
-    public async Task<ManualJob> CreateAsync(
+    public Task<ManualJob> CreateAsync(
         ManualJobType type, string requestedBy,
         IReadOnlyList<(string Hostname, string AdObjectGuid)> targets,
+        CancellationToken cancellationToken) =>
+        CreateCoreAsync(type, requestedBy, targets, false, cancellationToken);
+
+    public Task<ManualJob> CreateForCurrentInventoryAsync(
+        ManualJobType type, string requestedBy,
+        IReadOnlyList<(string Hostname, string AdObjectGuid)> targets,
+        CancellationToken cancellationToken) =>
+        CreateCoreAsync(type, requestedBy, targets, true, cancellationToken);
+
+    private async Task<ManualJob> CreateCoreAsync(
+        ManualJobType type, string requestedBy,
+        IReadOnlyList<(string Hostname, string AdObjectGuid)> targets,
+        bool requireCurrentInventory,
         CancellationToken cancellationToken)
     {
         if (!Enum.IsDefined(type))
@@ -54,6 +67,31 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await using var transaction = connection.BeginTransaction(deferred: false);
         try
         {
+            if (requireCurrentInventory)
+            {
+                foreach (var target in normalized)
+                {
+                    await using var identity = connection.CreateCommand();
+                    identity.Transaction = transaction;
+                    identity.CommandText = """
+                        SELECT object_guid, identity_status
+                        FROM devices
+                        WHERE hostname = $hostname COLLATE NOCASE;
+                        """;
+                    identity.Parameters.AddWithValue("$hostname", target.Hostname);
+                    await using var reader = await identity.ExecuteReaderAsync(cancellationToken);
+                    var matches = await reader.ReadAsync(cancellationToken) &&
+                        Guid.TryParse(reader.GetString(0), out var currentGuid) &&
+                        Guid.TryParse(target.AdGuid, out var expectedGuid) &&
+                        currentGuid == expectedGuid &&
+                        string.Equals(reader.GetString(1), "AD identity matched", StringComparison.Ordinal);
+                    await reader.DisposeAsync();
+                    if (!matches)
+                        throw new InvalidOperationException(
+                            $"Endpoint {target.Hostname} no longer matches the expected AD inventory identity. Refresh inventory and retry.");
+                }
+            }
+
             await using (var job = connection.CreateCommand())
             {
                 job.Transaction = transaction;
