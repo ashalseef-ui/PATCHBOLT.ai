@@ -32,7 +32,7 @@ public sealed class ActiveDirectoryDiscovery : IActiveDirectoryDiscovery
             SearchScope = SearchScope.Subtree
         };
         search.PropertiesToLoad.AddRange(["name", "operatingSystem", "distinguishedName",
-            "objectGUID", "lastLogonTimestamp", "userAccountControl", "primaryGroupID"]);
+            "objectGUID", "lastLogonTimestamp", "userAccountControl", "primaryGroupID", "operatingSystemVersion"]);
         var found = new List<DiscoveredComputer>();
         var skipped = 0;
         using var results = search.FindAll();
@@ -59,7 +59,7 @@ public sealed class ActiveDirectoryDiscovery : IActiveDirectoryDiscovery
             var role = ActiveDirectoryComputerRules.ClassifyRole(os, uac, Value("primaryGroupID"));
             var guid = item.Properties["objectGUID"].Count > 0 && item.Properties["objectGUID"][0] is byte[] bytes && bytes.Length == 16
                 ? new Guid(bytes).ToString("D") : "";
-            found.Add(new DiscoveredComputer(name, os, Value("distinguishedName"), guid, role, lastLogon));
+            found.Add(new DiscoveredComputer(name, os, Value("distinguishedName"), guid, role, lastLogon, Value("operatingSystemVersion")));
         }
 
         return new DiscoveryPreview(found.Count, found.Count(x => x.Role == "Workstation"),
