@@ -11,8 +11,12 @@ public sealed record PackageArtifact(
     DateTimeOffset ImportedUtc,
     string SignatureStatus);
 
+public sealed record PackageIntegrityResult(
+    string ArtifactId, string ExpectedSha256, string? ActualSha256, long? ActualSizeBytes, bool IsIntact);
+
 public interface IPackageArtifactRepository
 {
+    Task<PackageIntegrityResult?> VerifyIntegrityAsync(string id, CancellationToken cancellationToken);
     Task<PackageArtifact> StoreAsync(
         Stream content, string fileName, string expectedSha256, string importedBy,
         CancellationToken cancellationToken);
