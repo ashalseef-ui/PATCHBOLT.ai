@@ -3,15 +3,37 @@ using PatchBolt.Application;
 
 namespace PatchBolt.Infrastructure;
 
-public sealed class SqliteAuditWriter(string databasePath) : IAuditWriter
+public sealed class SqliteAuditWriter : IAuditWriter
 {
-    private readonly string _connectionString = new SqliteConnectionStringBuilder
+    private readonly string _connectionString;
+
+    public SqliteAuditWriter(string databasePath)
     {
-        DataSource = databasePath,
-        Mode = SqliteOpenMode.ReadWriteCreate,
-        Cache = SqliteCacheMode.Shared,
-        DefaultTimeout = 10
-    }.ToString();
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared,
+            DefaultTimeout = 10
+        }.ToString();
+
+        // Audit can be the first database consumer on a request, so initialize its table independently.
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            PRAGMA busy_timeout=10000;
+            CREATE TABLE IF NOT EXISTS audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                occurred_utc TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                outcome TEXT NOT NULL
+            );
+            """;
+        command.ExecuteNonQuery();
+    }
 
     public async Task WriteAsync(string actor, string action, string outcome, CancellationToken cancellationToken)
     {
