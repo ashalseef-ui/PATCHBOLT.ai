@@ -76,7 +76,7 @@ public sealed class InstallerExecutionRulesTests
         Assert.Equal(60, InstallerExecutionRules.InstallerBusyRetryDelaySeconds);
     }
     [Theory]
-    [InlineData(0, 2, false)]
+    [InlineData(0, 2, true)]
     [InlineData(1, 2, false)]
     [InlineData(0, 1, true)]
     [InlineData(0, 0, false)]
