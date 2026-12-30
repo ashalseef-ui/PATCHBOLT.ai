@@ -32,7 +32,24 @@ public sealed class SqliteReadinessProbe
             await connection.OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT 1;";
-            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) == 1;
+            if (Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken)) != 1)
+                return false;
+
+            // Existence alone does not prove the IIS identity can persist package bytes.
+            var probePath = Path.Combine(_packageDirectory, ".patchbolt-readiness-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                await using var probe = new FileStream(probePath, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, 1, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+                await probe.WriteAsync(new byte[] { 0x50 }, cancellationToken);
+                await probe.FlushAsync(cancellationToken);
+            }
+            finally
+            {
+                if (File.Exists(probePath))
+                    File.Delete(probePath);
+            }
+            return true;
         }
         catch (SqliteException)
         {
