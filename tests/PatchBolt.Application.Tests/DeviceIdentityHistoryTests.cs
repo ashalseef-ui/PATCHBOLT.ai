@@ -30,7 +30,7 @@ public sealed class DeviceIdentityHistoryTests
         finally
         {
             using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
-                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path }.ToString());
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate, Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
             Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
             foreach (var suffix in new[] { "", "-wal", "-shm" })
                 if (File.Exists(path + suffix)) File.Delete(path + suffix);
@@ -50,7 +50,7 @@ public sealed class DeviceIdentityHistoryTests
         finally
         {
             using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
-                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path }.ToString());
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate, Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared, DefaultTimeout = 10 }.ToString());
             Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
             foreach (var suffix in new[] { "", "-wal", "-shm" })
                 if (File.Exists(path + suffix)) File.Delete(path + suffix);
