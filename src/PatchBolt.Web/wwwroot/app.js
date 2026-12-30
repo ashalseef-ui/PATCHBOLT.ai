@@ -26,7 +26,7 @@ async function loadDevices() {
   const body = byId('devices'); body.replaceChildren();
   if (!devices.length) {
     const row = document.createElement('tr'), cell = document.createElement('td');
-    cell.colSpan = 5; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
+    cell.colSpan = 6; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
     row.append(cell); body.append(row); return;
   }
   for (const device of devices) {
@@ -35,7 +35,50 @@ async function loadDevices() {
       device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
       const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
     }
+    const historyCell = document.createElement('td');
+    if (currentSession?.isAdministrator) {
+      const historyButton = document.createElement('button');
+      historyButton.type = 'button'; historyButton.className = 'history-button';
+      historyButton.textContent = 'View history';
+      historyButton.addEventListener('click', () => loadIdentityHistory(device.hostname));
+      historyCell.append(historyButton);
+    } else {
+      historyCell.textContent = 'Admin only';
+    }
+    row.append(historyCell);
     body.append(row);
+  }
+}
+async function loadIdentityHistory(hostname) {
+  const panel = byId('identity-history-panel');
+  const message = byId('identity-history-message');
+  panel.hidden = false;
+  byId('identity-history-title').textContent = 'Identity history · ' + hostname;
+  message.textContent = 'Loading identity history…';
+  const body = byId('identity-history-events'); body.replaceChildren();
+  try {
+    const events = await json('/api/devices/' + encodeURIComponent(hostname) + '/identity-history');
+    for (const item of events) {
+      const row = document.createElement('tr');
+      const values = [item.objectGuid, item.distinguishedName, item.operatingSystem,
+        new Date(item.firstSeenUtc).toISOString().replace('T',' ').replace('Z',''),
+        new Date(item.lastSeenUtc).toISOString().replace('T',' ').replace('Z',''),
+        item.retiredUtc ? new Date(item.retiredUtc).toISOString().replace('T',' ').replace('Z','') : '—',
+        item.lifecycleState];
+      for (const value of values) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      body.append(row);
+    }
+    if (!events.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No AD identity history recorded for this hostname.';
+      row.append(cell); body.append(row);
+    }
+    message.textContent = events.length + ' identity record(s) · newest first · history is directory identity evidence only.';
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    message.textContent = error.message;
   }
 }
 async function load() {
@@ -156,6 +199,7 @@ async function loadAudit() {
   } catch (error) { message.textContent = error.message; }
 }
 byId('refresh-audit').addEventListener('click', loadAudit);
+byId('close-identity-history').addEventListener('click', () => { byId('identity-history-panel').hidden = true; });
 byId('apply-audit-filter').addEventListener('click', loadAudit);
 byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
