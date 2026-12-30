@@ -13,7 +13,8 @@ $root = [IO.Path]::GetFullPath($BackupRoot)
 if (-not (Test-Path -LiteralPath $data -PathType Container)) {
     throw "PatchBolt data directory does not exist: $data"
 }
-if ($root.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
+if ([string]::Equals($root.TrimEnd('\'), $data.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
+    $root.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
     $data.StartsWith($root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Backup root and live data directory must not contain one another.'
 }
