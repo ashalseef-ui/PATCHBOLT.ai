@@ -41,10 +41,11 @@ public static class PackageArtifactEndpoints
                 return Results.BadRequest(new { error = "Package upload body must be between 1 byte and 4 GiB minus 1 byte." });
 
             var sizeLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-            if (sizeLimit is { IsReadOnly: false })
-                sizeLimit.MaxRequestBodySize = MaximumUploadBytes;
-            else if (sizeLimit is { IsReadOnly: true })
+            if (sizeLimit is null)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            if (sizeLimit.IsReadOnly)
                 return Results.Conflict(new { error = "The server request-size limit was already fixed before package upload began." });
+            sizeLimit.MaxRequestBodySize = MaximumUploadBytes;
 
             try
             {
