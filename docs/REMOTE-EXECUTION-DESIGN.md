@@ -1,0 +1,52 @@
+# Agentless remote execution design gate
+
+This document is a design boundary, not evidence that remote execution is implemented. The web application must not expose scan or deployment endpoints until the complete design is implemented and tested.
+
+## Hosting identity and delegation
+
+- IIS Windows Authentication identifies each operator and controls PatchBolt application roles.
+- Remote endpoint access must not assume that the browser user's credentials are automatically delegated through IIS. The Windows authentication double-hop is not a safe implicit dependency.
+- The intended server-side remote execution identity is a dedicated gMSA or similarly managed service identity with narrowly scoped rights on approved endpoint OUs/groups. Do not use Domain Admin, Local System, unconstrained delegation or CredSSP.
+- The IIS app-pool identity and remote execution identity must be deliberately separated where their permissions differ. The service identity must not have broad directory write rights.
+- The exact gMSA scope, local rights assignment, Kerberos/SPN requirements, and domain delegation configuration require a Windows/AD integration test in the target environment. Do not enable endpoint execution based only on a successful local build.
+
+## Transport and footprint
+
+The desktop reference uses SMB ADMIN$ and Task Scheduler remote management to stage a unique, short-lived job. The web migration may reuse that protocol only after extracting it behind a small, testable adapter.
+
+- No persistent endpoint agent or service.
+- One generated job ID, isolated temporary directory, and uniquely named one-shot task per operation.
+- Remote job directory ACL restricted to Administrators and SYSTEM; no broad inherited access.
+- Explicit ownership marker and generated-name validation before any task cleanup. Never delete an unknown or legacy task.
+- Structured JSON result and progress contracts; server-side job state is authoritative.
+- Operator cancellation writes a stop signal checked between packages. A cancellation request must not claim an in-flight installer has stopped unless confirmed.
+- Always attempt task and directory cleanup and verify residual artifacts. Record cleanup failure as an operational failure requiring follow-up.
+- No broad EDR/XDR exclusions. Document process, file, task, SMB and RPC telemetry for security-team review.
+
+## Identity and target safety
+
+- Re-query AD at import and before sensitive actions.
+- AD objectGUID is directory identity only. Independently collect endpoint identity using a read-only remote probe.
+- Validate the WMI Win32_ComputerSystemProduct UUID; reject empty, all-zero, all-F, and the known dummy OEM UUID. Keep registry MachineGuid fallback separately labelled and do not treat it as hardware UUID.
+- Compare current AD GUID and endpoint identity against the recorded baseline. A mismatch or missing/invalid evidence fails closed.
+- A hostname reused by a different AD GUID or hardware identity must be refused until an Administrator explicitly retires the previous identity. Preserve the old identity/report lineage; never silently reassign.
+- Re-check endpoint ProductType/server role remotely. Domain controllers, member servers and unknown roles are protected by default.
+- An IP address without a previously verified hardware identity cannot be used for write-capable operations.
+
+## Job gates
+
+A manual scan workflow must implement: endpoint identity verification, reachability, per-target lock, policy/service indicators (read-only), online Windows Update Agent scan, offline wsusscn2.cab scan, catalog age warning, atomic scan persistence, progress/cancellation, complete audit, and verified cleanup.
+
+Deployment is a separate workflow and additionally requires: explicit update selection, package provenance/signature/hash checks, pending reboot, AC power, service-state, active servicing and disk-space checks, server guard, pilot gate, install order, failure brake, required-update stop semantics, explicit approval, and no automatic server restart.
+
+Restart and post-restart verification remain separate explicit operator actions. No scheduling or unattended automation is in scope.
+
+## Acceptance evidence
+
+Before enabling any remote endpoint operation, attach:
+- Windows integration test results for the actual gMSA/IIS/AD topology.
+- Network and firewall matrix for the management VLANs.
+- EDR/XDR security review with no broad exclusions.
+- Tests for concurrent jobs, stale job cleanup ownership, cancellation during execution, network loss, partial result, identity mismatch and residual cleanup.
+- Audit evidence for every state transition and actor.
+- A pilot test plan and rollback/recovery runbook.
