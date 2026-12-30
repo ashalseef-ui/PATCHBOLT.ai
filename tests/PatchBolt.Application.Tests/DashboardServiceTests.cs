@@ -52,9 +52,25 @@ public sealed class DashboardServiceTests
         Assert.Equal(new[] { "PC-01", "PC-02" }, result.Select(x => x.Hostname));
     }
 
+    [Fact]
+    public async Task Device_filter_is_forwarded_to_repository()
+    {
+        var repository = new FakeDeviceRepository();
+        var filter = new DeviceFilter("server", "Windows Server", "10.2", "Unknown", "Unverified");
+
+        await new DashboardService(repository).GetDevicesAsync(filter, CancellationToken.None);
+
+        Assert.Same(filter, repository.LastFilter);
+    }
+
     private sealed class FakeDeviceRepository(params Device[] items) : IDeviceReadRepository
     {
-        public Task<IReadOnlyList<Device>> GetDevicesAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Device>>(items);
+        public DeviceFilter? LastFilter { get; private set; }
+
+        public Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter? filter, CancellationToken cancellationToken)
+        {
+            LastFilter = filter;
+            return Task.FromResult<IReadOnlyList<Device>>(items);
+        }
     }
 }
