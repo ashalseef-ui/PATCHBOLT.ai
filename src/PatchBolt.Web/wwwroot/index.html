@@ -16,6 +16,7 @@
     <a class="nav" href="#discovery" id="discovery-nav">⌕ <span>AD discovery</span></a>
     <a class="nav" href="#audit" id="audit-nav" hidden>☷ <span>Audit history</span></a>
     <a class="nav" href="#inventory" id="inventory-nav">◫ <span>Endpoints</span></a>
+    <a class="nav" href="#jobs" id="jobs-nav" hidden>◷ <span>Job history</span></a>
     <a class="nav disabled" aria-disabled="true">⌁ <span>Scan center</span><small>In build</small></a>
     <a class="nav disabled" aria-disabled="true">⇧ <span>Deployment</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">☷ <span>Reports</span><small>Later</small></a>
@@ -39,7 +40,12 @@
       <div class="import-actions"><span id="selection-count">0 selected</span><button id="import-selected" disabled>Import selected to inventory</button></div>
       <div class="table-wrap"><table><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select all discovered computers"></th><th>COMPUTER</th><th>OPERATING SYSTEM</th><th>CLASSIFICATION</th><th>LAST LOGON (UTC)</th></tr></thead><tbody id="discovered"><tr><td colspan="5" class="empty">No discovery preview yet.</td></tr></tbody></table></div>
     </section>
-    <section class="discovery" id="audit" hidden>
+        <section class="discovery" id="jobs" hidden>
+      <div class="section-head"><div><h2>Manual job history</h2><p>Queue records and persisted per-endpoint progress · no endpoint execution is enabled</p></div><button id="refresh-jobs">↻ Refresh jobs</button></div>
+      <div id="jobs-message" class="discovery-message">Job history is available to PatchBolt operators for their own requests and administrators for all requests.</div>
+      <div class="table-wrap"><table><thead><tr><th>CREATED (UTC)</th><th>JOB</th><th>TYPE</th><th>STATE</th><th>REQUESTED BY</th><th>TARGETS / PROGRESS</th><th>OUTCOME</th></tr></thead><tbody id="job-events"><tr><td colspan="7" class="empty">No manual jobs loaded.</td></tr></tbody></table></div>
+    </section>
+<section class="discovery" id="audit" hidden>
       <div class="section-head"><div><h2>Audit history</h2><p>Recent administrative and operator actions · newest first</p></div><button id="refresh-audit">↻ Refresh history</button></div>
       <div class="audit-filters"><input id="audit-actor" type="search" maxlength="256" placeholder="Filter by account"><input id="audit-action" type="search" maxlength="128" placeholder="Filter by action"><button id="apply-audit-filter">Apply filters</button></div>
       <div id="audit-message" class="discovery-message">Audit history is available to PatchBolt administrators.</div>
