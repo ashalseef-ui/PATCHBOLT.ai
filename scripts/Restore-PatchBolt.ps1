@@ -16,7 +16,7 @@ Import-Module WebAdministration
 $backup = [IO.Path]::GetFullPath($BackupDirectory)
 $data = [IO.Path]::GetFullPath($DataDirectory)
 $rollbackRoot = [IO.Path]::GetFullPath($RollbackRoot)
-$manifestPath = Join-Path $backup 'manifest.json'
+$manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw 'Backup manifest is missing.'
 }
@@ -75,8 +75,9 @@ try {
     }
 
     New-Item -ItemType Directory -Path $data -Force | Out-Null
-    & robocopy.exe $backup $data /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP /XF manifest.json
+    & robocopy.exe $backup $data /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
     if ($LASTEXITCODE -ge 8) { throw "Restore copy failed with exit code $LASTEXITCODE. Previous data copy: $rollback" }
+    Remove-Item -LiteralPath (Join-Path $data '.patchbolt-backup-manifest.json') -Force -ErrorAction SilentlyContinue
 
     foreach ($entry in $manifest.Files) {
         $target = [IO.Path]::GetFullPath((Join-Path $data $entry.Path))
