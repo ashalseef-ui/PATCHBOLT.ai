@@ -51,6 +51,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.
 - [x] Refresh IIS deployment, security and audit runbooks to match implemented foundation controls.
 - [x] Add a per-VLAN management network flow and EDR/XDR review matrix template; actual environment approval remains a production gate.
+- [x] Document the shared-host four-admin browser access model, individual Windows identities, least-privilege role allocation and host setup checklist.
 
 - [x] Add SQLite integrity/schema and package-storage write readiness endpoint with fail-closed dependency checks and automated tests (CI verified).
 - [x] Validate backup/restore PowerShell syntax automatically in Windows CI (CI verified).
