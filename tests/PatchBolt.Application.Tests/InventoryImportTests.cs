@@ -13,15 +13,35 @@ public sealed class InventoryImportTests
         var repository = new SqliteInventoryRepository(database.Path);
         var guid = Guid.NewGuid().ToString("D");
         var computer = new DiscoveredComputer("PC-01", "Windows 11", "CN=PC-01,OU=Workstations,DC=example,DC=test",
-            guid, "Workstation", DateTimeOffset.UtcNow);
+            guid, "Workstation", DateTimeOffset.UtcNow, "10.0 (22631)");
 
         var first = await repository.ImportAsync([computer], CancellationToken.None);
-        var second = await repository.ImportAsync([computer with { OperatingSystem = "Windows 11 Enterprise" }], CancellationToken.None);
+        var second = await repository.ImportAsync([computer with
+        {
+            OperatingSystem = "Windows 11 Enterprise",
+            OperatingSystemVersion = "10.0 (26100)"
+        }], CancellationToken.None);
 
         Assert.Equal(1, first.Imported);
         Assert.Equal(0, first.Updated);
         Assert.Equal(1, second.Updated);
         Assert.Empty(second.Conflicts);
+
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = database.Path,
+                Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate,
+                Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared,
+                DefaultTimeout = 10
+            }.ToString());
+        await connection.OpenAsync();
+        await using var verify = connection.CreateCommand();
+        verify.CommandText = "SELECT operating_system, operating_system_version FROM devices WHERE hostname = 'PC-01';";
+        await using var reader = await verify.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("Windows 11 Enterprise", reader.GetString(0));
+        Assert.Equal("10.0 (26100)", reader.GetString(1));
     }
 
     [Fact]
