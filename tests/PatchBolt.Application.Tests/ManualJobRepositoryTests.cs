@@ -180,6 +180,38 @@ public sealed class ManualJobRepositoryTests
     }
 
 
+    [Fact]
+    public async Task Current_inventory_identity_is_checked_inside_job_creation_transaction()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var jobs = new SqliteManualJobRepository(path);
+            var inventory = new SqliteInventoryRepository(path);
+            var currentGuid = Guid.NewGuid().ToString("D");
+            await inventory.ImportAsync(
+                [new DiscoveredComputer("PC-IDENTITY", "Windows 11", "CN=PC-IDENTITY,OU=Workstations,DC=example,DC=test",
+                    currentGuid, "Workstation", DateTimeOffset.UtcNow)],
+                CancellationToken.None);
+
+            var accepted = await jobs.CreateForCurrentInventoryAsync(
+                ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [("PC-IDENTITY", currentGuid)], CancellationToken.None);
+            Assert.Equal(ManualJobState.Queued, accepted.State);
+
+            var replacementGuid = Guid.NewGuid().ToString("D");
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                jobs.CreateForCurrentInventoryAsync(
+                    ManualJobType.OfflineScan, "DOMAIN\\operator",
+                    [("PC-IDENTITY", replacementGuid)], CancellationToken.None));
+
+            var history = await jobs.GetRecentAsync(10, null, CancellationToken.None);
+            Assert.Single(history);
+            Assert.Equal(currentGuid, Assert.Single(history[0].Targets).AdObjectGuid);
+        }
+        finally { TryDelete(path); }
+    }
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
 
