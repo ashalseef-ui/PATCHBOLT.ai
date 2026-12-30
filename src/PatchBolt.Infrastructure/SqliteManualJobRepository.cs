@@ -1,0 +1,232 @@
+using Microsoft.Data.Sqlite;
+using PatchBolt.Application;
+
+namespace PatchBolt.Infrastructure;
+
+public sealed class SqliteManualJobRepository : IManualJobRepository
+{
+    private readonly string _connectionString;
+
+    public SqliteManualJobRepository(string databasePath)
+    {
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared,
+            DefaultTimeout = 10
+        }.ToString();
+        SqliteSchemaInitializer.Initialize(databasePath);
+    }
+
+    public async Task<ManualJob> CreateAsync(
+        ManualJobType type, string requestedBy,
+        IReadOnlyList<(string Hostname, string AdObjectGuid)> targets,
+        CancellationToken cancellationToken)
+    {
+        if (!Enum.IsDefined(type))
+            throw new ArgumentOutOfRangeException(nameof(type));
+        if (string.IsNullOrWhiteSpace(requestedBy) || requestedBy.Length > 256)
+            throw new ArgumentException("A valid requesting identity is required.", nameof(requestedBy));
+        ArgumentNullException.ThrowIfNull(targets);
+        if (targets.Count is < 1 or > 5000)
+            throw new ArgumentException("A manual job must contain between 1 and 5,000 endpoints.", nameof(targets));
+
+        var normalized = new List<(string Hostname, string AdGuid)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in targets)
+        {
+            if (!ActiveDirectoryComputerRules.IsValidComputerName(target.Hostname) ||
+                !Guid.TryParse(target.AdObjectGuid, out var guid) ||
+                !seen.Add(target.Hostname))
+                throw new ArgumentException("Job targets must have unique valid hostnames and valid AD object GUIDs.", nameof(targets));
+            normalized.Add((target.Hostname, guid.ToString("D")));
+        }
+
+        var id = Guid.NewGuid().ToString("N");
+        var correlationId = Guid.NewGuid().ToString("D");
+        var now = DateTimeOffset.UtcNow;
+        var timestamp = now.ToString("O");
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        try
+        {
+            await using (var job = connection.CreateCommand())
+            {
+                job.Transaction = transaction;
+                job.CommandText = """
+                    INSERT INTO manual_jobs
+                        (id, job_type, state, requested_by, created_utc, correlation_id, outcome)
+                    VALUES ($id, $type, 'Queued', $actor, $created, $correlation, '');
+                    """;
+                job.Parameters.AddWithValue("$id", id);
+                job.Parameters.AddWithValue("$type", type.ToString());
+                job.Parameters.AddWithValue("$actor", requestedBy);
+                job.Parameters.AddWithValue("$created", timestamp);
+                job.Parameters.AddWithValue("$correlation", correlationId);
+                await job.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            foreach (var target in normalized)
+            {
+                await using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    INSERT INTO manual_job_targets
+                        (job_id, hostname, ad_object_guid, state, created_utc)
+                    VALUES ($job, $hostname, $guid, 'Queued', $created);
+                    """;
+                command.Parameters.AddWithValue("$job", id);
+                command.Parameters.AddWithValue("$hostname", target.Hostname);
+                command.Parameters.AddWithValue("$guid", target.AdGuid);
+                command.Parameters.AddWithValue("$created", timestamp);
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (SqliteException exception) when (exception.SqliteErrorCode == 19)
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw new InvalidOperationException(
+                "One or more endpoints already belong to an active PatchBolt job. No partial job was created.", exception);
+        }
+
+        var targetRecords = normalized.Select(target =>
+            new ManualJobTarget(target.Hostname, target.AdGuid, ManualJobState.Queued, now, null, null, "")).ToArray();
+        return new ManualJob(id, type, ManualJobState.Queued, requestedBy, now, null, null,
+            correlationId, "", targetRecords);
+    }
+
+    public async Task<ManualJob?> GetAsync(string id, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(id, "N", out _))
+            return null;
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        ManualJob? job;
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT id, job_type, state, requested_by, created_utc, started_utc,
+                       finished_utc, correlation_id, outcome
+                FROM manual_jobs WHERE id = $id;
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+                return null;
+            job = new ManualJob(
+                reader.GetString(0),
+                Enum.Parse<ManualJobType>(reader.GetString(1)),
+                Enum.Parse<ManualJobState>(reader.GetString(2)),
+                reader.GetString(3),
+                DateTimeOffset.Parse(reader.GetString(4), System.Globalization.CultureInfo.InvariantCulture),
+                reader.IsDBNull(5) ? null : DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture),
+                reader.IsDBNull(6) ? null : DateTimeOffset.Parse(reader.GetString(6), System.Globalization.CultureInfo.InvariantCulture),
+                reader.GetString(7),
+                reader.GetString(8),
+                []);
+        }
+
+        var targets = new List<ManualJobTarget>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT hostname, ad_object_guid, state, created_utc, started_utc, finished_utc, outcome
+                FROM manual_job_targets WHERE job_id = $id
+                ORDER BY hostname COLLATE NOCASE;
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                targets.Add(new ManualJobTarget(
+                    reader.GetString(0), reader.GetString(1), Enum.Parse<ManualJobState>(reader.GetString(2)),
+                    DateTimeOffset.Parse(reader.GetString(3), System.Globalization.CultureInfo.InvariantCulture),
+                    reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), System.Globalization.CultureInfo.InvariantCulture),
+                    reader.IsDBNull(5) ? null : DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture),
+                    reader.GetString(6)));
+        }
+
+        return job with { Targets = targets };
+    }
+
+    public async Task<bool> TryTransitionAsync(
+        string id, ManualJobState expectedState, ManualJobState nextState,
+        string outcome, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(id, "N", out _) ||
+            !ManualJobStateRules.CanTransition(expectedState, nextState))
+            return false;
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+
+        string? current;
+        await using (var read = connection.CreateCommand())
+        {
+            read.Transaction = transaction;
+            read.CommandText = "SELECT state FROM manual_jobs WHERE id = $id;";
+            read.Parameters.AddWithValue("$id", id);
+            current = Convert.ToString(await read.ExecuteScalarAsync(cancellationToken));
+        }
+
+        if (!string.Equals(current, expectedState.ToString(), StringComparison.Ordinal))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        var terminal = ManualJobStateRules.IsTerminal(nextState);
+        await using (var update = connection.CreateCommand())
+        {
+            update.Transaction = transaction;
+            update.CommandText = """
+                UPDATE manual_jobs
+                SET state = $next,
+                    started_utc = CASE WHEN $next = 'Running' AND started_utc IS NULL THEN $now ELSE started_utc END,
+                    finished_utc = CASE WHEN $terminal = 1 THEN $now ELSE finished_utc END,
+                    outcome = $outcome
+                WHERE id = $id AND state = $expected;
+                """;
+            update.Parameters.AddWithValue("$next", nextState.ToString());
+            update.Parameters.AddWithValue("$now", now);
+            update.Parameters.AddWithValue("$terminal", terminal ? 1 : 0);
+            update.Parameters.AddWithValue("$outcome", outcome is null ? "" : outcome.Length > 2000 ? outcome[..2000] : outcome);
+            update.Parameters.AddWithValue("$id", id);
+            update.Parameters.AddWithValue("$expected", expectedState.ToString());
+            if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+        }
+
+        await using (var targets = connection.CreateCommand())
+        {
+            targets.Transaction = transaction;
+            targets.CommandText = """
+                UPDATE manual_job_targets
+                SET state = $next,
+                    started_utc = CASE WHEN $next = 'Running' AND started_utc IS NULL THEN $now ELSE started_utc END,
+                    finished_utc = CASE WHEN $terminal = 1 THEN $now ELSE finished_utc END,
+                    outcome = $outcome
+                WHERE job_id = $id;
+                """;
+            targets.Parameters.AddWithValue("$next", nextState.ToString());
+            targets.Parameters.AddWithValue("$now", now);
+            targets.Parameters.AddWithValue("$terminal", terminal ? 1 : 0);
+            targets.Parameters.AddWithValue("$outcome", outcome is null ? "" : outcome.Length > 2000 ? outcome[..2000] : outcome);
+            targets.Parameters.AddWithValue("$id", id);
+            await targets.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+}
