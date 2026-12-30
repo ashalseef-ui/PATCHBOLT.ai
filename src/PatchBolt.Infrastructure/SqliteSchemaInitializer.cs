@@ -31,7 +31,10 @@ public static class SqliteSchemaInitializer
                 pragmas.ExecuteNonQuery();
             }
 
-            using var transaction = connection.BeginTransaction();
+            // Acquire SQLite's write reservation before inspecting the migration version.
+            // The process-local lock avoids needless contention in this host; the immediate
+            // transaction also serializes initializers running in separate host processes.
+            using var transaction = connection.BeginTransaction(deferred: false);
             using (var command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
