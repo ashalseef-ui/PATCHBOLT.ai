@@ -145,8 +145,8 @@ public static class SqliteSchemaInitializer
                 views.CommandText = """
                     CREATE TABLE IF NOT EXISTS saved_inventory_views (
                         id TEXT PRIMARY KEY,
-                        name TEXT NOT NULL,
-                        owner TEXT NOT NULL,
+                        name TEXT NOT NULL COLLATE NOCASE,
+                        owner TEXT NOT NULL COLLATE NOCASE,
                         search TEXT NOT NULL DEFAULT '',
                         operating_system TEXT NOT NULL DEFAULT '',
                         subnet TEXT NOT NULL DEFAULT '',
