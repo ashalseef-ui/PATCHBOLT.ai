@@ -38,6 +38,6 @@ public sealed class InventoryCsvFormatterTests
     public void Export_of_empty_inventory_keeps_headers()
     {
         var csv = System.Text.Encoding.UTF8.GetString(InventoryCsvFormatter.Format(Array.Empty<Device>()));
-        Assert.Contains("Hostname,OperatingSystem,IPAddress,Subnet,PatchStatus", csv);
+        Assert.Contains("Hostname,OperatingSystem,OperatingSystemVersion,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus", csv);
     }
 }
