@@ -39,6 +39,9 @@ public static partial class UpdateClassificationRules
         return PatchUpdateCategory.Other;
     }
 
+    public static bool IsExcludedFromStandaloneDeployment(string? title, string? knowledgeBase) =>
+        Has(title, "KB5001716") || Has(knowledgeBase, "KB5001716");
+
     [GeneratedRegex(@"\(KB\d+\)\s*\(\d{5}\.\d+\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex BuildNumberUpdateRegex();
 }
