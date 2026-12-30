@@ -26,6 +26,24 @@ public sealed class ActiveDirectoryComputerRulesTests
         Assert.Equal(expected,
             ActiveDirectoryComputerRules.ClassifyRole(operatingSystem, userAccountControl, primaryGroupId));
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-filetime")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("999999999999999999")]
+    public void Invalid_or_missing_last_logon_filetime_is_unknown(string? value) =>
+        Assert.Null(ActiveDirectoryComputerRules.ParseLastLogonFileTime(value));
+
+    [Fact]
+    public void Valid_last_logon_filetime_is_parsed_as_utc()
+    {
+        var expected = DateTimeOffset.Parse("2026-12-30T12:00:00Z");
+        var value = expected.ToFileTime().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(expected, ActiveDirectoryComputerRules.ParseLastLogonFileTime(value));
+    }
+
     [Fact]
     public void Disabled_account_flag_is_detected() =>
         Assert.True(ActiveDirectoryComputerRules.IsDisabled(0x0002));
