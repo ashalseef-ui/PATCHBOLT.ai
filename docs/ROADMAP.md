@@ -20,6 +20,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Extract reusable endpoint/domain logic from desktop application into UI-independent, testable services.
 - [x] Add pure hardware UUID normalization and dummy OEM UUID rejection tests, keeping MachineGuid fallback labelled separately.
 - [x] Define agentless remote execution trust boundary, gMSA/IIS delegation model, EDR review and cleanup acceptance gate.
+- [x] Add fail-closed endpoint identity assessment rules, separating hardware UUID proof from MachineGuid fallback.
 - [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.
 - [ ] Add manual scan workflow (online/offline), job ownership, progress, cancellation, audit and verified cleanup.
 - [ ] Add package repository, provenance, Microsoft Authenticode/hash verification and repository integrity tests.
