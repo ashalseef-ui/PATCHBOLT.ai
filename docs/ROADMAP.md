@@ -37,7 +37,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.
 - [x] Define manual job type/state transition rules and cancellation semantics with tests.
 - [x] Add persistent manual job records, legal state transitions, bounded per-target progress and transactional one-active-job-per-endpoint locks (CI verified).
-- [x] Add safe manual online/offline scan queue API with current AD identity revalidation, durable audit and no-execution boundary; validate request types and target selections.
+- [x] Add safe manual online/offline scan queue API with current AD identity revalidation inside the same database transaction as job creation and endpoint locking, durable audit and no-execution boundary; validate request types and target selections (CI verified).
 - [x] Add bounded requester-scoped job history API and operator/admin job monitor UI (CI verified).
 - [x] Add requester-scoped job cancellation and stop-request API/UI, including access-rule tests and audit of denied cross-requester read/stop attempts (CI verified).
 
