@@ -292,6 +292,17 @@ async function uploadPackage(event) {
     button.disabled = false; button.textContent = 'Upload and verify hash';
   }
 }
+async function cancelManualJob(jobId) {
+  if (!jobId) return;
+  if (!confirm('Cancel this queued job or request that its worker stop? No endpoint action is currently enabled.')) return;
+  try {
+    const result = await json('/api/jobs/' + encodeURIComponent(jobId) + '/cancel', { method: 'POST' });
+    byId('jobs-message').textContent = result.outcome;
+    await loadJobs();
+  } catch (error) {
+    byId('jobs-message').textContent = error.message;
+  }
+}
 async function loadJobs() {
   if (!currentSession?.canOperate) return;
   const message = byId('jobs-message');
@@ -317,11 +328,24 @@ async function loadJobs() {
       for (const value of values) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
+      const actionCell = document.createElement('td');
+      if (job.state === 'Queued' || job.state === 'Running') {
+        const stop = document.createElement('button');
+        stop.type = 'button'; stop.className = 'history-button';
+        stop.textContent = job.state === 'Queued' ? 'Cancel queued job' : 'Request stop';
+        stop.addEventListener('click', () => cancelManualJob(job.id));
+        actionCell.append(stop);
+      } else if (job.state === 'StopRequested') {
+        actionCell.textContent = 'Stop requested';
+      } else {
+        actionCell.textContent = '—';
+      }
+      row.append(actionCell);
       body.append(row);
     }
     if (!jobs.length) {
       const row = document.createElement('tr'), cell = document.createElement('td');
-      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No manual job records found.';
+      cell.colSpan = 8; cell.className = 'empty'; cell.textContent = 'No manual job records found.';
       row.append(cell); body.append(row);
     }
     message.textContent = jobs.length + ' job(s) shown · maximum 50 · newest first. Queue records do not indicate endpoint execution.';
