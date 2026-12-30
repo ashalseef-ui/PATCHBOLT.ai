@@ -59,4 +59,43 @@ public sealed class ManualScanRequestRulesTests
             .ToArray();
         Assert.False(ManualScanRequestRules.IsValidSelection(tooMany, out _));
     }
+    [Fact]
+    public void Current_inventory_identity_must_match_guid_and_be_ad_matched()
+    {
+        var guid = Guid.NewGuid().ToString("D");
+        var inventory = new[]
+        {
+            new PatchBolt.Core.Device("PC-01", "Windows 11", "", "", "Discovered", null,
+                guid, "CN=PC-01", DateTimeOffset.UtcNow, "AD identity matched")
+        };
+        var targets = new[] { new ManualScanTargetIdentity("PC-01", guid) };
+
+        Assert.True(ManualScanRequestRules.MatchesCurrentInventory(inventory, targets, out var mismatch));
+        Assert.Null(mismatch);
+    }
+
+    [Fact]
+    public void Stale_or_unverified_inventory_identity_is_rejected()
+    {
+        var currentGuid = Guid.NewGuid().ToString("D");
+        var oldGuid = Guid.NewGuid().ToString("D");
+        var inventory = new[]
+        {
+            new PatchBolt.Core.Device("PC-01", "Windows 11", "", "", "Discovered", null,
+                currentGuid, "CN=PC-01", DateTimeOffset.UtcNow, "AD identity matched"),
+            new PatchBolt.Core.Device("PC-02", "Windows 11", "", "", "Discovered", null,
+                currentGuid, "CN=PC-02", DateTimeOffset.UtcNow, "Unverified")
+        };
+
+        Assert.False(ManualScanRequestRules.MatchesCurrentInventory(inventory,
+            [new ManualScanTargetIdentity("PC-01", oldGuid)], out var oldMismatch));
+        Assert.Equal("PC-01", oldMismatch);
+        Assert.False(ManualScanRequestRules.MatchesCurrentInventory(inventory,
+            [new ManualScanTargetIdentity("PC-02", currentGuid)], out var unverifiedMismatch));
+        Assert.Equal("PC-02", unverifiedMismatch);
+        Assert.False(ManualScanRequestRules.MatchesCurrentInventory(inventory,
+            [new ManualScanTargetIdentity("PC-MISSING", Guid.NewGuid().ToString("D"))], out var missing));
+        Assert.Equal("PC-MISSING", missing);
+    }
+
 }
