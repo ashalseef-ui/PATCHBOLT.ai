@@ -56,7 +56,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(3, reader.GetInt32(3));
             Assert.Equal(1, reader.GetInt32(4));
             Assert.Equal(1, reader.GetInt32(5));
-            Assert.Equal(2, reader.GetInt32(6));
+            Assert.Equal(3, reader.GetInt32(6));
             Assert.Equal(1, reader.GetInt32(7));
             Assert.Equal(1, reader.GetInt32(8));
         }
