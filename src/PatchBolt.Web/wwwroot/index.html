@@ -17,6 +17,7 @@
     <a class="nav" href="#audit" id="audit-nav" hidden>☷ <span>Audit history</span></a>
     <a class="nav" href="#inventory" id="inventory-nav">◫ <span>Endpoints</span></a>
     <a class="nav" href="#jobs" id="jobs-nav" hidden>◷ <span>Job history</span></a>
+    <a class="nav" href="#packages" id="packages-nav" hidden>▤ <span>Package library</span></a>
     <a class="nav disabled" aria-disabled="true">⌁ <span>Scan center</span><small>In build</small></a>
     <a class="nav disabled" aria-disabled="true">⇧ <span>Deployment</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">☷ <span>Reports</span><small>Later</small></a>
@@ -44,6 +45,16 @@
       <div class="section-head"><div><h2>Manual job history</h2><p>Queue records and persisted per-endpoint progress · no endpoint execution is enabled</p></div><button id="refresh-jobs">↻ Refresh jobs</button></div>
       <div id="jobs-message" class="discovery-message">Job history is available to PatchBolt operators for their own requests and administrators for all requests.</div>
       <div class="table-wrap"><table><thead><tr><th>CREATED (UTC)</th><th>JOB</th><th>TYPE</th><th>STATE</th><th>REQUESTED BY</th><th>TARGETS / PROGRESS</th><th>OUTCOME</th></tr></thead><tbody id="job-events"><tr><td colspan="7" class="empty">No manual jobs loaded.</td></tr></tbody></table></div>
+    </section>
+<section class="discovery" id="packages" hidden>
+      <div class="section-head"><div><h2>Central package library</h2><p>Content-addressed storage · SHA-256 verified · signature review still required</p></div><button id="refresh-packages">↻ Refresh library</button></div>
+      <form id="package-upload" class="package-upload">
+        <label>Package file<input id="package-file" type="file" accept=".msu,.cab,.msi,.msp,.exe" required></label>
+        <label>Expected SHA-256<input id="package-sha256" type="text" inputmode="text" maxlength="64" minlength="64" pattern="[A-Fa-f0-9]{64}" placeholder="64-character SHA-256 from a trusted source" required></label>
+        <button id="upload-package" type="submit">Upload and verify hash</button>
+      </form>
+      <div id="package-message" class="discovery-message">Uploads are stored centrally and remain Pending until Authenticode publisher verification is implemented. Pending packages cannot be deployed.</div>
+      <div class="table-wrap"><table><thead><tr><th>FILE</th><th>SIZE</th><th>SHA-256</th><th>IMPORTED BY</th><th>IMPORTED (UTC)</th><th>SIGNATURE</th></tr></thead><tbody id="package-events"><tr><td colspan="6" class="empty">No packages loaded.</td></tr></tbody></table></div>
     </section>
 <section class="discovery" id="audit" hidden>
       <div class="section-head"><div><h2>Audit history</h2><p>Recent administrative and operator actions · newest first</p></div><button id="refresh-audit">↻ Refresh history</button></div>
