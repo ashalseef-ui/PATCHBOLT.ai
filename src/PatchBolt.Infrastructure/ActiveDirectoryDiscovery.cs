@@ -45,9 +45,21 @@ public sealed class ActiveDirectoryDiscovery : IActiveDirectoryDiscovery
             if (!ActiveDirectoryComputerRules.IsValidComputerName(name)) { skipped++; continue; }
 
             DateTimeOffset? lastLogon = null;
-            if (long.TryParse(Value("lastLogonTimestamp"), out var fileTime) && fileTime > 0)
-                lastLogon = DateTimeOffset.FromFileTime(fileTime);
-            var uac = int.TryParse(Value("userAccountControl"), out var flags) ? flags : 0;
+            if (long.TryParse(Value("lastLogonTimestamp"), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var fileTime) && fileTime > 0)
+            {
+                try
+                {
+                    lastLogon = DateTimeOffset.FromFileTime(fileTime);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    // Malformed directory metadata is treated as unknown; the stale rule
+                    // will exclude it when stale filtering is enabled.
+                }
+            }
+            var uac = int.TryParse(Value("userAccountControl"), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out var flags) ? flags : 0;
             if (ActiveDirectoryComputerRules.IsDisabled(uac) ||
                 ActiveDirectoryComputerRules.IsStale(lastLogon, staleDays, DateTimeOffset.UtcNow))
             {
