@@ -96,7 +96,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         }
 
         var targetRecords = normalized.Select(target =>
-            new ManualJobTarget(target.Hostname, target.AdGuid, ManualJobState.Queued, now, null, null, "")).ToArray();
+            new ManualJobTarget(target.Hostname, target.AdGuid, ManualJobState.Queued, now, null, null, 0, "", "")).ToArray();
         return new ManualJob(id, type, ManualJobState.Queued, requestedBy, now, null, null,
             correlationId, "", targetRecords);
     }
@@ -137,7 +137,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT hostname, ad_object_guid, state, created_utc, started_utc, finished_utc, outcome
+                SELECT hostname, ad_object_guid, state, created_utc, started_utc, finished_utc, progress_percent, progress_message, outcome
                 FROM manual_job_targets WHERE job_id = $id
                 ORDER BY hostname COLLATE NOCASE;
                 """;
@@ -149,7 +149,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
                     DateTimeOffset.Parse(reader.GetString(3), System.Globalization.CultureInfo.InvariantCulture),
                     reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), System.Globalization.CultureInfo.InvariantCulture),
                     reader.IsDBNull(5) ? null : DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture),
-                    reader.GetString(6)));
+                    reader.GetInt32(6), reader.GetString(7), reader.GetString(8)));
         }
 
         return job with { Targets = targets };
@@ -230,4 +230,33 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
+    public async Task<bool> UpdateTargetProgressAsync(
+        string jobId, string hostname, int progressPercent, string progressMessage,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(jobId, "N", out _) ||
+            !ActiveDirectoryComputerRules.IsValidComputerName(hostname) ||
+            progressPercent is < 0 or > 100)
+            return false;
+
+        progressMessage ??= "";
+        if (progressMessage.Length > 512)
+            progressMessage = progressMessage[..512];
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE manual_job_targets
+            SET progress_percent = $percent, progress_message = $message
+            WHERE job_id = $job AND hostname = $hostname COLLATE NOCASE
+              AND state IN ('Running', 'StopRequested');
+            """;
+        command.Parameters.AddWithValue("$percent", progressPercent);
+        command.Parameters.AddWithValue("$message", progressMessage);
+        command.Parameters.AddWithValue("$job", jobId);
+        command.Parameters.AddWithValue("$hostname", hostname);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
 }
