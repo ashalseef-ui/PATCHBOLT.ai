@@ -93,3 +93,10 @@ footer{display:flex;justify-content:space-between;color:#9aa5b6;font-size:9px;le
 #jobs{scroll-margin-top:22px}
 #jobs td:nth-child(2){font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;overflow-wrap:anywhere;max-width:190px}
 #jobs td:last-child{max-width:280px;white-space:normal}
+
+#packages{scroll-margin-top:22px}
+.package-upload{display:grid;grid-template-columns:minmax(180px,1fr) minmax(260px,1.3fr) auto;align-items:end;gap:12px;padding:18px;margin:14px 0 18px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.52)}
+.package-upload label{display:grid;gap:7px;color:var(--muted);font-size:12px;font-weight:650}
+.package-upload input{width:100%;min-width:0}
+#packages td:nth-child(3){font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;overflow-wrap:anywhere;max-width:230px}
+@media(max-width:760px){.package-upload{grid-template-columns:1fr}.package-upload button{width:100%}}
