@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md](DESKTOP-PARITY.md). Do not mark a capability complete until its source logic has been reviewed, migrated, and covered by appropriate tests.
+
 - [x] Establish a separate web solution and project boundaries.
 - [x] Add IIS-hosted Windows Authentication expectation and authenticated API fallback policy.
 - [x] Add central SQLite inventory read model and dashboard UI shell.
@@ -9,10 +11,14 @@
 - [x] Add durable audit event storage, bounded administrator-only query API, and dashboard activity view for discovery/import operations.
 - [ ] Add identity-to-role mapping integration tests against Windows/IIS.
 - [ ] Add AD discovery tests for stale records, disabled accounts, server/DC classification and malformed names.
-- [ ] Extract reusable endpoint/domain logic from desktop application into testable services.
-- [ ] Add manual scan workflow with job ownership, cancellation, progress, and audit.
-- [ ] Add package repository and package verification pipeline.
-- [ ] Add manual deployment workflow with explicit target selection, pre-checks, approval gates, and post-install verification.
-- [ ] Add reporting, backup/restore, health monitoring, and operational hardening.
+- [ ] Add inventory search, filters, grouping, identity lifecycle and hostname-reuse history.
+- [ ] Extract reusable endpoint/domain logic from desktop application into UI-independent, testable services.
+- [ ] Implement independent endpoint identity verification; AD objectGUID association alone is not endpoint proof.
+- [ ] Add manual scan workflow (online/offline), job ownership, progress, cancellation, audit and verified cleanup.
+- [ ] Add package repository, provenance, Microsoft Authenticode/hash verification and repository integrity tests.
+- [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
+- [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.
+- [ ] Add desktop-parity reporting, backup/restore, health monitoring, EDR review and operational hardening.
+- [ ] Consider automation only after every manual workflow and operational acceptance gate in DESKTOP-PARITY.md passes and the owner explicitly authorizes it.
 
-No endpoint operation should be exposed until the corresponding authorization, audit, safety, cancellation, and integration tests exist.
+No endpoint operation should be exposed until the corresponding authorization, audit, safety, cancellation, cleanup and integration tests exist. No automatic scheduling or unattended deployment is in scope before manual acceptance.
