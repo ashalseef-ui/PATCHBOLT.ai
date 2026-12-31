@@ -308,6 +308,30 @@ public static class SqliteSchemaInitializer
                 identityBaselines.ExecuteNonQuery();
             }
 
+            if (currentVersion < 9)
+            {
+                using var auditProtection = connection.CreateCommand();
+                auditProtection.Transaction = transaction;
+                auditProtection.CommandText = """
+                    CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_update
+                    BEFORE UPDATE ON audit_events
+                    BEGIN
+                        SELECT RAISE(ABORT, 'audit events are append-only');
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_delete
+                    BEFORE DELETE ON audit_events
+                    BEGIN
+                        SELECT RAISE(ABORT, 'audit events are append-only');
+                    END;
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (9, $applied);
+                    """;
+                auditProtection.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                auditProtection.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
