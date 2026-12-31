@@ -145,4 +145,68 @@ public sealed class SqliteSchemaInitializerTests
         }
     }
 
+    [Fact]
+    public void Audit_events_reject_updates_and_deletes_after_migration()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-audit-append-only-{Guid.NewGuid():N}.db");
+        try
+        {
+            SqliteSchemaInitializer.Initialize(path);
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                Cache = SqliteCacheMode.Shared,
+                DefaultTimeout = 10
+            }.ToString());
+            connection.Open();
+
+            using (var insert = connection.CreateCommand())
+            {
+                insert.CommandText = """
+                    INSERT INTO audit_events(occurred_utc, actor, action, outcome)
+                    VALUES ('2026-12-31T00:00:00Z', 'test', 'test-action', 'recorded');
+                    """;
+                insert.ExecuteNonQuery();
+            }
+
+            using (var update = connection.CreateCommand())
+            {
+                update.CommandText = "UPDATE audit_events SET outcome = 'changed' WHERE actor = 'test';";
+                Assert.Throws<SqliteException>(() => update.ExecuteNonQuery());
+            }
+
+            using (var delete = connection.CreateCommand())
+            {
+                delete.CommandText = "DELETE FROM audit_events WHERE actor = 'test';";
+                Assert.Throws<SqliteException>(() => delete.ExecuteNonQuery());
+            }
+
+            using var verify = connection.CreateCommand();
+            verify.CommandText = """
+                SELECT COUNT(*), MIN(outcome),
+                       (SELECT MAX(version) FROM schema_migrations)
+                FROM audit_events WHERE actor = 'test';
+                """;
+            using var reader = verify.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(1, reader.GetInt32(0));
+            Assert.Equal("recorded", reader.GetString(1));
+            Assert.Equal(9, reader.GetInt32(2));
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                Cache = SqliteCacheMode.Shared,
+                DefaultTimeout = 10
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
 }
