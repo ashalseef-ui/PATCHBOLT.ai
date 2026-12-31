@@ -332,6 +332,51 @@ public static class SqliteSchemaInitializer
                 auditProtection.ExecuteNonQuery();
             }
 
+
+            if (currentVersion < 10)
+            {
+                EnsurePackageArtifactColumn(connection, transaction, "os_trust_valid", "INTEGER NOT NULL DEFAULT 0 CHECK (os_trust_valid IN (0, 1))");
+                EnsurePackageArtifactColumn(connection, transaction, "artifact_bytes_unchanged", "INTEGER NOT NULL DEFAULT 0 CHECK (artifact_bytes_unchanged IN (0, 1))");
+                EnsurePackageArtifactColumn(connection, transaction, "publisher_policy_accepted", "INTEGER NOT NULL DEFAULT 0 CHECK (publisher_policy_accepted IN (0, 1))");
+
+                using var packageTrustGuard = connection.CreateCommand();
+                packageTrustGuard.Transaction = transaction;
+                packageTrustGuard.CommandText = """
+                    CREATE TRIGGER IF NOT EXISTS trg_package_artifacts_verified_requires_trust_insert
+                    BEFORE INSERT ON package_artifacts
+                    WHEN NEW.signature_status = 'Verified'
+                     AND (NEW.os_trust_valid <> 1
+                       OR NEW.artifact_bytes_unchanged <> 1
+                       OR NEW.publisher_policy_accepted <> 1
+                       OR NEW.signature_checked_utc IS NULL
+                       OR length(NEW.signer_thumbprint) NOT IN (40, 64)
+                       OR NEW.signer_thumbprint GLOB '*[^0-9A-Fa-f]*')
+                    BEGIN
+                        SELECT RAISE(ABORT, 'verified package requires complete trust and publisher evidence');
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_package_artifacts_verified_requires_trust_update
+                    BEFORE UPDATE OF signature_status, os_trust_valid, artifact_bytes_unchanged,
+                                     publisher_policy_accepted, signature_checked_utc, signer_thumbprint
+                    ON package_artifacts
+                    WHEN NEW.signature_status = 'Verified'
+                     AND (NEW.os_trust_valid <> 1
+                       OR NEW.artifact_bytes_unchanged <> 1
+                       OR NEW.publisher_policy_accepted <> 1
+                       OR NEW.signature_checked_utc IS NULL
+                       OR length(NEW.signer_thumbprint) NOT IN (40, 64)
+                       OR NEW.signer_thumbprint GLOB '*[^0-9A-Fa-f]*')
+                    BEGIN
+                        SELECT RAISE(ABORT, 'verified package requires complete trust and publisher evidence');
+                    END;
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (10, $applied);
+                    """;
+                packageTrustGuard.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                packageTrustGuard.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
@@ -355,6 +400,27 @@ public static class SqliteSchemaInitializer
         alter.CommandText = $"ALTER TABLE devices ADD COLUMN {name} {definition};";
         alter.ExecuteNonQuery();
     }
+
+    private static void EnsurePackageArtifactColumn(
+        SqliteConnection connection, SqliteTransaction transaction, string name, string definition)
+    {
+        using var check = connection.CreateCommand();
+        check.Transaction = transaction;
+        check.CommandText = "PRAGMA table_info(package_artifacts);";
+        using var reader = check.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), name, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+
+        using var alter = connection.CreateCommand();
+        alter.Transaction = transaction;
+        alter.CommandText = $"ALTER TABLE package_artifacts ADD COLUMN {name} {definition};";
+        alter.ExecuteNonQuery();
+    }
+
     private static void EnsureJobTargetColumn(
         SqliteConnection connection, SqliteTransaction transaction, string name, string definition)
     {
