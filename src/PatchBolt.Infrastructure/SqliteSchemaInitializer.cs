@@ -514,6 +514,22 @@ public static class SqliteSchemaInitializer
                 lifecycleCatalog.ExecuteNonQuery();
             }
 
+            if (currentVersion < 16)
+            {
+                using var savedViewBuildEditionLifecycle = connection.CreateCommand();
+                savedViewBuildEditionLifecycle.Transaction = transaction;
+                savedViewBuildEditionLifecycle.CommandText = """
+                    ALTER TABLE saved_inventory_views ADD COLUMN build TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE saved_inventory_views ADD COLUMN edition TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE saved_inventory_views ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT '';
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (16, $applied);
+                    """;
+                savedViewBuildEditionLifecycle.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                savedViewBuildEditionLifecycle.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
