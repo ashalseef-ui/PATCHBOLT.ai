@@ -30,7 +30,7 @@ By default, the database is created at:
 
 `C:\ProgramData\PatchBolt.ai\patchbolt.db`
 
-Grant Modify access to the dedicated application-pool identity and Administrators only. Do not grant broad Users/Everyone access. Protect the database, WAL and SHM files with the same ACL. Use a consistent SQLite backup procedure and test restore before production use. Define retention and backup ownership.
+Keep the database on a local, fixed NTFS volume; do not place the SQLite database on a network share or UNC path. SQLite WAL relies on local filesystem locking and shared-memory behaviour that network filesystems may not provide safely. Grant Modify access to the dedicated application-pool identity and Administrators only. Do not grant broad Users/Everyone access. Protect the database, WAL and SHM files with the same ACL. Use a consistent SQLite backup procedure and test restore before production use. Define retention and backup ownership.
 
 ## Authentication and authorization
 
