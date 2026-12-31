@@ -46,6 +46,7 @@ The health endpoint is anonymous and returns only application liveness. The UI a
 - Explicit selection and import of AD computer objects after a fresh server-side AD query.
 - Central inventory search and filters, including grouping by subnet, OS, patch status and identity state.
 - Administrator-only audit history and AD identity history.
+- Operator package upload and recent package metadata for MSU, CAB, MSI, MSP and EXE files; server-computed SHA-256 integrity checks and read-only Administrator repository reconciliation. Uploaded packages remain Pending and are not approved for deployment.
 - Explicit Administrator identity retirement before a hostname can be associated with a different AD object GUID.
 
 Identity retirement clears patch state and network metadata for the hostname and preserves the old AD identity in history. It does not archive old package/report data because the web platform does not yet have the desktop package/report repository. Independent physical endpoint identity verification is not implemented.
@@ -54,7 +55,7 @@ Identity retirement clears patch state and network metadata for the hostname and
 
 - Remote endpoint identity verification.
 - Manual online/offline scan.
-- Central package repository and package signature/hash verification.
+- Package publisher approval and complete format-specific trust verification. The current repository supports content-addressed upload and stored-byte integrity checks only; packages remain Pending.
 - Manual deployment, approval gates, server protection, pilot/failure brake, restart or post-restart verification.
 - Complete audit lifecycle for future scan/deploy jobs.
 - Production backup/restore drill, audit retention/export, central log forwarding and EDR/XDR security review.
