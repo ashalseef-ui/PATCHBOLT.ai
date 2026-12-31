@@ -276,6 +276,33 @@ public sealed class PackageArtifactRepositoryTests
     }
 
     [Fact]
+    public async Task Cancelled_upload_removes_partial_staging_file_and_persists_no_metadata()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        var repositoryRoot = Path.Combine(root, "packages");
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, repositoryRoot);
+            var bytes = new byte[2 * 1024 * 1024];
+            RandomNumberGenerator.Fill(bytes);
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.StoreAsync(
+                new CancelAfterFirstReadStream(bytes, cancellation), "cancelled.msu", hash,
+                @"DOMAIN\\operator", cancellation.Token));
+
+            Assert.Empty(await repository.GetRecentAsync(100, CancellationToken.None));
+            Assert.Empty(Directory.GetFiles(Path.Combine(repositoryRoot, ".staging")));
+            var contentDirectory = Path.Combine(repositoryRoot, "sha256");
+            Assert.False(Directory.Exists(contentDirectory) &&
+                Directory.GetFiles(contentDirectory, "*", SearchOption.AllDirectories).Length > 0);
+        }
+        finally { Cleanup(root, database); }
+    }
+
+    [Fact]
     public async Task Store_rejects_hash_mismatch_without_persisting_metadata()
     {
         var root = NewRoot();
@@ -431,6 +458,32 @@ public sealed class PackageArtifactRepositoryTests
             Assert.Equal("Verified", unchanged.SignatureStatus);
         }
         finally { Cleanup(root, database); }
+    }
+
+    private sealed class CancelAfterFirstReadStream(byte[] bytes, CancellationTokenSource cancellation) : Stream
+    {
+        private bool _returnedBytes;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => bytes.Length;
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_returnedBytes)
+                return ValueTask.FromResult(0);
+            var count = Math.Min(buffer.Length, bytes.Length);
+            bytes.AsMemory(0, count).CopyTo(buffer);
+            _returnedBytes = true;
+            cancellation.Cancel();
+            return ValueTask.FromResult(count);
+        }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class FailingReadStream(byte[] bytes) : Stream
