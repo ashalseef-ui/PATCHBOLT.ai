@@ -155,6 +155,20 @@ public sealed class WebSecurityIntegrationTests
     }
 
     [Fact]
+    public async Task Operator_cannot_read_another_operators_job_through_http()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        var created = await jobs.CreateAsync(ManualJobType.OnlineScan, "another-operator",
+            [("PC-READ-OWNERSHIP", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+        using var response = await client.GetAsync($"/api/jobs/{created.Id}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Operator_cannot_cancel_another_operators_queued_job_through_http()
     {
         using var factory = new PatchBoltWebApplicationFactory();
