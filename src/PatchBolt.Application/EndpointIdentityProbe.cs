@@ -30,9 +30,10 @@ public static class EndpointIdentityProbeParser
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
+                !HasUniquePropertyNames(root) ||
                 !root.TryGetProperty("schemaVersion", out var version) ||
                 !version.TryGetInt32(out var schemaVersion) || schemaVersion != 1)
-                throw new FormatException("Endpoint identity probe schema version is missing or unsupported.");
+                throw new FormatException("Endpoint identity probe schema is invalid, ambiguous or unsupported.");
 
             var computerName = ReadRequiredString(root, "computerName", 63);
             if (!IsValidComputerName(computerName))
@@ -58,6 +59,17 @@ public static class EndpointIdentityProbeParser
         {
             throw new FormatException("Endpoint identity probe output is not valid JSON.", ex);
         }
+    }
+
+    private static bool HasUniquePropertyNames(JsonElement element)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!names.Add(property.Name))
+                return false;
+        }
+        return true;
     }
 
     private static string ReadRequiredString(JsonElement root, string name, int maximumLength)
