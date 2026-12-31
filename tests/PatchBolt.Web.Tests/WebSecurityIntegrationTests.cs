@@ -1,0 +1,167 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.TestHost;
+using PatchBolt.Application;
+using PatchBolt.Web;
+
+namespace PatchBolt.Web.Tests;
+
+public sealed class WebSecurityIntegrationTests
+{
+    [Fact]
+    public async Task Anonymous_user_can_check_health_but_cannot_access_session()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/session")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Authenticated_operator_must_supply_antiforgery_token_for_state_changes()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+
+        using var rejected = await client.PostAsync("/api/jobs/missing-job/cancel", content: null);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+        using var tokenResponse = await client.GetAsync("/api/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(requestToken));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs/missing-job/cancel");
+        request.Headers.Add("RequestVerificationToken", requestToken);
+        using var accepted = await client.SendAsync(request);
+
+        // 404 is the endpoint result: the request passed the antiforgery middleware.
+        Assert.Equal(HttpStatusCode.NotFound, accepted.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/api/jobs/missing-job/cancel")]
+    [InlineData("/api/packages")]
+    [InlineData("/api/packages/missing-package/verify-integrity")]
+    public async Task Every_state_changing_package_and_job_route_rejects_missing_token(string path)
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+
+        using var response = await client.PostAsync(path, content: null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Viewer_cannot_access_operator_job_history()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateViewerClient();
+
+        using var response = await client.GetAsync("/api/jobs");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Operator_can_access_job_history()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+
+        using var response = await client.GetAsync("/api/jobs");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+}
+
+internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Program>
+{
+    private readonly string _dataDirectory = Path.Combine(
+        Path.GetTempPath(), "PatchBolt.Web.Tests", Guid.NewGuid().ToString("N"));
+
+    public HttpClient CreateOperatorClient() => CreateRoleClient("Operator");
+    public HttpClient CreateViewerClient() => CreateRoleClient("Viewer");
+
+    private HttpClient CreateRoleClient(string role)
+    {
+        var client = CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false
+        });
+        client.DefaultRequestHeaders.Add("X-Test-User", "integration-test");
+        client.DefaultRequestHeaders.Add("X-Test-Role", role);
+        return client;
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseSetting("PatchBolt:DataDirectory", _dataDirectory);
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddAuthentication(options =>
+            {
+                options.DefaultAuthenticateScheme = TestAuthenticationHandler.Scheme;
+                options.DefaultChallengeScheme = TestAuthenticationHandler.Scheme;
+                options.DefaultForbidScheme = TestAuthenticationHandler.Scheme;
+            }).AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(
+                TestAuthenticationHandler.Scheme, _ => { });
+
+            services.AddAuthorization(options =>
+            {
+                options.AddPolicy(PatchBoltRoles.Viewer, policy =>
+                    policy.RequireAuthenticatedUser().RequireClaim("role", "Viewer", "Operator", "Approver", "Administrator"));
+                options.AddPolicy(PatchBoltRoles.Operator, policy =>
+                    policy.RequireAuthenticatedUser().RequireClaim("role", "Operator", "Approver", "Administrator"));
+                options.AddPolicy(PatchBoltRoles.Approver, policy =>
+                    policy.RequireAuthenticatedUser().RequireClaim("role", "Approver", "Administrator"));
+                options.AddPolicy(PatchBoltRoles.Administrator, policy =>
+                    policy.RequireAuthenticatedUser().RequireClaim("role", "Administrator"));
+            });
+        });
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing && Directory.Exists(_dataDirectory))
+            Directory.Delete(_dataDirectory, recursive: true);
+    }
+}
+
+internal sealed class TestAuthenticationHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> options,
+    Microsoft.Extensions.Logging.ILoggerFactory logger,
+    System.Text.Encodings.Web.UrlEncoder encoder)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    public const string Scheme = "PatchBoltIntegrationTest";
+
+    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        if (!Request.Headers.TryGetValue("X-Test-User", out var userName))
+            return Task.FromResult(AuthenticateResult.NoResult());
+
+        var role = Request.Headers["X-Test-Role"].FirstOrDefault() ?? "Viewer";
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.Name, userName.ToString()),
+            new Claim("role", role)
+        };
+        var identity = new ClaimsIdentity(claims, Scheme);
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme);
+        return Task.FromResult(AuthenticateResult.Success(ticket));
+    }
+}
