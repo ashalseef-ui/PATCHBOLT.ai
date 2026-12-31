@@ -26,7 +26,7 @@ The script:
 4. Creates `.patchbolt-backup-manifest.json` with each relative file path, byte length and SHA-256.
 5. Restarts the application pool if it was running before the backup.
 
-A Robocopy exit code of 8 or higher is treated as failure. Keep multiple dated backups and copy them to a separate protected location. Do not treat a successful copy as proof of recoverability until a restore drill passes.
+A Robocopy exit code of 8 or higher is treated as failure. Keep multiple dated backups and copy them to a separate protected location. Do not treat a successful copy as proof of recoverability until a restore drill passes. The backup manifest records each file's relative path, size and SHA-256; restore rejects missing, duplicate, unmanifested or reparse-point files and verifies the restored file inventory again. These hashes detect accidental corruption and file/manifest inconsistency, but they do not prove authenticity if an attacker can replace both the backup and its manifest. Protect the backup destination with restrictive ACLs and encryption, and keep an independently protected/off-host copy.
 
 ## Restore a backup
 
