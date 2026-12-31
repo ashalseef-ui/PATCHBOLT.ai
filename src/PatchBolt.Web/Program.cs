@@ -25,6 +25,7 @@ var packageDirectory = builder.Configuration["PatchBolt:PackageDirectory"]
     ?? Path.Combine(dataDirectory, "packages");
 builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
     new SqlitePackageArtifactRepository(databasePath, packageDirectory));
+builder.Services.AddSingleton<IPackageSignatureVerifier, WindowsAuthenticodePackageSignatureVerifier>();
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
 builder.Services.AddSingleton(_ => new SqliteReadinessProbe(databasePath, packageDirectory));
