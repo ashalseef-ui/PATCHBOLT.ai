@@ -60,10 +60,10 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal(1, reader.GetInt32(1));
             Assert.Equal(1, reader.GetInt32(2));
-            Assert.Equal(10, reader.GetInt32(3));
+            Assert.Equal(11, reader.GetInt32(3));
             Assert.Equal(1, reader.GetInt32(4));
             Assert.Equal(1, reader.GetInt32(5));
-            Assert.Equal(10, reader.GetInt32(6));
+            Assert.Equal(11, reader.GetInt32(6));
             Assert.Equal(1, reader.GetInt32(7));
             Assert.Equal(1, reader.GetInt32(8));
             Assert.Equal(1, reader.GetInt32(9));
@@ -72,7 +72,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(12));
             Assert.Equal(1, reader.GetInt32(13));
             Assert.Equal(1, reader.GetInt32(14));
-            Assert.Equal(10, reader.GetInt32(15));
+            Assert.Equal(11, reader.GetInt32(15));
         }
         finally
         {
@@ -192,7 +192,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.True(reader.Read());
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal("recorded", reader.GetString(1));
-            Assert.Equal(10, reader.GetInt32(2));
+            Assert.Equal(11, reader.GetInt32(2));
         }
         finally
         {
