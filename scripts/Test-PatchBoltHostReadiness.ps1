@@ -30,9 +30,16 @@ function Get-NormalizedPath([string] $Path) {
 function Test-OutsidePath([string] $Candidate, [string] $Boundary) {
     $candidatePath = Get-NormalizedPath $Candidate
     $boundaryPath = Get-NormalizedPath $Boundary
+    $boundaryPrefix = if ($boundaryPath.EndsWith('\', [StringComparison]::Ordinal)) {
+        $boundaryPath
+    }
+    else {
+        $boundaryPath + '\'
+    }
+
     return -not (
         [string]::Equals($candidatePath, $boundaryPath, [StringComparison]::OrdinalIgnoreCase) -or
-        $candidatePath.StartsWith($boundaryPath + '\', [StringComparison]::OrdinalIgnoreCase)
+        $candidatePath.StartsWith($boundaryPrefix, [StringComparison]::OrdinalIgnoreCase)
     )
 }
 
@@ -70,8 +77,10 @@ $anonymousAuth = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' 
 $appPath = Get-NormalizedPath $ApplicationRoot
 $dataPath = Get-NormalizedPath $DataRoot
 $packagePath = Get-NormalizedPath $PackageRoot
+$sitePhysicalPath = Get-NormalizedPath ([Environment]::ExpandEnvironmentVariables([string]$site.PhysicalPath))
 $pathChecks = [pscustomobject]@{
     ApplicationRootExists = Test-Path -LiteralPath $appPath -PathType Container
+    SitePhysicalPathMatchesApplicationRoot = [string]::Equals($sitePhysicalPath, $appPath, [StringComparison]::OrdinalIgnoreCase)
     DataRootExists = Test-Path -LiteralPath $dataPath -PathType Container
     PackageRootExists = Test-Path -LiteralPath $packagePath -PathType Container
     DataOutsideApplicationRoot = Test-OutsidePath $dataPath $appPath
@@ -82,7 +91,15 @@ $pathChecks = [pscustomobject]@{
 $readiness = 'Not requested'
 if (-not [string]::IsNullOrWhiteSpace($ReadinessUrl)) {
     try {
-        $response = Invoke-WebRequest -Uri $ReadinessUrl -UseDefaultCredentials -Method Get -TimeoutSec 15 -UseBasicParsing
+        $readinessUri = [Uri]$ReadinessUrl
+        if (-not $readinessUri.IsAbsoluteUri -or $readinessUri.Scheme -ne 'https' -or
+            -not [string]::IsNullOrEmpty($readinessUri.UserInfo)) {
+            throw 'Readiness URL must be an absolute HTTPS URL without embedded credentials.'
+        }
+
+        # The readiness endpoint is anonymous by design. Never forward the
+        # administrator's Windows credentials, and never follow redirects.
+        $response = Invoke-WebRequest -Uri $readinessUri -Method Get -TimeoutSec 15 -MaximumRedirection 0 -UseBasicParsing
         $readiness = "HTTP $([int]$response.StatusCode)"
     }
     catch {
@@ -118,6 +135,8 @@ $result = [pscustomobject]@{
         'Read-only configuration inspection; no settings or permissions were changed.',
         'Does not prove client trust, certificate private-key permissions, effective nested AD group membership, firewall reachability or EDR/XDR approval.',
         'ACL entries are evidence for manual review, not an automatic least-privilege verdict.',
+        'Readiness probe requires HTTPS, sends no Windows credentials and does not follow redirects.',
+        'The configured IIS physical path is compared with ApplicationRoot; a mismatch requires operator review.',
         'Health endpoint response is recorded by status only; response bodies and credentials are not emitted.'
     )
 }
