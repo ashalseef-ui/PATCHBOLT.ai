@@ -24,7 +24,7 @@ public static class ManualJobEndpoints
                 return Results.BadRequest(new { error = "Only manual online or offline scan jobs can be queued. Deployment and restart remain unavailable." });
 
             var inventory = await devices.GetDevicesAsync(null, ct);
-            var targetIdentities = request.Targets
+            var targetIdentities = targets
                 .Select(target => new ManualScanTargetIdentity(target.Hostname, target.AdObjectGuid)).ToArray();
             if (!ManualScanRequestRules.MatchesCurrentInventory(inventory, targetIdentities, out var mismatchedHostname))
                 return Results.Conflict(new { error = $"Endpoint {mismatchedHostname} is not currently associated with the supplied AD identity. Refresh inventory before queuing." });
