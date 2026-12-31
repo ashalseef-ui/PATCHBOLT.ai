@@ -29,7 +29,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
         if (!OperatingSystem.IsWindows())
             return Task.FromResult(Reject("WindowsRequired", "Authenticode verification requires Windows."));
-        if (!(request.PackageExtension.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+        if (string.IsNullOrWhiteSpace(request.PackageExtension) ||
+            !(request.PackageExtension.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
               request.PackageExtension.Equals(".msi", StringComparison.OrdinalIgnoreCase) ||
               request.PackageExtension.Equals(".msp", StringComparison.OrdinalIgnoreCase)))
             return Task.FromResult(Reject("CatalogVerificationRequired",
