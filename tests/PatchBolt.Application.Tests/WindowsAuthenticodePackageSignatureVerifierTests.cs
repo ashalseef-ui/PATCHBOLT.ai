@@ -1,0 +1,64 @@
+using PatchBolt.Application;
+using PatchBolt.Infrastructure;
+
+namespace PatchBolt.Application.Tests;
+
+public sealed class WindowsAuthenticodePackageSignatureVerifierTests
+{
+    private readonly WindowsAuthenticodePackageSignatureVerifier _verifier = new();
+
+    [Fact]
+    public async Task CatalogFormatsAreRejectedWithoutTryingEmbeddedVerification()
+    {
+        var result = await _verifier.VerifyAsync(
+            new PackageSignatureVerificationRequest("not-opened.cab", ".cab", new string('A', 64), 12),
+            CancellationToken.None);
+
+        Assert.False(result.OperatingSystemTrustValid);
+        Assert.Equal("CatalogVerificationRequired", result.Code);
+        Assert.Null(result.SignerThumbprintSha1);
+    }
+
+    [Fact]
+    public async Task InvalidArtifactMetadataIsRejected()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var result = await _verifier.VerifyAsync(
+            new PackageSignatureVerificationRequest("not-opened.exe", ".exe", "bad-hash", 12),
+            CancellationToken.None);
+
+        Assert.False(result.OperatingSystemTrustValid);
+        Assert.Equal("ArtifactMetadataInvalid", result.Code);
+    }
+
+    [Fact]
+    public async Task MissingPackagePathFailsClosed()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var result = await _verifier.VerifyAsync(
+            new PackageSignatureVerificationRequest(
+                Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".exe"),
+                ".exe", new string('A', 64), 12),
+            CancellationToken.None);
+
+        Assert.False(result.OperatingSystemTrustValid);
+        Assert.Equal("VerificationError", result.Code);
+        Assert.Null(result.SignerSubject);
+    }
+
+    [Fact]
+    public async Task CancellationIsHonoredBeforeNativeCalls()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _verifier.VerifyAsync(
+                new PackageSignatureVerificationRequest("unused.exe", ".exe", new string('A', 64), 12),
+                cancellation.Token));
+    }
+}
