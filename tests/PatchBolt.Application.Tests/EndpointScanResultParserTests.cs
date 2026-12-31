@@ -111,9 +111,7 @@ public sealed class EndpointScanResultParserTests
     [Fact]
     public void Normalizes_collection_time_to_utc_and_allows_policy_to_be_absent()
     {
-        var marker = ",\n  \"updatePolicy\": {";
-        var policyStart = ValidPayload.IndexOf(marker, StringComparison.Ordinal);
-        var payload = ValidPayload[..policyStart] + "\n}";
+        var payload = ValidPayload.Replace("\"updatePolicy\": {", "\"updatePolicy\": null", StringComparison.Ordinal);
         payload = payload.Replace("\"collectedUtc\": \"2027-01-01T10:00:00Z\"",
             "\"collectedUtc\": \"2027-01-01T13:00:00+03:00\"", StringComparison.Ordinal);
 
