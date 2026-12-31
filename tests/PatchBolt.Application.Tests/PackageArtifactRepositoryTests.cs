@@ -105,6 +105,60 @@ public sealed class PackageArtifactRepositoryTests
     }
 
     [Fact]
+    public async Task Verify_integrity_fails_closed_when_package_directory_is_replaced_by_a_junction()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        var repositoryRoot = Path.Combine(root, "packages");
+        var outside = Path.Combine(root, "outside");
+        Directory.CreateDirectory(outside);
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, repositoryRoot);
+            var bytes = System.Text.Encoding.UTF8.GetBytes("junction redirected package bytes");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var artifact = await repository.StoreAsync(new MemoryStream(bytes), "update.msu",
+                hash, @"DOMAIN\\operator", CancellationToken.None);
+
+            var packageDirectory = Path.Combine(repositoryRoot, "sha256", hash[..2]);
+            File.Delete(Path.Combine(packageDirectory, hash));
+            Directory.Delete(packageDirectory);
+
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{packageDirectory}\" \"{outside}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            Assert.NotNull(process);
+            process!.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+
+            var result = await repository.VerifyIntegrityAsync(artifact.Id, CancellationToken.None);
+            Assert.NotNull(result);
+            Assert.False(result.IsIntact);
+            Assert.Null(result.ActualSha256);
+        }
+        finally
+        {
+            try
+            {
+                var packageDirectory = Path.Combine(repositoryRoot, "sha256");
+                if (Directory.Exists(packageDirectory))
+                    foreach (var directory in Directory.GetDirectories(packageDirectory))
+                        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                            Directory.Delete(directory);
+            }
+            catch (IOException) { }
+            Cleanup(root, database);
+        }
+    }
+
+    [Fact]
     public async Task Verify_integrity_fails_closed_when_content_file_is_missing()
     {
         var root = NewRoot();
