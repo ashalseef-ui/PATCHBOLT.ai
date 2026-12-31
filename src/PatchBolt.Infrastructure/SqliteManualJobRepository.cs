@@ -124,6 +124,11 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
 
+            await SqliteAuditTransactionWriter.InsertAsync(
+                connection, transaction, requestedBy, "Manual scan job queued",
+                $"Job {id}; type {type}; targets {normalized.Count}. Queue record only; no endpoint contacted.",
+                now, cancellationToken);
+
             await transaction.CommitAsync(cancellationToken);
         }
         catch (SqliteException exception) when (exception.SqliteErrorCode == 19)
