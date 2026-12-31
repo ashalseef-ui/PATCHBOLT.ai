@@ -44,10 +44,25 @@ function Test-PathOverlap {
     )
 }
 
+function Assert-NoReparsePointRoot {
+    param([Parameter(Mandatory)][string] $Directory)
+
+    if (Test-Path -LiteralPath $Directory) {
+        $item = Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Restore path root is a reparse point: $($item.FullName)"
+        }
+    }
+}
+
 $backup = [IO.Path]::GetFullPath($BackupDirectory)
 $data = [IO.Path]::GetFullPath($DataDirectory)
 $rollbackRoot = [IO.Path]::GetFullPath($RollbackRoot)
 $manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
+Assert-NoReparsePointRoot -Directory $backup
+Assert-NoReparsePointRoot -Directory $data
+Assert-NoReparsePointRoot -Directory $rollbackRoot
+
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw 'Backup manifest is missing.'
 }
