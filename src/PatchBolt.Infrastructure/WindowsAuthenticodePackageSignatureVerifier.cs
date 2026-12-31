@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32.SafeHandles;
 using PatchBolt.Application;
 
@@ -84,9 +83,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             return Task.FromResult(result);
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                         CryptographicException or
-                                         ArgumentException or InvalidOperationException)
+        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
         {
             return Task.FromResult(Reject("VerificationError",
                 $"Package verification could not be completed safely ({exception.GetType().Name})."));
