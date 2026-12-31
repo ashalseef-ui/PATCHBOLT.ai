@@ -65,8 +65,6 @@ public static class PackageArtifactEndpoints
             try
             {
                 var artifact = await packages.StoreAsync(request.Body, fileName!, sha256!, actor, ct);
-                await audit.WriteAsync(actor, "Package artifact stored",
-                    $"SHA-256 {artifact.Sha256}; bytes {artifact.SizeBytes}; signature status Pending. Not approved for deployment.", ct);
                 return Results.Created($"/api/packages/{artifact.Id}", ToSummary(artifact));
             }
             catch (InvalidDataException exception)
