@@ -40,6 +40,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Maintain multi-VLAN/subnet inventory and endpoint reachability as separate facts.
 
 ### Scan and update catalogue
+- [ ] Before every actual scan, refresh the central Microsoft Product Lifecycle catalogue. If online refresh fails, require a fresh administrator-uploaded official XLSX export; if both paths fail, block the scan rather than use stale lifecycle data. This is a manual prerequisite, not a scheduled job.
 - [ ] Online scan through Windows Update Agent.
 - [ ] Offline scan through wsusscn2.cab for endpoints without internet access.
 - [ ] Warn when offline catalog is missing or older than 35 days; temporary scan service must be unregistered in a finally/cleanup path.
