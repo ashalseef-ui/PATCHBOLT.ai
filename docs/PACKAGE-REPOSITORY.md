@@ -98,3 +98,22 @@ References:
 - [Microsoft Get-AuthenticodeSignature](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature)
 
 No verifier has been enabled by this research note; all uploaded packages remain Pending.
+
+## Initial Windows embedded-signature verifier (not deployment approval)
+
+The web host now registers an `IPackageSignatureVerifier` implementation for a first, deliberately narrow verification slice:
+
+- EXE/MSI/MSP are sent to the Windows Authenticode trust provider through native `WinVerifyTrust`, with UI disabled and whole-chain revocation checking requested.
+- The service opens the artifact read-only without write/delete sharing, checks the recorded size and SHA-256 before trust evaluation, extracts the signer certificate only after native trust succeeds, and checks the bytes again before returning evidence.
+- The result includes the native trust outcome, signer subject, SHA-1 and SHA-256 certificate thumbprints, and verification time.
+- CAB/MSU are rejected with `CatalogVerificationRequired`; this implementation does not attempt to treat their catalog signatures as embedded signatures.
+- Non-Windows hosts, invalid metadata, missing files, trust failures, and verification errors fail closed.
+
+This is an initial verifier boundary, not a completed publisher approval workflow. It is not yet wired to a user-facing verification endpoint or persisted trust evidence; it does not apply the configured publisher allowlist; and it does not independently enumerate/compare every signature on multi-signed artifacts. The extracted signer identity and Windows trust provider's selected signature therefore still require controlled Windows integration tests, including dual-signed samples and MSI/MSP samples, before this verifier can be used to change package state. No package state is changed by this service and every uploaded package remains Pending / not approved for deployment.
+
+The current CI checks compilation and fail-closed behavior only. They do not prove a real trusted signature, revocation response, timestamp behavior, catalog membership, or operational behavior on the target IIS host.
+
+Microsoft API references:
+- [WinVerifyTrust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust)
+- [WINTRUST_DATA](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_data)
+- [Microsoft embedded PE signature example](https://learn.microsoft.com/en-us/windows/win32/seccrypto/example-c-program--verifying-the-signature-of-a-pe-file)
