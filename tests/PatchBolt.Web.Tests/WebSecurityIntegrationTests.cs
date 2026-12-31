@@ -89,6 +89,7 @@ public sealed class WebSecurityIntegrationTests
     [InlineData("POST", "/api/inventory/retire-identity")]
     [InlineData("POST", "/api/inventory/import")]
     [InlineData("POST", "/api/lifecycle-catalog/sync")]
+    [InlineData("POST", "/api/lifecycle-catalog/upload")]
     public async Task Every_state_changing_api_route_rejects_missing_token(string method, string path)
     {
         using var factory = new PatchBoltWebApplicationFactory();
