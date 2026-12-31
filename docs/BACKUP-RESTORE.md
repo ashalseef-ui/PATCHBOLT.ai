@@ -22,7 +22,7 @@ Example:
 ```
 
 The script:
-1. Validates that the live data and backup paths do not contain one another, and rejects reparse points in both the source and completed backup tree so junctions or symbolic links cannot redirect the copy outside the intended data tree.
+1. Validates that the live data and backup paths do not contain one another, and rejects reparse-point roots and descendants in both the source and completed backup tree so junctions or symbolic links at the configured directory or below it cannot redirect the copy outside the intended data tree.
 2. Stops the named application pool if it was running and waits for it to stop.
 3. Copies the data directory with Robocopy.
 4. Creates `.patchbolt-backup-manifest.json` with each relative file path, byte length and SHA-256.
