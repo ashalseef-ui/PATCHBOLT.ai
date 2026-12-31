@@ -95,6 +95,7 @@ PowerShell's `Get-AuthenticodeSignature` is not a substitute for the format-spec
 References:
 - [Microsoft WinVerifyTrust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust)
 - [Microsoft WINTRUST_DATA](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_data)
+- [Microsoft WINTRUST_SIGNATURE_SETTINGS](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_signature_settings)
 - [Microsoft Get-AuthenticodeSignature](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature)
 
 No verifier has been enabled by this research note; all uploaded packages remain Pending.
@@ -109,7 +110,7 @@ The web host now registers an `IPackageSignatureVerifier` implementation for a f
 - CAB/MSU are rejected with `CatalogVerificationRequired`; this implementation does not attempt to treat their catalog signatures as embedded signatures.
 - Non-Windows hosts, invalid metadata, missing files, trust failures, and verification errors fail closed.
 
-This is an initial verifier boundary, not a completed publisher approval workflow. It is not yet wired to a user-facing verification endpoint or persisted trust evidence; it does not apply the configured publisher allowlist; and it does not independently enumerate/compare every signature on multi-signed artifacts. Signer identity is intentionally withheld until controlled Windows integration work can bind the reported certificate to the exact signature accepted by the trust provider, including dual-signed samples and MSI/MSP samples. This verifier cannot change package state. No package state is changed by this service and every uploaded package remains Pending / not approved for deployment.
+This is an initial verifier boundary, not a completed publisher approval workflow. It is not yet wired to a user-facing verification endpoint or persisted trust evidence; it does not apply the configured publisher allowlist; it enumerates and verifies each embedded signature individually with a 32-signature bound, but native structure marshalling and behavior still require controlled Windows integration tests. Signer identity is intentionally withheld until controlled Windows integration work can bind the reported certificate to the exact signature accepted by the trust provider, including dual-signed samples and MSI/MSP samples. This verifier cannot change package state. No package state is changed by this service and every uploaded package remains Pending / not approved for deployment.
 
 The current CI checks compilation and fail-closed behavior only. They do not prove a real trusted signature, revocation response, timestamp behavior, catalog membership, or operational behavior on the target IIS host.
 
