@@ -42,6 +42,10 @@ public interface IManualJobRepository
     Task<bool> TryTransitionAsync(
         string id, ManualJobState expectedState, ManualJobState nextState,
         string outcome, CancellationToken cancellationToken);
+
+    Task<bool> TryTransitionAsync(
+        string id, ManualJobState expectedState, ManualJobState nextState,
+        string actor, string outcome, CancellationToken cancellationToken);
     Task<bool> UpdateTargetProgressAsync(
         string jobId, string hostname, int progressPercent, string progressMessage,
         CancellationToken cancellationToken);
