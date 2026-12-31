@@ -9,6 +9,7 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
 {
     private const int MaximumEntries = 10000;
     private const int MaximumInspectedFiles = 10000;
+    private const int MaximumInspectedDirectories = 10000;
     private static readonly TimeSpan RecentWindow = TimeSpan.FromHours(24);
     private readonly string _connectionString;
     private readonly string _root;
@@ -64,6 +65,7 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
         var stagingCount = 0;
         var complete = !metadataBoundReached;
         var inspectedFiles = 0;
+        var inspectedDirectories = 0;
         var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in records)
         {
@@ -119,6 +121,7 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
 
         foreach (var (directoryName, isStaging) in new[] { (".staging", true), ("sha256", false) })
         {
+            if (!complete) break;
             var directory = Path.Combine(_root, directoryName);
             try
             {
@@ -129,6 +132,14 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
                 while (pending.Count > 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (++inspectedDirectories > MaximumInspectedDirectories)
+                    {
+                        complete = false;
+                        if (findings.Count < MaximumEntries)
+                            findings.Add(new("DirectoryScanLimitReached", directoryName, null,
+                                "Directory inspection limit reached; the repository report is incomplete.", null));
+                        break;
+                    }
                     var current = pending.Pop();
                     PackageStoragePathGuard.EnsureNoReparsePointInPath(current);
                     foreach (var child in Directory.EnumerateDirectories(current))
