@@ -63,17 +63,17 @@ public sealed class RemoteJobExecutionPlan
         return new RemoteJobExecutionPlan(
             jobId,
             operation,
-            @"\\PatchBolt",
+            @"\PatchBolt",
             taskName,
             RemoteJobOwnershipRules.TaskRegistrationMarker,
             "SYSTEM",
             directoryPath,
             RemoteJobOwnershipRules.CreateDirectoryMarker(jobId),
             scriptPath,
-            $@"{directoryPath}\\result.json",
-            $@"{directoryPath}\\progress.json",
-            $@"{directoryPath}\\stop.flag",
+            $@"{directoryPath}\result.json",
+            $@"{directoryPath}\progress.json",
+            $@"{directoryPath}\stop.flag",
             "powershell.exe",
-            $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\"{scriptPath}\\"");
+            $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{scriptPath}\"");
     }
 }
