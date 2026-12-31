@@ -96,8 +96,18 @@ async function loadDevices() {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
       const lifecycleCell = document.createElement('td');
-      const lifecycleDate = device.lifecycleSupportEndDate ? ' · through ' + device.lifecycleSupportEndDate : '';
-      lifecycleCell.textContent = (device.lifecycleStatus || 'Unknown') + lifecycleDate;
+      const lifecycleLabels = {
+        Supported: 'Supported',
+        EndOfSupport: 'End of support',
+        ExtendedSecurityUpdatesUnverified: 'ESU unverified',
+        SpecialLifecycleReview: 'Special lifecycle review',
+        Unknown: 'Unknown'
+      };
+      const lifecycleStatus = device.lifecycleStatus || 'Unknown';
+      const lifecycleDate = device.lifecycleSupportEndDate
+        ? (lifecycleStatus === 'EndOfSupport' ? ' · ended ' : ' · through ') + device.lifecycleSupportEndDate
+        : '';
+      lifecycleCell.textContent = (lifecycleLabels[lifecycleStatus] || 'Unknown') + lifecycleDate + ' · AD-reported';
       lifecycleCell.title = (device.lifecycleMessage || 'Lifecycle assessment unavailable') + ' ' +
         (device.lifecycleEvidence || 'Based on AD-reported OS data; live endpoint verification is pending.');
       row.append(lifecycleCell);
