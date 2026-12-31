@@ -104,7 +104,7 @@ No verifier has been enabled by this research note; all uploaded packages remain
 The web host now registers an `IPackageSignatureVerifier` implementation for a first, deliberately narrow verification slice:
 
 - EXE/MSI/MSP are sent to the Windows Authenticode trust provider through native `WinVerifyTrust`, with UI disabled and whole-chain revocation checking requested.
-- The service opens the artifact read-only without write/delete sharing, checks the recorded size and SHA-256 before trust evaluation, and checks the bytes again before returning evidence. It deliberately withholds signer subject and thumbprints: the current certificate-extraction approach is not proven to identify the exact signature selected by the native trust provider for multi-signed artifacts.
+- The service opens the artifact read-only without write/delete sharing, checks the recorded size and SHA-256 before trust evaluation, checks the bytes again before returning evidence, and releases partially allocated native structures safely if allocation or marshalling fails. It also requires the WinTrust verification state to close successfully. It deliberately withholds signer subject and thumbprints: the current certificate-extraction approach is not proven to identify the exact signature selected by the native trust provider for multi-signed artifacts.
 - The result includes the native trust outcome and verification time, but no signer identity. It cannot be used for publisher allowlist decisions.
 - CAB/MSU are rejected with `CatalogVerificationRequired`; this implementation does not attempt to treat their catalog signatures as embedded signatures.
 - Non-Windows hosts, invalid metadata, missing files, trust failures, and verification errors fail closed.
