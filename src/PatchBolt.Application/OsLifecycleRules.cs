@@ -33,8 +33,34 @@ public static class OsLifecycleRules
                 return ByDate(new DateOnly(2034, 10, 10), asOf, "Windows 11 IoT Enterprise LTSC 2024");
             if (Has(os, "Windows 11") && buildNumber == 26100 && Has(os, "LTSC"))
                 return ByDate(new DateOnly(2029, 10, 9), asOf, "Windows 11 Enterprise LTSC 2024");
+
+            if (Has(os, "Windows 10") && Has(os, "IoT") && Has(os, "LTSC") &&
+                Has(os, "2021") && buildNumber == 19044)
+                return ByDate(new DateOnly(2032, 1, 13), asOf, "Windows 10 IoT Enterprise LTSC 2021");
+
+            if (Has(os, "Windows 10") && Has(os, "Enterprise") && Has(os, "LTSC") &&
+                Has(os, "2021") && buildNumber == 19044)
+                return ByDate(new DateOnly(2027, 1, 12), asOf, "Windows 10 Enterprise LTSC 2021");
+
+            if (Has(os, "Windows 10") && Has(os, "Enterprise") && Has(os, "LTSC") &&
+                Has(os, "2019") && buildNumber == 17763)
+                return ByDate(new DateOnly(2029, 1, 9), asOf, "Windows 10 Enterprise LTSC 2019");
+
+            if (Has(os, "Windows 10") && Has(os, "Enterprise") && Has(os, "LTSB") &&
+                Has(os, "2016") && buildNumber == 14393)
+            {
+                var esuEnd = new DateOnly(2029, 10, 9);
+                if (asOf < new DateOnly(2026, 10, 13))
+                    return ByDate(new DateOnly(2026, 10, 13), asOf, "Windows 10 Enterprise 2016 LTSB");
+                if (asOf >= esuEnd)
+                    return new OsLifecycleAssessment(OsLifecycleStatus.EndOfSupport, esuEnd,
+                        "Windows 10 Enterprise 2016 LTSB ESU ended 2029-10-09; security updates are no longer available through that program.");
+                return new OsLifecycleAssessment(OsLifecycleStatus.ExtendedSecurityUpdatesUnverified, esuEnd,
+                    "Windows 10 Enterprise 2016 LTSB base support ended 2026-10-13. ESU may provide security updates through 2029-10-09, but enrollment and entitlement are not verified.");
+            }
+
             return new OsLifecycleAssessment(OsLifecycleStatus.SpecialLifecycleReview, null,
-                $"{os} uses a special LTSC/LTSB lifecycle. Verify the exact edition and Microsoft lifecycle record; no generic servicing date is assumed.");
+                $"{os} uses a special LTSC/LTSB lifecycle or has a product/build mismatch. Verify the exact edition and Microsoft lifecycle record; no generic servicing date is assumed.");
         }
 
         var enterprise = Has(os, "Enterprise") || Has(os, "Education") || Has(os, "IoT");
