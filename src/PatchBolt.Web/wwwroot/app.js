@@ -58,7 +58,6 @@ async function loadDevices() {
   const values = { search: byId('inventory-search').value, operatingSystem: byId('inventory-os').value,
     subnet: byId('inventory-subnet').value, status: byId('inventory-status').value,
     identityStatus: byId('inventory-identity').value,
-        scanState: byId('inventory-scan-state').value,
     scanState: byId('inventory-scan-state').value };
   for (const [key, value] of Object.entries(values)) if (value.trim()) params.set(key, value.trim());
   const devices = await json('/api/devices?' + params.toString());
@@ -562,7 +561,8 @@ byId('export-inventory').addEventListener('click', () => {
     operatingSystem: byId('inventory-os').value,
     subnet: byId('inventory-subnet').value,
     status: byId('inventory-status').value,
-    identityStatus: byId('inventory-identity').value
+    identityStatus: byId('inventory-identity').value,
+    scanState: byId('inventory-scan-state').value
   };
   for (const [key, value] of Object.entries(values)) if (value.trim()) query.set(key, value.trim());
   byId('export-inventory').href = '/api/devices/export?' + query.toString();
