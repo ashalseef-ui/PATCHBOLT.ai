@@ -72,6 +72,11 @@ public sealed class PackageArtifactRepositoryTests
                 .GetRecentAsync(10, @"DOMAIN\operator", "Package artifact stored", CancellationToken.None);
             Assert.Single(audit);
             Assert.Contains(hash, audit[0].Outcome);
+
+            var deduplicated = await new SqliteAuditReadRepository(database)
+                .GetRecentAsync(10, @"DOMAIN\\admin", "Package artifact deduplicated", CancellationToken.None);
+            Assert.Single(deduplicated);
+            Assert.Contains("existing content reused True", deduplicated[0].Outcome);
         }
         finally { Cleanup(root, database); }
     }
