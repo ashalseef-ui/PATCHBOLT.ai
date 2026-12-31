@@ -123,6 +123,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
         finally
         {
+            Marshal.DestroyStructure<WinTrustFileInfo>(fileInfoPointer);
             Marshal.FreeHGlobal(dataPointer);
             Marshal.FreeHGlobal(fileInfoPointer);
         }
