@@ -24,6 +24,26 @@ public sealed class PackagePublisherPolicyRulesTests
     }
 
     [Fact]
+    public void Operating_system_trust_without_a_bound_signer_never_satisfies_publisher_policy()
+    {
+        var allowlist = new[]
+        {
+            new PublisherAllowlistEntry(AllowedThumbprint, [".exe"])
+        };
+
+        // WinVerifyTrust can accept the embedded signature while signer identity
+        // remains unavailable. Trust alone must never authorize a publisher.
+        var result = PackagePublisherPolicyRules.Evaluate(
+            operatingSystemTrustValid: true,
+            signerThumbprint: null,
+            packageExtension: ".exe",
+            allowlist);
+
+        Assert.False(result.Accepted);
+        Assert.Equal("SignerThumbprintInvalid", result.Code);
+    }
+
+    [Fact]
     public void Invalid_windows_trust_or_empty_allowlist_fails_closed()
     {
         var allowlist = new[] { new PublisherAllowlistEntry(AllowedThumbprint, [".msi"]) };
