@@ -67,6 +67,10 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 request.PackageExtension.Equals(".msu", StringComparison.OrdinalIgnoreCase);
             if (isCatalogPackage)
             {
+                // The initial managed SHA-256 pass leaves the shared file pointer at EOF.
+                // The catalog hash API consumes the open handle, so reset it just as we do
+                // before embedded-signature verification.
+                file.Position = 0;
                 var catalogResult = VerifyCatalogNative(fullPath, file.SafeFileHandle);
                 if (catalogResult.CloseStatus != 0)
                     return Task.FromResult(Reject("CatalogTrustStateCleanupFailed",

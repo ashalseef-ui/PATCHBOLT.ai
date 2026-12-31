@@ -17,15 +17,6 @@ Managed Windows endpoints (agentless; only approved protocols)
 ```
 
 ## Rules
-## Product scope and operating decisions
-
-- The first delivery milestone is agentless Windows 10/11 domain-workstation patch management across multiple VLANs. Active Directory discovery/import is the current discovery path.
-- Domain subnet sweeps and DHCP/ARP discovery are optional future discovery capabilities; they are not part of the current milestone.
-- Workgroup and Wi-Fi-connected Windows endpoint support are future capabilities. Do not add their authentication or transport paths to the current implementation.
-- The central package repository is hosted on the PatchBolt server. The server is the authoritative package store; endpoints must not independently fetch vendor packages.
-- Manual scan and manual deployment remain separate operator-triggered workflows. Scheduling and unattended operation are not in the current scope.
-- Bandwidth caps and concurrency limits are approved deployment safeguards. Add them when real transfer/execution is implemented, with conservative configurable defaults, operator visibility, and bounded global/per-subnet concurrency. Do not add unused controls to the queued-job foundation.
-
 
 1. The web UI is a client. It must not contain patching or endpoint-management logic.
 2. Application services own workflows. Controllers/endpoints only validate transport input, authorize, invoke a use case, and return a result.
