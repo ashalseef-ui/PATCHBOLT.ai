@@ -267,6 +267,13 @@ public sealed class WebSecurityIntegrationTests
         Assert.NotNull(persisted);
         Assert.Equal(ManualJobState.Queued, persisted.State);
         Assert.Equal(ManualJobState.Queued, Assert.Single(persisted.Targets).State);
+
+        var audit = factory.Services.GetRequiredService<IAuditReadRepository>();
+        var deniedEvents = await audit.GetRecentAsync(
+            10, "integration-test", "Manual job access denied", CancellationToken.None);
+        Assert.Contains(deniedEvents, entry =>
+            entry.Outcome.Contains(created.Id, StringComparison.Ordinal) &&
+            entry.Outcome.Contains("requester ownership mismatch", StringComparison.Ordinal));
     }
 }
 
