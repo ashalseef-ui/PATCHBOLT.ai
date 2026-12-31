@@ -49,6 +49,17 @@ The application layer now has a pure, fail-closed publisher policy decision comp
 
 This component does not perform Authenticode verification, extract the signer, check revocation/timestamp, or change a package from Pending. The Windows trust verifier and its Windows integration tests are still required before the policy can be applied to uploaded files.
 
+## Format-specific verification boundary
+
+A single generic embedded-signature check is not sufficient for the full accepted file set. The verifier must select a format-aware trust path and reject formats for which the selected Windows trust API cannot establish the expected publisher identity:
+
+- **EXE, MSI and MSP:** verify the embedded Authenticode signature with the Windows trust provider; capture the verified signer certificate from the same signed artifact; enforce chain, revocation and timestamp policy. MSI/MSP must be tested separately because installer signature handling and transforms can differ from a generic PE executable.
+- **CAB and MSU:** do not assume an embedded-signature API result is equivalent to Windows Update catalog trust. Verify the relevant catalog/package relationship using Windows catalog trust APIs and establish that the catalog covers the exact package bytes. A detached catalog must not be accepted merely because it is signed by an allowed publisher.
+- **All formats:** hash the exact stored bytes before and after verification, bind the result to the content-addressed artifact ID and file size, record the verifier/API outcome, signer thumbprint, chain/revocation status and verification time, and leave the artifact Pending on any error or unsupported platform.
+- **Execution boundary:** the verifier is a read-only service on the PatchBolt host. It must not launch the package, install it, alter endpoint state, or add EDR exclusions. Deployment must independently re-check stored bytes and trust status immediately before execution.
+
+The current publisher policy rules are only the final decision layer. They must never receive a caller-supplied boolean as proof of signature validity from an API request; the trust result must come from the server-side verifier over the stored artifact.
+
 ## Required next trust gates
 
 Before any package can be selected for deployment:
