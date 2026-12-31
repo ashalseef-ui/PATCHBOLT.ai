@@ -62,6 +62,59 @@ public sealed class MicrosoftLifecycleCatalogSyncService
         }
     }
 
+    public async Task<LifecycleCatalogStatus> ImportUploadAsync(
+        Stream upload, string fileName, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(upload);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        await SyncLock.WaitAsync(cancellationToken);
+        string? runId = null;
+        try
+        {
+            var safeName = Path.GetFileName(fileName);
+            if (!string.Equals(Path.GetExtension(safeName), ".xlsx", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Only Microsoft's XLSX lifecycle export is accepted.");
+
+            const string uploadSource = "Administrator-uploaded Microsoft lifecycle export";
+            runId = await _store.StartRunAsync(uploadSource, cancellationToken);
+            await using var buffer = new MemoryStream();
+            var chunk = new byte[64 * 1024];
+            while (true)
+            {
+                var read = await upload.ReadAsync(chunk, cancellationToken);
+                if (read == 0) break;
+                if (buffer.Length + read > MaxWorkbookBytes)
+                    throw new InvalidDataException("The uploaded lifecycle export exceeds the 25 MiB safety limit.");
+                await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+            }
+            if (buffer.Length == 0)
+                throw new InvalidDataException("The uploaded lifecycle export is empty.");
+
+            var bytes = buffer.ToArray();
+            var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            using var workbookStream = new MemoryStream(bytes, writable: false);
+            var workbook = MicrosoftLifecycleExportReader.Read(workbookStream);
+            await _store.ActivateSnapshotAsync(runId, uploadSource + ": " + safeName, hash, workbook, cancellationToken);
+            return await _store.GetStatusAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (runId is not null)
+                await _store.MarkFailedAsync(runId, "Cancelled", "Lifecycle export upload was cancelled before activation.");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (runId is not null)
+                await _store.MarkFailedAsync(runId, "Failed", ex.Message);
+            throw;
+        }
+        finally
+        {
+            SyncLock.Release();
+        }
+    }
+
     private static async Task<string> DiscoverExportUrlAsync(HttpClient client, CancellationToken cancellationToken)
     {
         using var response = await client.GetAsync(SourcePageUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
