@@ -2,7 +2,7 @@ using PatchBolt.Core;
 
 namespace PatchBolt.Application;
 
-public sealed class DashboardService(IDeviceReadRepository devices) : IDashboardService
+public sealed class DashboardService(IDeviceReadRepository devices, ILifecycleCatalogReader? lifecycleCatalog = null) : IDashboardService
 {
     public async Task<DashboardSummary> GetSummaryAsync(CancellationToken cancellationToken)
     {
@@ -24,6 +24,7 @@ public sealed class DashboardService(IDeviceReadRepository devices) : IDashboard
     {
         var items = await devices.GetDevicesAsync(filter, cancellationToken);
         var asOf = DateOnly.FromDateTime(DateTime.UtcNow);
+        var catalogue = lifecycleCatalog is null ? null : await lifecycleCatalog.GetActiveRecordsAsync(cancellationToken);
         return items.Select(device =>
         {
             var version = device.OperatingSystemVersion;
@@ -31,8 +32,12 @@ public sealed class DashboardService(IDeviceReadRepository devices) : IDashboard
             if (build.Length == 0 && System.Text.RegularExpressions.Regex.IsMatch(version, @"^\d{5}$"))
                 build = version;
 
-            var assessment = OsLifecycleRules.Assess(device.OperatingSystem,
-                device.OperatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "" : build, asOf);
+            var assessment = catalogue is not null
+                ? LifecycleCatalogAssessmentRules.Assess(device.OperatingSystem, build, catalogue, asOf)
+                    ?? OsLifecycleRules.Assess(device.OperatingSystem,
+                        device.OperatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "" : build, asOf)
+                : OsLifecycleRules.Assess(device.OperatingSystem,
+                    device.OperatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "" : build, asOf);
             return device with
             {
                 LifecycleStatus = assessment.Status.ToString(),
