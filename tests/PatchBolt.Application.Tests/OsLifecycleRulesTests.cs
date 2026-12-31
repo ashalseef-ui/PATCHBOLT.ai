@@ -31,6 +31,18 @@ public sealed class OsLifecycleRulesTests
         Assert.Equal(expected, OsLifecycleRules.Assess(os, "", CurrentDate).Status);
 
     [Fact]
+    public void Windows_11_21h2_uses_edition_specific_end_dates()
+    {
+        var pro = OsLifecycleRules.Assess("Windows 11 Pro", "22000", CurrentDate);
+        var enterprise = OsLifecycleRules.Assess("Windows 11 Enterprise", "22000", CurrentDate);
+
+        Assert.Equal(new DateOnly(2023, 10, 10), pro.SupportEndDate);
+        Assert.Equal(new DateOnly(2024, 10, 8), enterprise.SupportEndDate);
+        Assert.Equal(OsLifecycleStatus.EndOfSupport, pro.Status);
+        Assert.Equal(OsLifecycleStatus.EndOfSupport, enterprise.Status);
+    }
+
+    [Fact]
     public void Windows_server_2012_transitions_from_extended_support_to_unverified_esu_then_end_of_support()
     {
         var beforeEsu = OsLifecycleRules.Assess("Windows Server 2012 R2", "", new DateOnly(2023, 10, 9));
