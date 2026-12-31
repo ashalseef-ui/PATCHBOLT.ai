@@ -19,6 +19,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     private const uint StateActionVerify = 1;
     private const uint StateActionClose = 2;
     private const uint RevocationCheckChainExcludeRoot = 0x80;
+    private const uint VerifySpecificSignature = 0x1;
+    private const uint GetSecondarySignatureCount = 0x2;
+    private const uint MaxEmbeddedSignatures = 32;
 
     public Task<PackageSignatureVerificationResult> VerifyAsync(
         PackageSignatureVerificationRequest request,
@@ -60,6 +63,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             if (nativeResult.CloseStatus != 0)
                 return Task.FromResult(Reject("AuthenticodeStateCleanupFailed",
                     $"Windows Authenticode verification state could not be closed safely (0x{nativeResult.CloseStatus:X8})."));
+            if (!nativeResult.SignatureCountWithinLimit)
+                return Task.FromResult(Reject("EmbeddedSignatureCountExceeded",
+                    $"The package contains more than {MaxEmbeddedSignatures} embedded signatures; verification was stopped."));
 
             file.Position = 0;
             var afterHash = Convert.ToHexString(SHA256.HashData(file));
@@ -87,7 +93,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
     }
 
-    private static (int TrustStatus, int CloseStatus) VerifyNative(string path, SafeFileHandle fileHandle)
+    private static (int TrustStatus, int CloseStatus, bool SignatureCountWithinLimit) VerifyNative(
+        string path, SafeFileHandle fileHandle)
     {
         var fileInfo = new WinTrustFileInfo
         {
@@ -98,36 +105,80 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         };
         IntPtr fileInfoPointer = IntPtr.Zero;
         IntPtr dataPointer = IntPtr.Zero;
+        IntPtr signatureSettingsPointer = IntPtr.Zero;
         var fileInfoInitialized = false;
         try
         {
             fileInfoPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
             dataPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustData>());
+            signatureSettingsPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustSignatureSettings>());
             Marshal.StructureToPtr(fileInfo, fileInfoPointer, false);
             fileInfoInitialized = true;
-            Marshal.StructureToPtr(data, dataPointer, false);
-            var action = AuthenticodePolicy;
-            var status = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
 
-            // WinVerifyTrust writes hWVTStateData back into the native structure.
-            // Read it before issuing STATEACTION_CLOSE; otherwise overwriting the
-            // structure with the original managed value would lose the state handle.
-            data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
-            data.StateAction = StateActionClose;
-            Marshal.StructureToPtr(data, dataPointer, false);
-            var closeStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
-            return (status, closeStatus);
+            var initial = RunSignatureVerification(0, VerifySpecificSignature | GetSecondarySignatureCount);
+            if (initial.CloseStatus != 0 || initial.TrustStatus != 0)
+                return (initial.TrustStatus, initial.CloseStatus, true);
+            if (initial.SecondarySignatureCount + 1 > MaxEmbeddedSignatures)
+                return (0, 0, false);
+
+            for (uint signatureIndex = 1; signatureIndex <= initial.SecondarySignatureCount; signatureIndex++)
+            {
+                var secondary = RunSignatureVerification(signatureIndex, VerifySpecificSignature);
+                if (secondary.CloseStatus != 0 || secondary.TrustStatus != 0)
+                    return (secondary.TrustStatus, secondary.CloseStatus, true);
+            }
+
+            return (0, 0, true);
         }
         finally
         {
             if (fileInfoInitialized)
                 Marshal.DestroyStructure<WinTrustFileInfo>(fileInfoPointer);
+            if (signatureSettingsPointer != IntPtr.Zero)
+                Marshal.FreeHGlobal(signatureSettingsPointer);
             if (dataPointer != IntPtr.Zero)
                 Marshal.FreeHGlobal(dataPointer);
             if (fileInfoPointer != IntPtr.Zero)
                 Marshal.FreeHGlobal(fileInfoPointer);
         }
+
+        (int TrustStatus, int CloseStatus, uint SecondarySignatureCount) RunSignatureVerification(
+            uint signatureIndex, uint signatureFlags)
+        {
+            var settings = new WinTrustSignatureSettings
+            {
+                Size = (uint)Marshal.SizeOf<WinTrustSignatureSettings>(),
+                Index = signatureIndex,
+                Flags = signatureFlags
+            };
+            Marshal.StructureToPtr(settings, signatureSettingsPointer, false);
+
+            var data = new WinTrustData
+            {
+                Size = (uint)Marshal.SizeOf<WinTrustData>(),
+                UiChoice = UiChoiceNone,
+                RevocationChecks = RevokeWholeChain,
+                UnionChoice = ChoiceFile,
+                FileInfo = fileInfoPointer,
+                StateAction = StateActionVerify,
+                ProviderFlags = RevocationCheckChainExcludeRoot,
+                SignatureSettings = signatureSettingsPointer
+            };
+            Marshal.StructureToPtr(data, dataPointer, false);
+            var action = AuthenticodePolicy;
+            var status = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
+
+            // WinVerifyTrust writes hWVTStateData back into the native structure.
+            // Preserve it for STATEACTION_CLOSE before preparing the next signature.
+            data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
+            settings = Marshal.PtrToStructure<WinTrustSignatureSettings>(signatureSettingsPointer);
+            data.StateAction = StateActionClose;
+            Marshal.StructureToPtr(data, dataPointer, false);
+            var closeStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
+            return (status, closeStatus, settings.SecondarySignatures);
+        }
     }
+
 
     private static PackageSignatureVerificationResult Reject(string code, string message) =>
         new(false, false, code, message, null, null, null, DateTimeOffset.UtcNow);
@@ -157,6 +208,17 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         public uint ProviderFlags;
         public uint UiContext;
         public IntPtr SignatureSettings;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinTrustSignatureSettings
+    {
+        public uint Size;
+        public uint Index;
+        public uint Flags;
+        public uint SecondarySignatures;
+        public uint VerifiedSignatureIndex;
+        public IntPtr CryptoPolicy;
     }
 
     [DllImport("wintrust.dll", ExactSpelling = true, PreserveSig = true, SetLastError = false)]
