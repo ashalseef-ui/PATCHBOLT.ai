@@ -33,8 +33,6 @@ public static class ManualJobEndpoints
                 var type = request.Type == "OnlineScan" ? ManualJobType.OnlineScan : ManualJobType.OfflineScan;
                 var job = await jobs.CreateForCurrentInventoryAsync(type, actor,
                     request.Targets.Select(target => (target.Hostname, target.AdObjectGuid)).ToArray(), ct);
-                await audit.WriteAsync(actor, "Manual scan job queued",
-                    $"Job {job.Id}; type {job.Type}; targets {job.Targets.Count}. Queue record only; no endpoint contacted.", ct);
                 return Results.Accepted($"/api/jobs/{job.Id}", new
                 {
                     job.Id, type = job.Type.ToString(), state = job.State.ToString(),
