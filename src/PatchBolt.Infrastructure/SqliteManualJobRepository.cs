@@ -232,11 +232,17 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         return jobs;
     }
 
+    public Task<bool> TryTransitionAsync(
+        string id, ManualJobState expectedState, ManualJobState nextState,
+        string outcome, CancellationToken cancellationToken) =>
+        TryTransitionAsync(id, expectedState, nextState, "PatchBolt", outcome, cancellationToken);
+
     public async Task<bool> TryTransitionAsync(
         string id, ManualJobState expectedState, ManualJobState nextState,
-        string outcome, CancellationToken cancellationToken)
+        string actor, string outcome, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParseExact(id, "N", out _) ||
+        if (string.IsNullOrWhiteSpace(actor) || actor.Length > 256 ||
+            !Guid.TryParseExact(id, "N", out _) ||
             !ManualJobStateRules.CanTransition(expectedState, nextState))
             return false;
 
@@ -303,6 +309,21 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             targets.Parameters.AddWithValue("$id", id);
             await targets.ExecuteNonQueryAsync(cancellationToken);
         }
+
+        var action = nextState switch
+        {
+            ManualJobState.Cancelled => "Manual job cancelled",
+            ManualJobState.StopRequested => "Manual job stop requested",
+            ManualJobState.Running => "Manual job started",
+            ManualJobState.Done => "Manual job completed",
+            ManualJobState.Incomplete => "Manual job incomplete",
+            ManualJobState.Failed => "Manual job failed",
+            _ => "Manual job state changed"
+        };
+        await SqliteAuditTransactionWriter.InsertAsync(
+            connection, transaction, actor, action,
+            $"Job {id}; previous state {expectedState}; new state {nextState}. {outcome}",
+            DateTimeOffset.UtcNow, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return true;
