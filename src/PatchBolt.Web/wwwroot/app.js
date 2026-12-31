@@ -132,11 +132,6 @@ async function loadIdentityHistory(hostname) {
       for (const value of values) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
-      const integrityCell = document.createElement('td');
-      const verify = document.createElement('button');
-      verify.type = 'button'; verify.className = 'history-button'; verify.textContent = 'Recheck hash';
-      verify.addEventListener('click', () => verifyPackageIntegrity(artifact.id, verify));
-      integrityCell.append(verify); row.append(integrityCell);
       body.append(row);
     }
     if (!events.length) {
