@@ -328,6 +328,18 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
                     affectedTargets.Add((reader.GetString(0), Enum.Parse<ManualJobState>(reader.GetString(1))));
             }
 
+            // Only a queued job can bulk-cancel its untouched targets. Once a job
+            // has started, each target must independently confirm its terminal
+            // state; the final target transition will finalize the parent job.
+            if (affectedTargets.Count > 0 &&
+                (expectedState != ManualJobState.Queued ||
+                 nextState != ManualJobState.Cancelled ||
+                 affectedTargets.Any(target => target.PreviousState != ManualJobState.Queued)))
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                return false;
+            }
+
             await using (var targets = connection.CreateCommand())
             {
                 targets.Transaction = transaction;
