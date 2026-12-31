@@ -299,6 +299,79 @@ public sealed class ManualJobRepositoryTests
         finally { TryDelete(path); }
     }
 
+
+    [Fact]
+    public async Task Target_transition_is_isolated_audited_and_releases_only_its_endpoint_lock()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var firstGuid = Guid.NewGuid().ToString("D");
+            var secondGuid = Guid.NewGuid().ToString("D");
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, @"DOMAIN\\operator",
+                [("PC-TARGET-01", firstGuid), ("PC-TARGET-02", secondGuid)], CancellationToken.None);
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Running, @"DOMAIN\\operator", "Worker started.", CancellationToken.None));
+
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-TARGET-01",
+                ManualJobState.Queued, ManualJobState.Running, @"DOMAIN\\worker", "Scan started.",
+                CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-TARGET-01",
+                ManualJobState.Running, ManualJobState.Done, @"DOMAIN\\worker", "Scan verified.",
+                CancellationToken.None));
+
+            var loaded = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(loaded);
+            Assert.Equal(ManualJobState.Done, loaded!.Targets.Single(x => x.Hostname == "PC-TARGET-01").State);
+            Assert.Equal(ManualJobState.Queued, loaded.Targets.Single(x => x.Hostname == "PC-TARGET-02").State);
+
+            var next = await repository.CreateAsync(ManualJobType.OfflineScan, @"DOMAIN\\operator",
+                [("PC-TARGET-01", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            Assert.Equal(ManualJobState.Queued, next.State);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => repository.CreateAsync(
+                ManualJobType.OfflineScan, @"DOMAIN\\operator",
+                [("PC-TARGET-02", Guid.NewGuid().ToString("D"))], CancellationToken.None));
+
+            var audit = await new SqliteAuditReadRepository(path).GetRecentAsync(
+                10, @"DOMAIN\\worker", "Manual job target completed", CancellationToken.None);
+            Assert.Contains(audit, x => x.Outcome.Contains(job.Id) && x.Outcome.Contains("PC-TARGET-01"));
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
+    public async Task Target_transition_rolls_back_when_audit_insert_fails()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, @"DOMAIN\\operator",
+                [("PC-TARGET-AUDIT", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Running, @"DOMAIN\\operator", "Started.", CancellationToken.None));
+
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWrite, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var dropAudit = connection.CreateCommand();
+                dropAudit.CommandText = "DROP TABLE audit_events;";
+                await dropAudit.ExecuteNonQueryAsync();
+            }
+
+            await Assert.ThrowsAsync<SqliteException>(() => repository.TryTransitionTargetAsync(
+                job.Id, "PC-TARGET-AUDIT", ManualJobState.Queued, ManualJobState.Running,
+                @"DOMAIN\\worker", "Started.", CancellationToken.None));
+            var loaded = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.Equal(ManualJobState.Queued, Assert.Single(loaded!.Targets).State);
+        }
+        finally { TryDelete(path); }
+    }
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
 
