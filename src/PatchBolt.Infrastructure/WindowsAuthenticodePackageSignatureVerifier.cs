@@ -29,7 +29,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
         if (!OperatingSystem.IsWindows())
             return Task.FromResult(Reject("WindowsRequired", "Authenticode verification requires Windows."));
-        if (request.PackageExtension is not (".exe" or ".msi" or ".msp"))
+        if (!(request.PackageExtension.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+              request.PackageExtension.Equals(".msi", StringComparison.OrdinalIgnoreCase) ||
+              request.PackageExtension.Equals(".msp", StringComparison.OrdinalIgnoreCase)))
             return Task.FromResult(Reject("CatalogVerificationRequired",
                 "This package format requires a format-specific Windows catalog verification path."));
         if (!PackageArtifactRules.IsValidSha256(request.ExpectedSha256) || request.ExpectedSizeBytes <= 0)
@@ -76,7 +78,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                         CryptographicException or CryptographicException or
+                                         CryptographicException or
                                          ArgumentException or InvalidOperationException)
         {
             return Task.FromResult(Reject("VerificationError",
