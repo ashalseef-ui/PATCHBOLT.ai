@@ -523,6 +523,45 @@ public sealed class ManualJobRepositoryTests
         finally { TryDelete(path); }
     }
 
+    [Fact]
+    public async Task Mixed_success_and_cancellation_marks_parent_incomplete_and_releases_all_endpoint_locks()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\\\operator",
+                [("PC-MIXED-01", Guid.NewGuid().ToString("D")),
+                 ("PC-MIXED-02", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Running, "DOMAIN\\\\operator", "Worker started.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-MIXED-01",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\\\worker", "Target started.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-MIXED-01",
+                ManualJobState.Running, ManualJobState.Done, "DOMAIN\\\\worker", "Scan completed.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-MIXED-02",
+                ManualJobState.Queued, ManualJobState.Cancelled, "DOMAIN\\\\worker", "Target cancelled before start.", CancellationToken.None));
+
+            var completed = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(completed);
+            Assert.Equal(ManualJobState.Incomplete, completed.State);
+            Assert.NotNull(completed.FinishedUtc);
+            Assert.Equal(ManualJobState.Done, completed.Targets.Single(x => x.Hostname == "PC-MIXED-01").State);
+            Assert.Equal(ManualJobState.Cancelled, completed.Targets.Single(x => x.Hostname == "PC-MIXED-02").State);
+
+            var audit = await new SqliteAuditReadRepository(path).GetRecentAsync(
+                20, "DOMAIN\\\\worker", "Manual job incomplete", CancellationToken.None);
+            Assert.Contains(audit, entry => entry.Outcome.Contains(job.Id));
+
+            var reusable = await repository.CreateAsync(ManualJobType.OfflineScan, "DOMAIN\\\\operator",
+                [("PC-MIXED-01", Guid.NewGuid().ToString("D")),
+                 ("PC-MIXED-02", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            Assert.Equal(ManualJobState.Queued, reusable.State);
+        }
+        finally { TryDelete(path); }
+    }
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
 
