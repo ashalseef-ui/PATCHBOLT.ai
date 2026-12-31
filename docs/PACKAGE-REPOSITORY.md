@@ -112,6 +112,8 @@ The web host now registers an `IPackageSignatureVerifier` implementation for a f
 
 This is an initial verifier boundary, not a completed publisher approval workflow. It is not yet wired to a user-facing verification endpoint or persisted trust evidence; it does not apply the configured publisher allowlist; it enumerates and verifies each embedded signature individually with a 32-signature bound. Regression tests assert native structure sizes and pointer offsets for both x86 and x64 layouts. The standard suite does not invoke the native trust provider. These tests do not replace controlled signed EXE/MSI/MSP and dual-signature fixtures. Signer identity is intentionally withheld until controlled Windows integration work can bind the reported certificate to the exact signature accepted by the trust provider, including dual-signed samples and MSI/MSP samples. This verifier cannot change package state. No package state is changed by this service and every uploaded package remains Pending / not approved for deployment.
 
+The verifier now also checks `WINTRUST_SIGNATURE_SETTINGS.dwVerifiedSigIndex` after each successful native call and requires it to equal the requested `dwIndex` for the primary and every secondary signature. A mismatch is rejected before the trust result can be returned. This confirms the index Windows says it verified; it does not expose or establish the corresponding signer certificate. The regression suite asserts the field's native ABI offset, but only a controlled Windows fixture can exercise the live provider behavior.
+
 The current CI verifies compilation, fail-closed behavior, and native structure ABI layout assertions. It does not invoke the native trust provider in the standard test suite: a prior native integration test was removed from CI because trust-provider revocation checks could stall the runner. It does not prove a known-good trusted signature, a known-bad signature, revocation response, timestamp behavior, catalog membership, exact signer extraction, or operational behavior on the target IIS host. Controlled Windows integration testing is still required outside the standard CI path.
 
 Microsoft API references:
@@ -124,3 +126,18 @@ Additional signer-provider API references:
 - [Microsoft WTHelperProvDataFromStateData](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-wthelperprovdatafromstatedata)
 - [Microsoft WTHelperGetProvSignerFromChain](https://learn.microsoft.com/en-us/windows/desktop/api/Wintrust/nf-wintrust-wthelpergetprovsignerfromchain)
 - [Microsoft CryptCATAdminEnumCatalogFromHash](https://learn.microsoft.com/en-us/windows/desktop/api/mscat/nf-mscat-cryptcatadminenumcatalogfromhash)
+
+
+## Catalog verification implementation boundary
+
+Microsoft's catalog APIs provide a separate route for CAB/MSU-style catalog trust. The documented sequence includes acquiring a catalog administrator context with an explicit hash algorithm, calculating the package hash from the already-open file handle, enumerating catalogs containing that hash, obtaining the catalog path, and asking `WinVerifyTrust` to validate a catalog member through `WINTRUST_CATALOG_INFO` with `WTD_CHOICE_CATALOG`. The catalog structure carries both the catalog path and the member tag, plus the open member handle and calculated hash. A catalog being discoverable by hash is not itself a trust result: the implementation must prove that the exact member tag refers to the exact stored package bytes and that the catalog member trust call succeeds. It must also close all catalog and trust-provider contexts on every path.
+
+The Microsoft catalog sample demonstrates context acquisition, SHA-256 file hashing and catalog enumeration; it does not, by itself, demonstrate the complete `WINTRUST_CATALOG_INFO` member-verification call or a safe signer-certificate binding. That remaining work must be tested with controlled signed CAB/MSU fixtures, including absent members, mismatched tags, multiple matching catalogs, untrusted/revoked signers and changed-file scenarios. No catalog verification is enabled by this research note. CAB/MSU continue to return `CatalogVerificationRequired` and remain Pending.
+
+References:
+- [CryptCATAdminAcquireContext2](https://learn.microsoft.com/en-us/windows/win32/api/mscat/nf-mscat-cryptcatadminacquirecontext2)
+- [CryptCATAdminCalcHashFromFileHandle2](https://learn.microsoft.com/en-us/windows/win32/api/mscat/nf-mscat-cryptcatadmincalchashfromfilehandle2)
+- [CryptCATAdminEnumCatalogFromHash](https://learn.microsoft.com/en-us/windows/desktop/api/mscat/nf-mscat-cryptcatadminenumcatalogfromhash)
+- [WINTRUST_CATALOG_INFO](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_catalog_info)
+- [WINTRUST_DATA catalog choice](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_data)
+- [Microsoft Windows classic code-signing sample](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/Security/CodeSigning/cpp/codesigning.cpp)
