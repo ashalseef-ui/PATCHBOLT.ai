@@ -13,6 +13,37 @@ if (-not $ConfirmRestore) {
 }
 Import-Module WebAdministration
 
+
+function Get-CanonicalBoundaryPath {
+    param([Parameter(Mandatory)][string] $Path)
+
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetPathRoot($full)
+    if (-not [string]::IsNullOrEmpty($root) -and
+        [string]::Equals($full, $root, [StringComparison]::OrdinalIgnoreCase)) {
+        return $root
+    }
+    return $full.TrimEnd([char[]]@('\', '/'))
+}
+
+function Test-PathOverlap {
+    param(
+        [Parameter(Mandatory)][string] $First,
+        [Parameter(Mandatory)][string] $Second
+    )
+
+    $firstPath = Get-CanonicalBoundaryPath $First
+    $secondPath = Get-CanonicalBoundaryPath $Second
+    $firstPrefix = if ($firstPath.EndsWith('\') -or $firstPath.EndsWith('/')) { $firstPath } else { $firstPath + '\' }
+    $secondPrefix = if ($secondPath.EndsWith('\') -or $secondPath.EndsWith('/')) { $secondPath } else { $secondPath + '\' }
+
+    return (
+        [string]::Equals($firstPath, $secondPath, [StringComparison]::OrdinalIgnoreCase) -or
+        $firstPath.StartsWith($secondPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+        $secondPath.StartsWith($firstPrefix, [StringComparison]::OrdinalIgnoreCase)
+    )
+}
+
 $backup = [IO.Path]::GetFullPath($BackupDirectory)
 $data = [IO.Path]::GetFullPath($DataDirectory)
 $rollbackRoot = [IO.Path]::GetFullPath($RollbackRoot)
@@ -20,19 +51,13 @@ $manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw 'Backup manifest is missing.'
 }
-if ([string]::Equals($rollbackRoot.TrimEnd('\'), $data.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
-    $rollbackRoot.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
-    $data.StartsWith($rollbackRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+if (Test-PathOverlap -First $rollbackRoot -Second $data) {
     throw 'Rollback root and live data directory must not contain one another.'
 }
-if ([string]::Equals($backup.TrimEnd('\'), $data.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
-    $backup.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
-    $data.StartsWith($backup.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+if (Test-PathOverlap -First $backup -Second $data) {
     throw 'Backup source and live data directory must be separate and must not contain one another.'
 }
-if ([string]::Equals($rollbackRoot.TrimEnd('\'), $backup.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
-    $rollbackRoot.StartsWith($backup.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
-    $backup.StartsWith($rollbackRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+if (Test-PathOverlap -First $rollbackRoot -Second $backup) {
     throw 'Rollback root and backup source must be separate and must not contain one another.'
 }
 
