@@ -114,6 +114,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
             await using var connection = new SqliteConnection(_connectionString);
             await connection.OpenAsync(cancellationToken);
             await using var transaction = connection.BeginTransaction(deferred: false);
+            var inserted = false;
             await using (var insert = connection.CreateCommand())
             {
                 insert.Transaction = transaction;
@@ -133,7 +134,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
                 insert.Parameters.AddWithValue("$path", artifact.StoredRelativePath);
                 insert.Parameters.AddWithValue("$actor", artifact.ImportedBy);
                 insert.Parameters.AddWithValue("$imported", artifact.ImportedUtc.ToString("O"));
-                var inserted = await insert.ExecuteNonQueryAsync(cancellationToken) == 1;
+                inserted = await insert.ExecuteNonQueryAsync(cancellationToken) == 1;
             }
 
             await using var select = connection.CreateCommand();
