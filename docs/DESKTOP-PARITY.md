@@ -117,6 +117,37 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [x] Add IIS-stopped backup/restore scripts, SHA-256 backup manifests, pre-restore rollback copy, fail-closed pool behavior after failed restore, and Windows CI PowerShell syntax validation. Target-host restore drill remains open.
 - [ ] Keep secrets, credentials, real domain group names, server addresses and tokens out of source control and logs.
 
+## Additional enterprise process and feature gap review
+
+The desktop workflow checklist is necessary but not sufficient for a shared, multi-admin enterprise service. The following cross-cutting topics are explicit acceptance work and must not be assumed complete merely because the UI or API exists.
+
+### Platform security and access lifecycle
+- [ ] Define and test session lifetime, idle timeout, re-authentication for high-impact approvals, sign-out behaviour and concurrent-session handling under IIS Windows Authentication.
+- [ ] Review CSRF protections for every state-changing browser endpoint; verify same-site cookie policy, origin checks where applicable and anti-forgery enforcement.
+- [ ] Apply request validation, bounded payloads, upload quotas, safe error responses and abuse protection to every API, including expensive discovery/export operations.
+- [ ] Define role separation and least-privilege group ownership, periodic access recertification, emergency access and administrator offboarding.
+- [ ] Establish a secrets/certificate lifecycle: protected configuration, certificate renewal, service identity rotation and secret scanning in CI; never place secrets in repository or logs.
+- [ ] Define security patching and supported-runtime lifecycle for the PatchBolt host itself, including .NET and Windows Server updates.
+
+### Service reliability and data integrity
+- [ ] Define database concurrency, backup consistency, migration rollback and schema-upgrade procedures for a live shared service; test interrupted upgrades and recovery.
+- [ ] Define retention, archival and purge rules separately for inventory history, scan results, job output, package artifacts and audit records.
+- [ ] Define health/readiness, structured logs, metrics, correlation IDs, alert thresholds and operator runbooks for application, database, storage and worker failures.
+- [ ] Establish capacity tests for 500–2,000 endpoints, concurrent admins, large inventories, package uploads, audit growth and report exports; record measured limits.
+- [ ] Define disk-space exhaustion behaviour, repository quotas, orphan/partial upload recovery and safe cleanup without deleting active or unowned artifacts.
+- [ ] Define time synchronization requirements and UTC handling across IIS, database, endpoints and audit events; test clock skew and daylight-saving boundaries.
+- [ ] Define high-availability expectations, single-host failure behaviour, restore time/data-loss objectives and whether a warm standby is required. Do not imply HA if the deployment is single-host.
+
+### Enterprise change and support process
+- [ ] Define change records, maintenance windows as operator-entered context (not automatic scheduling), deployment communication, approval evidence and rollback ownership.
+- [ ] Define pilot cohort selection, success criteria, hold points, escalation path and explicit authorization to expand a rollout.
+- [ ] Define incident response for suspected package compromise, identity mismatch, unauthorized admin activity, EDR alert, partial deployment and cleanup failure.
+- [ ] Define support ownership, escalation contacts, operator training, version/release notes, upgrade/rollback procedure and known-issue communication.
+- [ ] Establish software supply-chain controls for PatchBolt releases: dependency inventory/SBOM, vulnerability scanning, reproducible build provenance, signed release artifacts and protected release permissions.
+- [ ] Define data classification and privacy boundaries for logged-on usernames, endpoint metadata, package contents and exported reports, including access and retention controls.
+
+These items are deliberately unchecked. They require implementation, review or target-environment evidence; documenting them does not count as acceptance.
+
 ## Web implementation acceptance gates
 
 1. **Foundation:** Windows authentication, role mapping, deny-by-default, central persistence, audit, inventory and authorization integration tests.
