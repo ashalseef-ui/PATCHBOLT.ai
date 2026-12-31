@@ -447,6 +447,8 @@ async function load() {
     byId('audit-nav').hidden = !currentSession.isAdministrator;
     byId('jobs-nav').hidden = !currentSession.canOperate;
     byId('packages-nav').hidden = !currentSession.canOperate;
+    byId('lifecycle-nav').hidden = !currentSession.isAdministrator;
+    byId('lifecycle').hidden = !currentSession.isAdministrator;
     byId('packages').hidden = !currentSession.canOperate;
     byId('jobs').hidden = !currentSession.canOperate;
     byId('audit').hidden = !currentSession.isAdministrator;
@@ -454,6 +456,7 @@ async function load() {
     if (currentSession.isAdministrator) await loadAudit();
     if (currentSession.canOperate) await loadJobs();
     if (currentSession.canOperate) await loadPackages();
+    if (currentSession.isAdministrator) await loadLifecycleCatalog();
     if (!currentSession.canView) {
       byId('discovery-message').textContent = 'Your account is authenticated but has no Viewer role. Ask a PatchBolt administrator for access.';
       return;
@@ -531,6 +534,67 @@ async function importSelected() {
     updateSelection();
   }
 }
+async function loadLifecycleCatalog() {
+  if (!currentSession?.isAdministrator) return;
+  const message = byId('lifecycle-message');
+  try {
+    const status = await json('/api/lifecycle-catalog/status');
+    const body = byId('lifecycle-status'); body.replaceChildren();
+    const activeAt = status.snapshotRetrievedUtc
+      ? new Date(status.snapshotRetrievedUtc).toISOString().replace('T',' ').replace('Z','')
+      : 'No active snapshot';
+    const lastAt = status.lastSyncCompletedUtc
+      ? new Date(status.lastSyncCompletedUtc).toISOString().replace('T',' ').replace('Z','')
+      : status.lastSyncStartedUtc
+        ? new Date(status.lastSyncStartedUtc).toISOString().replace('T',' ').replace('Z','') + ' · running'
+        : 'Never';
+    const values = [
+      activeAt,
+      status.recordCount ?? '—',
+      status.windowsRecordCount ?? '—',
+      lastAt,
+      status.lastSyncOutcome || 'Not synced',
+      status.sha256 ? status.sha256.slice(0, 16) + '…' : '—'
+    ];
+    const row = document.createElement('tr');
+    for (const value of values) {
+      const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell);
+    }
+    body.append(row);
+    if (status.hasActiveSnapshot) {
+      message.textContent = 'Last-known-good snapshot is active. ' + status.recordCount +
+        ' product/edition/release rows (' + status.windowsRecordCount + ' Windows rows). Retrieved ' +
+        activeAt + '. Source: ' + status.sourceUrl + '.';
+    } else {
+      message.textContent = 'No validated Microsoft snapshot is active. Existing AD-reported lifecycle values remain provisional; no endpoint scan or live OS verification is implied.';
+    }
+    if (status.lastSyncOutcome === 'Failed' || status.lastSyncOutcome === 'Cancelled') {
+      message.textContent += ' Latest sync ' + status.lastSyncOutcome.toLowerCase() + ': ' +
+        (status.lastSyncMessage || 'No additional details.') + ' The active snapshot was not replaced.';
+    } else if (status.lastSyncOutcome === 'Running') {
+      message.textContent += ' A sync is currently running.';
+    }
+  } catch (error) {
+    message.textContent = 'Unable to read lifecycle sync status: ' + error.message;
+  }
+}
+async function syncLifecycleCatalog() {
+  if (!currentSession?.isAdministrator) return;
+  const button = byId('sync-lifecycle');
+  const message = byId('lifecycle-message');
+  button.disabled = true; button.textContent = 'Syncing…';
+  message.textContent = 'Downloading the official Microsoft export, validating workbook schema and Windows coverage, then staging a database snapshot. The active snapshot will not change unless all checks pass.';
+  try {
+    await json('/api/lifecycle-catalog/sync', { method: 'POST' });
+    await loadLifecycleCatalog();
+    message.textContent = 'Microsoft lifecycle export validated and activated. ' + message.textContent;
+  } catch (error) {
+    message.textContent = 'Sync failed. The previous active snapshot, if any, was retained. ' + error.message;
+    await loadLifecycleCatalog();
+  } finally {
+    button.disabled = false; button.textContent = '↻ Sync from Microsoft';
+  }
+}
 async function loadAudit() {
   if (!currentSession?.isAdministrator) return;
   const message = byId('audit-message');
@@ -562,6 +626,7 @@ async function loadAudit() {
 byId('refresh-audit').addEventListener('click', loadAudit);
 byId('refresh-jobs').addEventListener('click', loadJobs);
 byId('refresh-packages').addEventListener('click', loadPackages);
+byId('sync-lifecycle').addEventListener('click', syncLifecycleCatalog);
 byId('package-upload').addEventListener('submit', uploadPackage);
 byId('close-identity-history').addEventListener('click', () => { byId('identity-history-panel').hidden = true; });
 byId('retire-identity').addEventListener('click', retireCurrentIdentity);
