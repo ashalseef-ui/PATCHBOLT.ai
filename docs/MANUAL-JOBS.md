@@ -51,6 +51,14 @@ Persisted states are `Queued`, `Running`, `StopRequested`, `Done`, `Incomplete`,
 
 The state and progress repository is a foundation, not an execution engine. A future worker must revalidate endpoint identity immediately before contact, check cancellation between operations, preserve per-target outcomes, verify remote task and temporary-file cleanup, and audit every transition. A queued record must never be interpreted as a completed scan.
 
+## Scan result and inventory update contract
+
+When real scan execution is implemented, a successful scan must produce a bounded, validated result tied to the job target and the independently verified endpoint identity. The result must include the endpoint-reported OS product name, edition, version and build needed for lifecycle assessment, plus collection time and evidence source.
+
+PatchBolt must assess lifecycle from those scan-reported facts and persist the facts and assessment as part of the successful scan result in the central database. Inventory and reports then read the latest successful persisted result. A later successful scan refreshes it; failed, incomplete or cancelled scans must not erase or replace the last successful result. A lifecycle ruleset change should permit central reassessment from stored OS facts without forcing a new endpoint scan, with assessment provenance updated.
+
+Keep AD discovery fields separate from scan-verified endpoint facts. AD data can seed discovery and provide a provisional display, but it must never be promoted to scan-verified status. Do not add a disconnected lifecycle subsystem ahead of the scan result pipeline; implement the minimum persistence and tests alongside that pipeline.
+
 ## Operational boundary
 
 Do not expose the host to the public internet. Use IIS Windows Authentication over HTTPS, configured domain group mappings, restricted service identity, protected SQLite directory ACLs, and the management VLAN. No production domain names, group names, credentials, or host details belong in source control.
