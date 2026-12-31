@@ -33,6 +33,17 @@ public sealed class EndpointIdentityProbeTests
     }
 
     [Fact]
+    public void Parser_requires_an_explicit_timezone_for_collection_timestamp()
+    {
+        Assert.Throws<FormatException>(() => EndpointIdentityProbeParser.Parse(
+            """{"schemaVersion":1,"computerName":"PC-01","domain":"example.test","collectedUtc":"2026-12-30T12:00:00"}"""));
+
+        var offset = EndpointIdentityProbeParser.Parse(
+            """{"schemaVersion":1,"computerName":"PC-01","domain":"example.test","collectedUtc":"2026-12-30T15:00:00+03:00"}""");
+        Assert.Equal(DateTimeOffset.Parse("2026-12-30T12:00:00Z"), offset.CollectedUtc);
+    }
+
+    [Fact]
     public void Parser_rejects_duplicate_property_names()
     {
         Assert.Throws<FormatException>(() => EndpointIdentityProbeParser.Parse(
