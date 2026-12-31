@@ -22,7 +22,8 @@ public sealed record EndpointPreflightFacts(
     bool PendingReboot,
     bool OnBattery,
     IReadOnlyList<string> DisabledRequiredServices,
-    IReadOnlyList<string> BusyServicingProcesses);
+    IReadOnlyList<string> BusyServicingProcesses,
+    string? OperatingSystem = null);
 
 public sealed record EndpointPreflightResult(
     EndpointPreflightDisposition Disposition,
@@ -40,6 +41,14 @@ public static class EndpointPreflightRules
         ArgumentNullException.ThrowIfNull(facts);
         ArgumentNullException.ThrowIfNull(facts.DisabledRequiredServices);
         ArgumentNullException.ThrowIfNull(facts.BusyServicingProcesses);
+
+        var operatingSystem = facts.OperatingSystem?.Trim();
+        if (string.IsNullOrWhiteSpace(operatingSystem) ||
+            operatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ||
+            operatingSystem.Contains("multi-session", StringComparison.OrdinalIgnoreCase) ||
+            operatingSystem.Contains("Virtual Desktops", StringComparison.OrdinalIgnoreCase))
+            return Blocked("ProtectedEndpointOsType",
+                "OS type is missing or identifies a server, multi-session or virtual-desktop system. Workstation-only deployment is required by default.");
 
         if (facts.OperatingRole != EndpointOperatingRole.Workstation)
             return Blocked("ProtectedEndpointRole",

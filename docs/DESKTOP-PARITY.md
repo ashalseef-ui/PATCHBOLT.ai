@@ -65,7 +65,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 
 ### Pre-deployment checks
 - [ ] Confirm endpoint identity before any remote write or install.
-- [x] Port and unit-test the pure preflight decision for pending reboot; remote fact collection and deployment enforcement remain open.
+- [x] Port and unit-test the pure preflight decision for pending reboot and server-like OS protection (Windows Server, multi-session and virtual-desktop types); missing OS type fails closed. Remote fact collection and deployment enforcement remain open.
 - [x] Port and unit-test the pure AC-power preflight decision; remote fact collection and deployment enforcement remain open.
 - [x] Port and unit-test the pure disabled-required-service preflight decision. Remote service inspection remains open and must remain read-only.
 - [x] Port and unit-test the pure active-servicing preflight decision. Remote process inspection remains open.

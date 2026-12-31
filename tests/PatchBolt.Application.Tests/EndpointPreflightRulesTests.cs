@@ -10,7 +10,7 @@ public sealed class EndpointPreflightRulesTests
         long? freeBytes = null) =>
         new(EndpointOperatingRole.Workstation,
             freeBytes ?? packageBytes * 3 + EndpointPreflightRules.AdditionalFreeSpaceBytes,
-            packageBytes, false, false, [], []);
+            packageBytes, false, false, [], [], "Windows 11 Enterprise");
 
     [Fact]
     public void Workstation_with_capacity_and_no_blockers_is_ready()
@@ -30,6 +30,21 @@ public sealed class EndpointPreflightRulesTests
         var result = EndpointPreflightRules.Evaluate(SafeFacts() with { OperatingRole = role });
         Assert.Equal(EndpointPreflightDisposition.Blocked, result.Disposition);
         Assert.Equal("ProtectedEndpointRole", result.Code);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Windows Server 2025")]
+    [InlineData("Windows 11 Enterprise multi-session")]
+    [InlineData("Windows 11 Enterprise Virtual Desktops")]
+    public void Missing_or_server_like_os_types_are_blocked(string? operatingSystem)
+    {
+        var result = EndpointPreflightRules.Evaluate(
+            SafeFacts() with { OperatingSystem = operatingSystem });
+
+        Assert.Equal(EndpointPreflightDisposition.Blocked, result.Disposition);
+        Assert.Equal("ProtectedEndpointOsType", result.Code);
     }
 
     [Fact]
