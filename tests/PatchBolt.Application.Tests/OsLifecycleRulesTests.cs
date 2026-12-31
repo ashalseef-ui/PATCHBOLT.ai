@@ -70,6 +70,40 @@ public sealed class OsLifecycleRulesTests
         Assert.Equal(OsLifecycleStatus.EndOfSupport, afterEsu.Status);
     }
 
+    [Theory]
+    [InlineData("Windows 10 Enterprise LTSC 2021", "19044", "2027-01-12", OsLifecycleStatus.Supported)]
+    [InlineData("Windows 10 IoT Enterprise LTSC 2021", "19044", "2032-01-13", OsLifecycleStatus.Supported)]
+    [InlineData("Windows 10 Enterprise LTSC 2019", "17763", "2029-01-09", OsLifecycleStatus.Supported)]
+    public void Windows_10_ltsc_releases_use_exact_product_build_and_end_date(
+        string os, string build, string endDate, OsLifecycleStatus expected)
+    {
+        var result = OsLifecycleRules.Assess(os, build, CurrentDate);
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(DateOnly.Parse(endDate), result.SupportEndDate);
+    }
+
+    [Fact]
+    public void Windows_10_2016_ltsb_reports_esu_as_unverified()
+    {
+        var result = OsLifecycleRules.Assess(
+            "Windows 10 Enterprise 2016 LTSB", "14393", CurrentDate);
+
+        Assert.Equal(OsLifecycleStatus.ExtendedSecurityUpdatesUnverified, result.Status);
+        Assert.Equal(new DateOnly(2029, 10, 9), result.SupportEndDate);
+        Assert.Contains("enrollment and entitlement are not verified", result.Message);
+    }
+
+    [Theory]
+    [InlineData("Windows 10 Enterprise LTSC 2021", "17763")]
+    [InlineData("Windows 10 IoT Enterprise LTSC 2021", "19045")]
+    [InlineData("Windows 10 Enterprise LTSC 2019", "19044")]
+    [InlineData("Windows 10 Enterprise LTSC 2016", "14393")]
+    public void Windows_10_ltsc_product_build_mismatch_requires_special_review(string os, string build)
+    {
+        Assert.Equal(OsLifecycleStatus.SpecialLifecycleReview,
+            OsLifecycleRules.Assess(os, build, CurrentDate).Status);
+    }
+
     [Fact]
     public void Windows_10_base_support_end_does_not_assume_esu_enrollment()
     {
