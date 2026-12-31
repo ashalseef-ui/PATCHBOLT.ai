@@ -39,6 +39,11 @@ public sealed class SqliteLifecycleCatalogStore
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
+            UPDATE lifecycle_sync_runs
+            SET completed_utc = $started, outcome = 'Failed',
+                message = 'Previous sync was interrupted before completion.'
+            WHERE outcome = 'Running';
+
             INSERT INTO lifecycle_sync_runs(id, started_utc, outcome, source_url, message)
             VALUES ($id, $started, 'Running', $source, 'Download and validation in progress.');
             """;
