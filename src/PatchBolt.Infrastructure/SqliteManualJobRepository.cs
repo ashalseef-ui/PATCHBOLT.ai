@@ -265,6 +265,26 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             return false;
         }
 
+        // A job may be marked Done only after every endpoint has independently
+        // reached Done. Never convert queued or unfinished targets into success.
+        if (nextState == ManualJobState.Done)
+        {
+            await using var unfinished = connection.CreateCommand();
+            unfinished.Transaction = transaction;
+            unfinished.CommandText = """
+                SELECT COUNT(*)
+                FROM manual_job_targets
+                WHERE job_id = $id AND state <> 'Done';
+                """;
+            unfinished.Parameters.AddWithValue("$id", id);
+            var unfinishedCount = Convert.ToInt64(await unfinished.ExecuteScalarAsync(cancellationToken));
+            if (unfinishedCount != 0)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                return false;
+            }
+        }
+
         var now = DateTimeOffset.UtcNow.ToString("O");
         var terminal = ManualJobStateRules.IsTerminal(nextState);
         await using (var update = connection.CreateCommand())
