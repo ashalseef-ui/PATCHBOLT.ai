@@ -504,7 +504,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
                 completeJob.Parameters.AddWithValue("$expected", jobState);
                 if (await completeJob.ExecuteNonQueryAsync(cancellationToken) == 1)
                 {
-                    var action = finalState switch
+                    var parentAction = finalState switch
                     {
                         ManualJobState.Done => "Manual job completed",
                         ManualJobState.Cancelled => "Manual job cancelled",
@@ -512,7 +512,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
                         _ => "Manual job incomplete"
                     };
                     await SqliteAuditTransactionWriter.InsertAsync(
-                        connection, transaction, actor, action,
+                        connection, transaction, actor, parentAction,
                         $"Job {jobId}; previous state {jobState}; new state {finalState}. {finalOutcome}",
                         now, cancellationToken);
                 }
