@@ -1,5 +1,5 @@
+using Xunit;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
@@ -113,7 +113,7 @@ internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Pro
         {
             services.AddAuthentication(options =>
             {
-                options.DefaultAuthenticateScheme = TestAuthenticationHandler.Scheme;
+                options.DefaultAuthenticateScheme = TestAuthenticationHandler.SchemeName;
                 options.DefaultChallengeScheme = TestAuthenticationHandler.Scheme;
                 options.DefaultForbidScheme = TestAuthenticationHandler.Scheme;
             }).AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(
@@ -147,7 +147,7 @@ internal sealed class TestAuthenticationHandler(
     System.Text.Encodings.Web.UrlEncoder encoder)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    public const string Scheme = "PatchBoltIntegrationTest";
+    public const string SchemeName = "PatchBoltIntegrationTest";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -160,8 +160,8 @@ internal sealed class TestAuthenticationHandler(
             new Claim(ClaimTypes.Name, userName.ToString()),
             new Claim("role", role)
         };
-        var identity = new ClaimsIdentity(claims, Scheme);
-        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme);
+        var identity = new ClaimsIdentity(claims, SchemeName);
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName);
         return Task.FromResult(AuthenticateResult.Success(ticket));
     }
 }
