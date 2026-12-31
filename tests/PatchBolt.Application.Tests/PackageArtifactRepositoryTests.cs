@@ -69,7 +69,7 @@ public sealed class PackageArtifactRepositoryTests
             Assert.Single(await repository.GetRecentAsync(100, CancellationToken.None));
 
             var audit = await new SqliteAuditReadRepository(database)
-                .GetRecentAsync(10, @"DOMAIN\\operator", "Package artifact stored", CancellationToken.None);
+                .GetRecentAsync(10, @"DOMAIN\operator", "Package artifact stored", CancellationToken.None);
             Assert.Single(audit);
             Assert.Contains(hash, audit[0].Outcome);
         }
