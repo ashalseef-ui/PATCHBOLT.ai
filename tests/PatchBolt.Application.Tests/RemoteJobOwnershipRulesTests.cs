@@ -13,11 +13,11 @@ public sealed class RemoteJobOwnershipRulesTests
         var name = RemoteJobOwnershipRules.CreateTaskName("identity-probe", JobId);
 
         Assert.Equal("PatchBolt_identity-probe_0123456789abcdef0123456789abcdef", name);
-        Assert.True(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", name, RemoteJobOwnershipRules.TaskRegistrationMarker));
-        Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", name, "other marker"));
-        Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", "PatchBolt_legacy_0123456789ab", RemoteJobOwnershipRules.TaskRegistrationMarker));
+        Assert.True(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", name, RemoteJobOwnershipRules.TaskRegistrationMarker, name));
+        Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", name, "other marker", name));
+        Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", "PatchBolt_legacy_0123456789ab", RemoteJobOwnershipRules.TaskRegistrationMarker, name));
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateTaskName("legacy", JobId));
-        Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", "PatchBolt_scan_0123456789ABCDEF0123456789ABCDEF", RemoteJobOwnershipRules.TaskRegistrationMarker));
+        Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", "PatchBolt_scan_0123456789abcdef0123456789abcdef", RemoteJobOwnershipRules.TaskRegistrationMarker, name));
     }
 
     [Fact]
