@@ -28,7 +28,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add administrator-only manual Microsoft Product Lifecycle export sync and validated XLSX upload fallback, with atomic snapshot activation and last-known-good preservation (manual only; no scheduler).
 - [ ] Require every actual scan execution to refresh the Microsoft lifecycle catalogue first. If online refresh fails, require a fresh administrator-uploaded official export; block scanning if neither succeeds. Do not silently use a stale snapshot.
 - [x] Port desktop patch outcome/verification semantics and concurrent failure-brake threshold rules into tested UI-independent application services.
-- [x] Port desktop endpoint preflight decision rules into pure, tested application services (server/DC/unknown role protection, pending reboot, battery, disabled services, active servicing and disk capacity).
+- [x] Port desktop endpoint preflight decision rules into pure, tested application services (server/DC/unknown role protection, missing/server/multi-session/virtual-desktop OS protection, pending reboot, battery, disabled services, active servicing and disk capacity).
 - [x] Port desktop installer retry, exit-code, required-update failure-brake, Windows checkpoint, multi-file not-applicable aggregation and operator-safe failure diagnostics (CI verified).
 - [x] Add fail-closed manual deployment approval and pilot gate rules, including independent approver identity and self-approval prevention (unit tests and Windows CI verified; rules remain unintegrated and do not enable deployment).
 
