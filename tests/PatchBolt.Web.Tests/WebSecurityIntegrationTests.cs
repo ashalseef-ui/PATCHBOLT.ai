@@ -88,6 +88,7 @@ public sealed class WebSecurityIntegrationTests
     [InlineData("DELETE", "/api/inventory/views/missing-view")]
     [InlineData("POST", "/api/inventory/retire-identity")]
     [InlineData("POST", "/api/inventory/import")]
+    [InlineData("POST", "/api/lifecycle-catalog/sync")]
     public async Task Every_state_changing_api_route_rejects_missing_token(string method, string path)
     {
         using var factory = new PatchBoltWebApplicationFactory();
@@ -97,6 +98,23 @@ public sealed class WebSecurityIntegrationTests
         using var response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+
+    [Fact]
+    public async Task Lifecycle_catalog_status_is_administrator_only_and_starts_without_an_active_snapshot()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var administrator = factory.CreateAdministratorClient();
+        using var viewer = factory.CreateViewerClient();
+
+        using var adminResponse = await administrator.GetAsync("/api/lifecycle-catalog/status");
+        Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
+        using var statusJson = JsonDocument.Parse(await adminResponse.Content.ReadAsStringAsync());
+        Assert.False(statusJson.RootElement.GetProperty("hasActiveSnapshot").GetBoolean());
+
+        using var viewerResponse = await viewer.GetAsync("/api/lifecycle-catalog/status");
+        Assert.Equal(HttpStatusCode.Forbidden, viewerResponse.StatusCode);
     }
 
     [Fact]
