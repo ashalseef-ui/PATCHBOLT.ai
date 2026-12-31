@@ -66,7 +66,7 @@ async function loadDevices() {
   const body = byId('devices'); body.replaceChildren();
   if (!devices.length) {
     const row = document.createElement('tr'), cell = document.createElement('td');
-    cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
+    cell.colSpan = 8; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
     row.append(cell); body.append(row); return;
   }
   const groupBy = byId('inventory-group').value;
@@ -86,13 +86,22 @@ async function loadDevices() {
       const groupRow = document.createElement('tr');
       groupRow.className = 'inventory-group-row';
       const groupCell = document.createElement('td');
-      groupCell.colSpan = 7;
+      groupCell.colSpan = 8;
       groupCell.textContent = groupName + ' · ' + grouped.get(groupName).length + ' endpoint(s)';
       groupRow.append(groupCell); body.append(groupRow);
     }
     for (const device of grouped.get(groupName)) {
       const row = document.createElement('tr');
-      for (const value of [device.hostname, device.role || 'Unknown', device.operatingSystemVersion ? device.operatingSystem + ' · ' + device.operatingSystemVersion : device.operatingSystem, device.ipAddress, device.status,
+      for (const value of [device.hostname, device.role || 'Unknown', device.operatingSystemVersion ? device.operatingSystem + ' · ' + device.operatingSystemVersion : device.operatingSystem]) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      const lifecycleCell = document.createElement('td');
+      const lifecycleDate = device.lifecycleSupportEndDate ? ' · through ' + device.lifecycleSupportEndDate : '';
+      lifecycleCell.textContent = (device.lifecycleStatus || 'Unknown') + lifecycleDate;
+      lifecycleCell.title = (device.lifecycleMessage || 'Lifecycle assessment unavailable') + ' ' +
+        (device.lifecycleEvidence || 'Based on AD-reported OS data; live endpoint verification is pending.');
+      row.append(lifecycleCell);
+      for (const value of [device.ipAddress, device.status,
         device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
