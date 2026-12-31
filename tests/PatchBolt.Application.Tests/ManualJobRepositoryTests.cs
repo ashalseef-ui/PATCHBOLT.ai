@@ -86,8 +86,8 @@ public sealed class ManualJobRepositoryTests
             Assert.Contains(targetFinalizationAudit, entry =>
                 entry.Outcome.Contains(created.Id) &&
                 entry.Outcome.Contains("PC-01") &&
-                entry.Outcome.Contains("StopRequested") &&
-                entry.Outcome.Contains("Cancelled"));
+                entry.Outcome.Contains("previous state Queued") &&
+                entry.Outcome.Contains("new state Cancelled"));
 
             var next = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
                 [("PC-01", Guid.NewGuid().ToString("D"))], CancellationToken.None);
