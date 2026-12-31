@@ -207,14 +207,21 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         var usages = new OidCollection { new("1.3.6.1.5.5.7.3.3") };
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(usages, true));
-        using var generated = request.CreateSelfSigned(
+        var serial = RandomNumberGenerator.GetBytes(16);
+        serial[0] &= 0x7F;
+        using var publicCertificate = request.Create(
+            request.SubjectName,
+            X509SignatureGenerator.CreateForRSA(key, RSASignaturePadding.Pkcs1),
             DateTimeOffset.UtcNow.AddMinutes(-5),
-            DateTimeOffset.UtcNow.AddDays(2));
-        return new X509Certificate2(generated.Export(X509ContentType.Pfx));
+            DateTimeOffset.UtcNow.AddDays(2),
+            serial);
+        return publicCertificate.CopyWithPrivateKey(key);
     }
 
     private static void TrustForCurrentUser(X509Certificate2 certificate, ICollection<string> thumbprints)
     {
+        // Record first so cleanup still runs if adding to the second store fails.
+        thumbprints.Add(certificate.Thumbprint);
         using var publicCertificate = new X509Certificate2(certificate.RawData);
         foreach (var storeName in new[] { StoreName.Root, StoreName.TrustedPublisher })
         {
@@ -222,7 +229,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
             store.Open(OpenFlags.ReadWrite);
             store.Add(publicCertificate);
         }
-        thumbprints.Add(certificate.Thumbprint);
     }
 
     private static void RemoveCurrentUserTrust(IEnumerable<string> thumbprints)
