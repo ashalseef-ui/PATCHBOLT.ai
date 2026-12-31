@@ -42,8 +42,8 @@ public sealed class SqliteSavedInventoryViewRepository : ISavedInventoryViewRepo
                 new DeviceFilter(reader.GetString(3), reader.GetString(4), reader.GetString(5),
                     reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetString(9), reader.GetString(10),
                     reader.GetString(11), reader.GetString(12), reader.GetString(13)),
-                DateTimeOffset.Parse(reader.GetString(11), System.Globalization.CultureInfo.InvariantCulture),
-                DateTimeOffset.Parse(reader.GetString(12), System.Globalization.CultureInfo.InvariantCulture)));
+                DateTimeOffset.Parse(reader.GetString(14), System.Globalization.CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(reader.GetString(15), System.Globalization.CultureInfo.InvariantCulture)));
         }
         return views;
     }
