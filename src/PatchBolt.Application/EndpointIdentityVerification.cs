@@ -47,6 +47,10 @@ public sealed class EndpointIdentityVerificationService
                 "Active Directory returned a different computer name for the requested hostname.",
                 currentDirectoryIdentity.AdObjectGuid, null, null);
 
+        if (string.IsNullOrWhiteSpace(currentDirectoryIdentity.Domain))
+            return new(name, EndpointIdentityDecision.Unverifiable,
+                "Active Directory did not provide a trustworthy domain value.", currentDirectoryIdentity.AdObjectGuid, null, null);
+
         if (!Guid.TryParse(currentDirectoryIdentity.AdObjectGuid, out var currentGuid))
             return new(name, EndpointIdentityDecision.Unverifiable,
                 "Active Directory returned an invalid object GUID.", null, null, null);
