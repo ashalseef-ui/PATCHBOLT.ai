@@ -15,6 +15,18 @@ Lifecycle matching must use current information obtained online from authoritati
 - Windows Server 2012 ESU end: https://learn.microsoft.com/en-us/windows/release-health/status-windows-server-2012
 - Extended Security Updates dates: https://learn.microsoft.com/en-us/lifecycle/faq/extended-security-updates
 
+## Microsoft lifecycle source assessment (2027-01-01)
+
+Use Microsoft's published Product Lifecycle Export as the primary machine-ingestion source for product, edition, release and support dates. Microsoft documents a row per product/edition/release combination and fields for support policy, start date, mainstream/extended end dates, retirement date, release start/end dates and documentation URL:
+https://learn.microsoft.com/en-us/lifecycle/products/export/
+https://learn.microsoft.com/en-us/lifecycle/products/export/guidance
+
+The export is an XLSX download, not a documented REST API. Microsoft does not publish a freshness SLA or change notification contract for this export in the reviewed documentation. Treat each successful download as a dated source snapshot, validate its structure and required fields before activation, and retain the last known-good snapshot if retrieval or validation fails. Do not assume the export contains OS build numbers: it describes product/edition/release lifecycle rows. Build-to-release matching must be separately grounded in Microsoft's published Windows release information.
+
+Microsoft Graph's Windows Updates product/edition/servicing-period resources expose useful Windows-specific lifecycle fields, including product friendly names, edition names and servicing end dates. However, Microsoft explicitly marks these endpoints as beta and says beta APIs are not supported for production applications. Do not make PatchBolt's production lifecycle assessment depend on that beta API. It may be used for non-production research or comparison only, with the limitation visible.
+
+Do not scrape undocumented internal website endpoints or rely on third-party lifecycle APIs as the authority. If Microsoft's published export cannot confidently cover a product or edition, retain the last verified assessment or return Unknown/SpecialLifecycleReview and expose the source limitation. A refresh must be centrally performed and reused across endpoint scans; it must not create one Microsoft request per endpoint.
+
 A lifecycle assessment is advisory metadata. Unknown or special lifecycle cases must never be presented as confirmed supported.
 
 ## Agreed scan-to-inventory workflow
