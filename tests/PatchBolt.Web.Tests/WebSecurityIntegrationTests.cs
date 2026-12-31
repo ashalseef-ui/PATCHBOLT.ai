@@ -203,6 +203,44 @@ public sealed class WebSecurityIntegrationTests
     }
 
     [Fact]
+    public async Task Operator_stop_request_does_not_mark_running_target_cancelled()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        var created = await jobs.CreateAsync(ManualJobType.OnlineScan, "integration-test",
+            [("PC-STOP-REQUEST", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+        Assert.True(await jobs.TryTransitionAsync(created.Id, ManualJobState.Queued,
+            ManualJobState.Running, "integration-test", "Worker started job.", CancellationToken.None));
+        Assert.True(await jobs.TryTransitionTargetAsync(created.Id, "PC-STOP-REQUEST",
+            ManualJobState.Queued, ManualJobState.Running, "integration-test",
+            "Worker started target.", CancellationToken.None));
+
+        using var tokenResponse = await client.GetAsync("/api/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
+
+        using var stopRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
+        stopRequest.Headers.Add("RequestVerificationToken", requestToken);
+        using var response = await client.SendAsync(stopRequest);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var responseJson = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("StopRequested", responseJson.RootElement.GetProperty("state").GetString());
+
+        var persisted = await jobs.GetAsync(created.Id, CancellationToken.None);
+        Assert.NotNull(persisted);
+        Assert.Equal(ManualJobState.StopRequested, persisted.State);
+        Assert.Equal(ManualJobState.Running, Assert.Single(persisted.Targets).State);
+
+        using var duplicateRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
+        duplicateRequest.Headers.Add("RequestVerificationToken", requestToken);
+        using var duplicate = await client.SendAsync(duplicateRequest);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+    }
+
+    [Fact]
     public async Task Administrator_can_read_and_cancel_another_operators_queued_job_through_http()
     {
         using var factory = new PatchBoltWebApplicationFactory();
