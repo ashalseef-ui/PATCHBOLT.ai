@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using PatchBolt.Application;
 using Xunit;
 
@@ -111,11 +112,11 @@ public sealed class EndpointScanResultParserTests
     [Fact]
     public void Normalizes_collection_time_to_utc_and_allows_policy_to_be_absent()
     {
-        var payload = ValidPayload.Replace("\"updatePolicy\": {", "\"updatePolicy\": null", StringComparison.Ordinal);
-        payload = payload.Replace("\"collectedUtc\": \"2027-01-01T10:00:00Z\"",
-            "\"collectedUtc\": \"2027-01-01T13:00:00+03:00\"", StringComparison.Ordinal);
+        var payload = JsonNode.Parse(ValidPayload)!.AsObject();
+        payload.Remove("updatePolicy");
+        payload["collectedUtc"] = "2027-01-01T13:00:00+03:00";
 
-        var result = EndpointScanResultParser.Parse(payload);
+        var result = EndpointScanResultParser.Parse(payload.ToJsonString());
 
         Assert.Equal(DateTimeOffset.Parse("2027-01-01T10:00:00Z"), result.CollectedUtc);
         Assert.Null(result.UpdatePolicy);
