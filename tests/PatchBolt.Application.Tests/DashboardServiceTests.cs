@@ -86,6 +86,49 @@ public sealed class DashboardServiceTests
         Assert.Same(filter, repository.LastFilter);
     }
 
+
+    [Fact]
+    public async Task Inventory_uses_active_catalogue_for_exact_windows_client_match()
+    {
+        var catalog = new FakeLifecycleCatalogReader(
+            new LifecycleCatalogEntry("Windows 11", "Enterprise", "24H2", "Fixed",
+                null, new DateOnly(2027, 10, 12), null, null),
+            new LifecycleCatalogEntry("Windows 11", "Pro", "24H2", "Fixed",
+                null, new DateOnly(2026, 10, 13), null, null));
+        var service = new DashboardService(new FakeDeviceRepository(
+            new Device("PC-ENT", "Windows 11 Enterprise", "", "", "Unknown", null,
+                OperatingSystemVersion: "10.0 (26100)"),
+            new Device("PC-PRO", "Windows 11 Pro", "", "", "Unknown", null,
+                OperatingSystemVersion: "10.0 (26100)")), catalog);
+
+        var result = await service.GetDevicesAsync(new DeviceFilter(), CancellationToken.None);
+
+        Assert.Equal(new DateOnly(2027, 10, 12), Assert.Single(result, x => x.Hostname == "PC-ENT").LifecycleSupportEndDate);
+        Assert.Equal(new DateOnly(2026, 10, 13), Assert.Single(result, x => x.Hostname == "PC-PRO").LifecycleSupportEndDate);
+    }
+
+    [Fact]
+    public async Task Inventory_marks_unmatched_active_catalogue_record_for_review_instead_of_using_old_rule()
+    {
+        var catalog = new FakeLifecycleCatalogReader(
+            new LifecycleCatalogEntry("Windows 11", "Enterprise", "24H2", "Fixed",
+                null, new DateOnly(2027, 10, 12), null, null));
+        var service = new DashboardService(new FakeDeviceRepository(
+            new Device("PC-UNKNOWN", "Windows 11 Enterprise", "", "", "Unknown", null,
+                OperatingSystemVersion: "10.0 (99999)")), catalog);
+
+        var result = await service.GetDevicesAsync(new DeviceFilter(), CancellationToken.None);
+
+        Assert.Equal("SpecialLifecycleReview", Assert.Single(result).LifecycleStatus);
+        Assert.Contains("build-to-release mapping is not recognized", result[0].LifecycleMessage);
+    }
+
+    private sealed class FakeLifecycleCatalogReader(params LifecycleCatalogEntry[] records) : ILifecycleCatalogReader
+    {
+        public Task<IReadOnlyList<LifecycleCatalogEntry>?> GetActiveRecordsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<LifecycleCatalogEntry>?>(records);
+    }
+
     private sealed class FakeDeviceRepository(params Device[] items) : IDeviceReadRepository
     {
         public DeviceFilter? LastFilter { get; private set; }
