@@ -47,13 +47,9 @@ Set `PatchBolt:PackageDirectory` to a dedicated data volume where practical. Gra
 
 The repository uses a filesystem content store and SQLite metadata, so a crash can occur between moving verified bytes into the content-addressed directory and committing the metadata row. The upload staging file is removed in the normal exception/cancellation path, but process termination can leave a staging file; a metadata transaction failure after the content move can leave an unreferenced content file. These cases must be treated as recoverable storage states, not silently ignored.
 
-Before production use, implement an administrator-visible, read-only repository reconciliation report that:
-- identifies stale `.staging/*.part` files by age and active-upload ownership;
-- identifies content-addressed files with no matching database record;
-- identifies database records whose content is missing, has the wrong size or fails SHA-256 verification;
-- verifies every candidate remains inside the configured repository root and rejects reparse points;
-- records the scan time, counts, exact artifact IDs or safe relative paths, and any access/IO errors in the audit log;
-- never deletes, moves, overwrites or adopts files during the report.
+The read-only report is now available to Administrators at `GET /api/packages/reconciliation`. It reports the scan time, database/content/staging counts, volume free/total capacity when available, and findings for malformed metadata digests/paths, missing content, size/hash mismatches, changing files, orphaned content, staging files and scan/access errors. The scan is bounded to 10,000 findings and marks an incomplete scan when the bound is reached. It checks paths against the configured root and rejects reparse points; findings contain safe relative paths and artifact IDs where applicable. The endpoint writes a summary audit event. It never deletes, moves, overwrites or adopts files.
+
+Staging files older than 24 hours are labelled `StagingOlderThan24Hours`, but the current platform has no upload lease, so age alone cannot prove that an upload is inactive. Recent staging files are reported separately. Neither classification authorizes cleanup. The report is read-only and is not yet a capacity forecast or an active-upload ownership proof.
 
 A separate cleanup operation may be considered only after the read-only report is proven reliable. It must require Administrator authorization, a fresh second check, a conservative age threshold, no active upload/verification lease, a database-reference recheck immediately before deletion, exact-path ownership checks and an audit record. Unknown files, ambiguous states, access errors and recent files must be retained. Do not automatically adopt orphaned bytes as trusted package metadata. Re-upload and re-verify through the normal path instead.
 
