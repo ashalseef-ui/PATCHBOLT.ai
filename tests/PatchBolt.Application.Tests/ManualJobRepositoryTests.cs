@@ -70,10 +70,14 @@ public sealed class ManualJobRepositoryTests
                 ManualJobState.Running, "Started", CancellationToken.None));
             Assert.False(await repository.TryTransitionAsync(created.Id, ManualJobState.Queued,
                 ManualJobState.Cancelled, "Stale state", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(created.Id, "PC-01",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\worker", "Scan started.", CancellationToken.None));
             Assert.True(await repository.TryTransitionAsync(created.Id, ManualJobState.Running,
                 ManualJobState.StopRequested, "Operator requested stop", CancellationToken.None));
-            Assert.True(await repository.TryTransitionAsync(created.Id, ManualJobState.StopRequested,
-                ManualJobState.Cancelled, "Stopped and confirmed", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(created.Id, "PC-01",
+                ManualJobState.Running, ManualJobState.StopRequested, "DOMAIN\\worker", "Stop requested.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(created.Id, "PC-01",
+                ManualJobState.StopRequested, ManualJobState.Cancelled, "DOMAIN\\worker", "Stop confirmed.", CancellationToken.None));
 
             var loaded = await repository.GetAsync(created.Id, CancellationToken.None);
             Assert.NotNull(loaded);
@@ -82,11 +86,11 @@ public sealed class ManualJobRepositoryTests
             Assert.NotNull(loaded.FinishedUtc);
             Assert.Equal(ManualJobState.Cancelled, Assert.Single(loaded.Targets).State);
             var targetFinalizationAudit = await new SqliteAuditReadRepository(path).GetRecentAsync(
-                10, "PatchBolt", "Manual job target finalized", CancellationToken.None);
+                10, "DOMAIN\\worker", "Manual job target cancelled", CancellationToken.None);
             Assert.Contains(targetFinalizationAudit, entry =>
                 entry.Outcome.Contains(created.Id) &&
                 entry.Outcome.Contains("PC-01") &&
-                entry.Outcome.Contains("previous state Queued") &&
+                entry.Outcome.Contains("previous state StopRequested") &&
                 entry.Outcome.Contains("new state Cancelled"));
 
             var next = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
