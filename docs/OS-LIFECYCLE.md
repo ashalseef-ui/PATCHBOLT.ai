@@ -16,3 +16,9 @@ These dates are maintained as a reviewed ruleset, not an automatic Microsoft fee
 - Extended Security Updates dates: https://learn.microsoft.com/en-us/lifecycle/faq/extended-security-updates
 
 A lifecycle assessment is advisory metadata until scan collection and reporting are wired to it. Unknown or special lifecycle cases must never be presented as confirmed supported.
+
+## Inventory presentation
+
+Inventory API responses now include an advisory lifecycle assessment, and the inventory table and CSV export display its status, support-end date (when known), explanation, and evidence note. The assessment uses the OS product string and numeric build recorded during AD discovery. Windows client build extraction accepts the AD version forms `10.0 (26100)` and a plain five-digit build; unrecognized values remain Unknown. Server rules currently classify by recorded server product family.
+
+The evidence note explicitly states that the result is based on AD-reported data and is not live endpoint verification. This field is not a compliance result, patch scan result, or proof of ESU entitlement. Do not use it alone to authorize deployment.
