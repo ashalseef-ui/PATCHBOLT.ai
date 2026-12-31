@@ -288,11 +288,14 @@ public sealed class PackageArtifactRepositoryTests
             var bytes = new byte[2 * 1024 * 1024];
             RandomNumberGenerator.Fill(bytes);
             var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var stream = new CancellationBlockingReadStream(bytes);
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.StoreAsync(
-                new CancelAfterFirstReadStream(bytes, cancellation), "cancelled.msu", hash,
-                @"DOMAIN\\operator", cancellation.Token));
+            var upload = repository.StoreAsync(stream, "cancelled.msu", hash,
+                @"DOMAIN\\operator", cancellation.Token);
+            await stream.SecondReadStarted.WaitAsync(TimeSpan.FromSeconds(10));
+            cancellation.Cancel();
 
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
             Assert.Empty(await repository.GetRecentAsync(100, CancellationToken.None));
             Assert.Empty(Directory.GetFiles(Path.Combine(repositoryRoot, ".staging")));
             var contentDirectory = Path.Combine(repositoryRoot, "sha256");
@@ -460,26 +463,37 @@ public sealed class PackageArtifactRepositoryTests
         finally { Cleanup(root, database); }
     }
 
-    private sealed class CancelAfterFirstReadStream(byte[] bytes, CancellationTokenSource cancellation) : Stream
+    private sealed class CancellationBlockingReadStream(byte[] bytes) : Stream
     {
         private bool _returnedBytes;
+        private readonly TaskCompletionSource<bool> _secondReadStarted =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task SecondReadStarted => _secondReadStarted.Task;
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => bytes.Length;
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_returnedBytes)
-                return ValueTask.FromResult(0);
+            {
+                _secondReadStarted.TrySetResult(true);
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                return 0;
+            }
+
             var count = Math.Min(buffer.Length, bytes.Length);
             bytes.AsMemory(0, count).CopyTo(buffer);
             _returnedBytes = true;
-            cancellation.Cancel();
-            return ValueTask.FromResult(count);
+            return count;
         }
+
         public override void Flush() => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
