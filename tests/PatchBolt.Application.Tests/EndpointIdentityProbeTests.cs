@@ -33,6 +33,15 @@ public sealed class EndpointIdentityProbeTests
     }
 
     [Fact]
+    public void Parser_rejects_duplicate_property_names()
+    {
+        Assert.Throws<FormatException>(() => EndpointIdentityProbeParser.Parse(
+            """{"schemaVersion":1,"computerName":"PC-01","computerName":"PC-02","domain":"example.test","collectedUtc":"2026-12-30T12:00:00Z"}"""));
+        Assert.Throws<FormatException>(() => EndpointIdentityProbeParser.Parse(
+            """{"schemaVersion":1,"computerName":"PC-01","domain":"example.test","hardwareUuid":null,"hardwareUuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","collectedUtc":"2026-12-30T12:00:00Z"}"""));
+    }
+
+    [Fact]
     public void Parser_rejects_oversized_or_malformed_payload()
     {
         Assert.Throws<FormatException>(() => EndpointIdentityProbeParser.Parse("{"));
