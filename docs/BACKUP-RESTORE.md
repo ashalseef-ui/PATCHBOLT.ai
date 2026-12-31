@@ -8,6 +8,8 @@ Run from an elevated Windows PowerShell 5.1 or later session on the PatchBolt ho
 
 The IIS application-pool identity should have only the access required for normal application operation. Backup operators need controlled read access to the data directory and write access to the backup destination. Protect backups as sensitive enterprise operational data.
 
+**Important ACL boundary:** the scripts use Robocopy `/COPY:DAT` and `/DCOPY:DAT`; they copy file/directory data, attributes and timestamps, not NTFS security descriptors. Restoring data does not restore or validate production ACLs. Provision and independently verify the live data-directory ACLs after restore before starting the application pool. Do not grant routine administrators direct write access to the database or package store.
+
 ## Create a backup
 
 Example:
@@ -41,7 +43,7 @@ Restore is destructive and requires the explicit `-ConfirmRestore` switch. Revie
   -ConfirmRestore
 ```
 
-The restore script validates every backup file against the manifest before stopping IIS. It then makes a pre-restore copy of the current data, mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore and verification succeeds. If restore or verification fails, the pool is intentionally left stopped; preserve both the backup and pre-restore copy and review the failure before recovery.
+The restore script validates every backup file against the manifest before stopping IIS. It then makes a pre-restore copy of the current data, mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore and verification succeeds. If restore or verification fails, the pool is intentionally left stopped; preserve both the backup and pre-restore copy and review the failure before recovery. After restore, independently verify the expected NTFS ACLs because the data copy does not restore security descriptors.
 
 ## Required restore drill
 
@@ -49,6 +51,7 @@ Before production use, perform a controlled restore to a non-production host or 
 - The database opens and schema migrations remain valid.
 - Device inventory, identity history, audit history and manual job history are present.
 - Package metadata and all package file hashes match.
+- The live data directory ACL grants only the intended app-pool identity and authorized administrators the required access.
 - The web app starts and `/health/ready` returns ready.
 - The app pool is running and the expected Windows authentication / role mappings still work.
 
