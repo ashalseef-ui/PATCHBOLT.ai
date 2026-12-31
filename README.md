@@ -30,8 +30,8 @@ See [MANUAL-JOBS.md](docs/MANUAL-JOBS.md) for the queue API and no-execution bou
 
 The existing desktop PatchBolt application remains separate. Its current WinForms UI and static application state are not safe to host directly in a multi-user web process; reusable logic must be extracted behind explicit interfaces before being shared.
 
-## Initial development target
+## Current web development target
 
-.NET 8, Windows Server hosting, IIS with Windows Authentication, server-side shared state, individual administrator identities, and browser access over HTTPS.
+.NET 10 LTS (latest validated servicing baseline: 10.0.16), Windows Server hosting, IIS with Windows Authentication, server-side shared state, individual administrator identities, and browser access over HTTPS. Build and test with the .NET 10 SDK; keep the runtime and Hosting Bundle current with Microsoft's servicing releases.
 
 Do not commit credentials, production hostnames, private network maps, certificates, or real endpoint inventories to this public repository.
