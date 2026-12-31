@@ -13,23 +13,23 @@ public static partial class RemoteJobOwnershipRules
     public const string DirectoryMarkerHeader = "PatchBolt managed remote job directory v1";
     public const string JobStagingRoot = @"C:\ProgramData\PatchBolt\Jobs";
 
-    [GeneratedRegex(@"^[0-9a-f]{12}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[0-9a-f]{32}$", RegexOptions.CultureInvariant)]
     private static partial Regex JobIdPattern();
 
-    [GeneratedRegex(@"^PatchBolt_(?:identity-probe|scan|scan-online|scan-offline|deploy|msi|remove|list|reboot|restart|verify|relay|post-restart-verify)_[0-9a-f]{12}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^PatchBolt_(?:identity-probe|scan|scan-online|scan-offline|deploy|msi|remove|list|reboot|restart|verify|relay|post-restart-verify)_[0-9a-f]{32}$", RegexOptions.CultureInvariant)]
     private static partial Regex TaskNamePattern();
 
     [GeneratedRegex(@"^(?:identity-probe|scan|scan-online|scan-offline|deploy|msi|remove|list|reboot|restart|verify|relay|post-restart-verify)$", RegexOptions.CultureInvariant)]
     private static partial Regex OperationPattern();
 
-    [GeneratedRegex(@"^pk-([0-9a-f]{12})$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^pk-([0-9a-f]{32})$", RegexOptions.CultureInvariant)]
     private static partial Regex DirectoryNamePattern();
 
     public static string CreateJobId(Guid value)
     {
         if (value == Guid.Empty)
             throw new ArgumentException("A non-empty random job identifier is required.", nameof(value));
-        return value.ToString("N")[..12];
+        return value.ToString("N");
     }
 
     public static bool IsValidJobId(string? value) =>

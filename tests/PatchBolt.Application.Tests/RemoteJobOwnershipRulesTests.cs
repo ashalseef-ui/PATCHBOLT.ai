@@ -5,19 +5,19 @@ namespace PatchBolt.Application.Tests;
 
 public sealed class RemoteJobOwnershipRulesTests
 {
-    private const string JobId = "0123456789ab";
+    private const string JobId = "0123456789abcdef0123456789abcdef";
 
     [Fact]
     public void Generated_task_name_and_marker_are_required_for_task_ownership()
     {
         var name = RemoteJobOwnershipRules.CreateTaskName("identity-probe", JobId);
 
-        Assert.Equal("PatchBolt_identity-probe_0123456789ab", name);
+        Assert.Equal("PatchBolt_identity-probe_0123456789abcdef0123456789abcdef", name);
         Assert.True(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", name, RemoteJobOwnershipRules.TaskRegistrationMarker));
         Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", name, "other marker"));
         Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", "PatchBolt_legacy_0123456789ab", RemoteJobOwnershipRules.TaskRegistrationMarker));
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateTaskName("legacy", JobId));
-        Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", "PatchBolt_scan_0123456789AB", RemoteJobOwnershipRules.TaskRegistrationMarker));
+        Assert.False(RemoteJobOwnershipRules.IsOwnedTaskIdentity(@"\PatchBolt", "PatchBolt_scan_0123456789ABCDEF0123456789ABCDEF", RemoteJobOwnershipRules.TaskRegistrationMarker));
     }
 
     [Fact]
@@ -26,11 +26,11 @@ public sealed class RemoteJobOwnershipRulesTests
         var name = RemoteJobOwnershipRules.CreateJobDirectoryName(JobId);
         var marker = RemoteJobOwnershipRules.CreateDirectoryMarker(JobId);
 
-        Assert.Equal("pk-0123456789ab", name);
+        Assert.Equal("pk-0123456789abcdef0123456789abcdef", name);
         Assert.True(RemoteJobOwnershipRules.IsOwnedJobDirectory(name, marker));
         Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory(name, marker + "\nextra"));
         Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-legacy", marker));
-        Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-0123456789ac", marker));
+        Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-0123456789abcdef0123456789abcdee", marker));
     }
 
     [Fact]
