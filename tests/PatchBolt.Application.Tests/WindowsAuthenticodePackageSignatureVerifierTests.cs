@@ -1,14 +1,21 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace PatchBolt.Application.Tests;
 
 public sealed class WindowsAuthenticodePackageSignatureVerifierTests
 {
     private readonly WindowsAuthenticodePackageSignatureVerifier _verifier = new();
+    private readonly ITestOutputHelper _output;
+
+    public WindowsAuthenticodePackageSignatureVerifierTests(ITestOutputHelper output) => _output = output;
 
     [Fact]
     public void NativeWinTrustStructuresMatchWindowsAbiLayout()
@@ -112,6 +119,169 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task NativeVerifierAcceptsControlledSingleAndDualSignedExecutable()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var signTool = FindSignTool();
+        if (signTool is null)
+        {
+            _output.WriteLine("SKIPPED: Windows SDK SignTool was not found; controlled signing fixture was not generated.");
+            return;
+        }
+
+        var directory = Path.Combine(Path.GetTempPath(), "PatchBolt-SignedFixture-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var sourcePath = Environment.ProcessPath;
+        Assert.False(string.IsNullOrWhiteSpace(sourcePath));
+        var fixturePath = Path.Combine(directory, "controlled-fixture.exe");
+        var firstPfx = Path.Combine(directory, "first.pfx");
+        var secondPfx = Path.Combine(directory, "second.pfx");
+        const string password = "PatchBolt-Test-Only-Temporary-Password";
+        var trustedThumbprints = new List<string>();
+
+        try
+        {
+            File.Copy(sourcePath, fixturePath);
+            using var first = CreateTestCodeSigningCertificate("PatchBolt test signer one");
+            using var second = CreateTestCodeSigningCertificate("PatchBolt test signer two");
+            File.WriteAllBytes(firstPfx, first.Export(X509ContentType.Pfx, password));
+            File.WriteAllBytes(secondPfx, second.Export(X509ContentType.Pfx, password));
+            TrustForCurrentUser(first, trustedThumbprints);
+            TrustForCurrentUser(second, trustedThumbprints);
+
+            await RunSignTool(signTool, "sign", "/fd", "SHA256", "/f", firstPfx, "/p", password, fixturePath);
+            var singleResult = await VerifyFixture(fixturePath);
+            Assert.True(singleResult.OperatingSystemTrustValid, singleResult.Message);
+            Assert.Equal("AuthenticodeTrusted", singleResult.Code);
+            Assert.True(singleResult.ArtifactBytesUnchanged);
+
+            await RunSignTool(signTool, "sign", "/as", "/fd", "SHA256", "/f", secondPfx, "/p", password, fixturePath);
+            var dualResult = await VerifyFixture(fixturePath);
+            Assert.True(dualResult.OperatingSystemTrustValid, dualResult.Message);
+            Assert.Equal("AuthenticodeTrusted", dualResult.Code);
+            Assert.True(dualResult.ArtifactBytesUnchanged);
+            Assert.Null(dualResult.SignerSubject);
+            Assert.Null(dualResult.SignerThumbprintSha1);
+            Assert.Null(dualResult.SignerThumbprintSha256);
+        }
+        finally
+        {
+            RemoveCurrentUserTrust(trustedThumbprints);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private async Task<PackageSignatureVerificationResult> VerifyFixture(string path)
+    {
+        var bytes = await File.ReadAllBytesAsync(path);
+        return await _verifier.VerifyAsync(
+            new PackageSignatureVerificationRequest(
+                path,
+                ".exe",
+                Convert.ToHexString(SHA256.HashData(bytes)),
+                bytes.LongLength),
+            CancellationToken.None);
+    }
+
+    private static X509Certificate2 CreateTestCodeSigningCertificate(string subject)
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(
+            new X500DistinguishedName($"CN={subject}"),
+            key,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        var usages = new OidCollection { new("1.3.6.1.5.5.7.3.3") };
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(usages, true));
+        using var generated = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-5),
+            DateTimeOffset.UtcNow.AddDays(2));
+        return new X509Certificate2(generated.Export(X509ContentType.Pfx));
+    }
+
+    private static void TrustForCurrentUser(X509Certificate2 certificate, ICollection<string> thumbprints)
+    {
+        using var publicCertificate = new X509Certificate2(certificate.RawData);
+        foreach (var storeName in new[] { StoreName.Root, StoreName.TrustedPublisher })
+        {
+            using var store = new X509Store(storeName, StoreLocation.CurrentUser);
+            store.Open(OpenFlags.ReadWrite);
+            store.Add(publicCertificate);
+        }
+        thumbprints.Add(certificate.Thumbprint);
+    }
+
+    private static void RemoveCurrentUserTrust(IEnumerable<string> thumbprints)
+    {
+        foreach (var storeName in new[] { StoreName.Root, StoreName.TrustedPublisher })
+        {
+            using var store = new X509Store(storeName, StoreLocation.CurrentUser);
+            store.Open(OpenFlags.ReadWrite);
+            foreach (var thumbprint in thumbprints)
+            {
+                var matches = store.Certificates.Find(
+                    X509FindType.FindByThumbprint, thumbprint, validOnly: false);
+                foreach (var certificate in matches)
+                {
+                    store.Remove(certificate);
+                    certificate.Dispose();
+                }
+            }
+        }
+    }
+
+    private static string? FindSignTool()
+    {
+        var roots = new[]
+        {
+            Environment.GetEnvironmentVariable("WindowsSdkDir"),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) + @"\\Windows Kits\\10\\bin",
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\\Windows Kits\\10\\bin"
+        }.Where(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path));
+
+        foreach (var root in roots)
+        {
+            var direct = Path.Combine(root!, "x64", "signtool.exe");
+            if (File.Exists(direct))
+                return direct;
+            foreach (var version in Directory.GetDirectories(root!).OrderByDescending(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                var candidate = Path.Combine(version, "x64", "signtool.exe");
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static async Task RunSignTool(string executable, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+
+        using var process = Process.Start(start)
+            ?? throw new InvalidOperationException("Windows SDK SignTool could not be started.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        var output = await stdout;
+        var error = await stderr;
+        Assert.True(process.ExitCode == 0,
+            $"SignTool failed with exit code {process.ExitCode}. Output: {output} {error}");
     }
 
     [Fact]
