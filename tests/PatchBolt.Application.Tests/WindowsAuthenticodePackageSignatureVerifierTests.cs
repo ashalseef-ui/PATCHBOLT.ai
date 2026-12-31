@@ -195,7 +195,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
                     Convert.ToHexString(SHA256.HashData(bytes)),
                     bytes.LongLength),
                 CancellationToken.None))
-            .Unwrap()
             .WaitAsync(TimeSpan.FromSeconds(45));
     }
 
