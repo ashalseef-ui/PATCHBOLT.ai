@@ -59,6 +59,7 @@
     </section>
 <section class="discovery" id="lifecycle" hidden>
       <div class="section-head"><div><h2>Microsoft lifecycle data</h2><p>Official Microsoft Product Lifecycle Export · validated snapshots · manual refresh</p></div><div class="section-actions"><button id="sync-lifecycle">↻ Sync from Microsoft</button></div></div>
+      <form id="lifecycle-upload" class="package-upload"><label>Microsoft XLSX export<input id="lifecycle-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label><button id="upload-lifecycle" type="submit">Upload validated export</button></form>
       <div id="lifecycle-message" class="discovery-message">No Microsoft lifecycle snapshot has been activated yet. The existing lifecycle display remains provisional until endpoint scan facts and catalogue matching are wired.</div>
       <div class="table-wrap"><table><thead><tr><th>ACTIVE SNAPSHOT</th><th>PRODUCT ROWS</th><th>WINDOWS ROWS</th><th>LAST SYNC</th><th>RESULT</th><th>SHA-256</th></tr></thead><tbody id="lifecycle-status"><tr><td colspan="6" class="empty">Lifecycle sync status not loaded.</td></tr></tbody></table></div>
     </section>
