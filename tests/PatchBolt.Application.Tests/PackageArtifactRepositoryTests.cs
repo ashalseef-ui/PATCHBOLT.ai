@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
@@ -8,6 +9,39 @@ namespace PatchBolt.Application.Tests;
 
 public sealed class PackageArtifactRepositoryTests
 {
+    [Fact]
+    public void Repository_rejects_a_reparse_point_in_the_storage_path()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var root = NewRoot();
+        var target = Path.Combine(root, "real-packages");
+        var junction = Path.Combine(root, "linked-packages");
+        Directory.CreateDirectory(target);
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{junction}\" \"{target}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            Assert.NotNull(process);
+            process!.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+
+            Assert.Throws<IOException>(() =>
+                new SqlitePackageArtifactRepository(Path.Combine(root, "patchbolt.db"), junction));
+        }
+        finally
+        {
+            try { if (Directory.Exists(junction)) Directory.Delete(junction); } catch (IOException) { }
+            Cleanup(root, Path.Combine(root, "patchbolt.db"));
+        }
+    }
+
     [Fact]
     public async Task Store_verifies_sha256_and_deduplicates_content_addressed_package()
     {
