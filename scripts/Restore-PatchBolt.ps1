@@ -120,9 +120,9 @@ try {
     if ($LASTEXITCODE -ge 8) { throw "Restore copy failed with exit code $LASTEXITCODE. Previous data copy: $rollback" }
     Remove-Item -LiteralPath (Join-Path $data '.patchbolt-backup-manifest.json') -Force -ErrorAction SilentlyContinue
 
+    $dataPrefix = $data.TrimEnd('\') + '\'
     foreach ($entry in $manifest.Files) {
         $target = [IO.Path]::GetFullPath((Join-Path $data $entry.Path))
-        $dataPrefix = $data.TrimEnd('\') + '\'
         if (-not $target.StartsWith($dataPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'Restore target path escaped the configured data directory.'
         }
