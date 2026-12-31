@@ -35,6 +35,15 @@ builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddSingleton<IActiveDirectoryDiscovery, ActiveDirectoryDiscovery>();
 builder.Services.AddSingleton<IActiveDirectoryIdentityReader, ActiveDirectoryIdentityReader>();
 
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "RequestVerificationToken";
+    options.Cookie.Name = "__Host-PatchBolt.Antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+});
+
 builder.Services.AddAuthentication(IISDefaults.AuthenticationScheme);
 builder.Services.AddPatchBoltAuthorization();
 builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, AuditingAuthorizationResultHandler>();
@@ -43,6 +52,31 @@ var app = builder.Build();
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Protect every state-changing API request, including raw package uploads and
+// bodyless cancellation requests. The request token is issued only to the
+// authenticated same-origin application and must be echoed in the configured header.
+app.Use(async (context, next) =>
+{
+    var method = context.Request.Method;
+    var isSafeMethod = HttpMethods.IsGet(method) || HttpMethods.IsHead(method) ||
+        HttpMethods.IsOptions(method) || HttpMethods.IsTrace(method);
+    if (!context.Request.Path.StartsWithSegments("/api") || isSafeMethod)
+    {
+        await next(context);
+        return;
+    }
+
+    var antiforgery = context.RequestServices.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>();
+    if (!await antiforgery.IsRequestValidAsync(context))
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        await context.Response.WriteAsJsonAsync(new { error = "A valid same-origin antiforgery token is required." });
+        return;
+    }
+
+    await next(context);
+});
 
 var webRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
 app.MapGet("/", () => Results.File(Path.Combine(webRoot, "index.html"), "text/html; charset=utf-8")).RequireAuthorization();
@@ -54,6 +88,12 @@ app.MapGet("/health/ready", async (SqliteReadinessProbe probe, CancellationToken
     await probe.IsReadyAsync(ct)
         ? Results.Ok(new { status = "ready", application = "PatchBolt.ai" })
         : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)).AllowAnonymous();
+
+app.MapGet("/api/antiforgery/token", (HttpContext context, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery) =>
+{
+    var tokens = antiforgery.GetAndStoreTokens(context);
+    return Results.Ok(new { requestToken = tokens.RequestToken });
+}).RequireAuthorization();
 
 app.MapGet("/api/session", async (HttpContext context, IAuthorizationService authorization) =>
 {
