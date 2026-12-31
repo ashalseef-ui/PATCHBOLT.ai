@@ -4,8 +4,25 @@ let currentDiscovery = [];
 let currentHistoryHostname = null;
 let currentIdentityGuid = null;
 let currentSavedViews = [];
+let antiforgeryToken = null;
+async function getAntiforgeryToken() {
+  if (antiforgeryToken) return antiforgeryToken;
+  const response = await fetch('/api/antiforgery/token');
+  if (!response.ok) throw new Error('Unable to obtain an antiforgery token: ' + response.status);
+  const result = await response.json();
+  antiforgeryToken = result.requestToken;
+  if (!antiforgeryToken) throw new Error('The server did not issue an antiforgery token.');
+  return antiforgeryToken;
+}
 async function json(url, options) {
-  const response = await fetch(url, options);
+  const requestOptions = { ...(options || {}) };
+  const method = (requestOptions.method || 'GET').toUpperCase();
+  if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+    const headers = new Headers(requestOptions.headers || {});
+    headers.set('RequestVerificationToken', await getAntiforgeryToken());
+    requestOptions.headers = headers;
+  }
+  const response = await fetch(url, requestOptions);
   if (!response.ok) {
     let detail = '';
     try { detail = (await response.json()).error || ''; } catch { }
@@ -262,7 +279,10 @@ async function verifyPackageIntegrity(id, button) {
   button.disabled = true; button.textContent = 'Checking…';
   const message = byId('package-message');
   try {
-    const response = await fetch('/api/packages/' + encodeURIComponent(id) + '/verify-integrity', { method: 'POST' });
+    const response = await fetch('/api/packages/' + encodeURIComponent(id) + '/verify-integrity', {
+      method: 'POST',
+      headers: { 'RequestVerificationToken': await getAntiforgeryToken() }
+    });
     const result = await response.json();
     if (!response.ok || !result.isIntact) {
       message.textContent = 'INTEGRITY CHECK FAILED · ' + (result.actualSha256 || 'file missing') +
