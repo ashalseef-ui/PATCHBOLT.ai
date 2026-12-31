@@ -77,7 +77,9 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
 
             var relativePath = Path.Combine("sha256", actualHash[..2], actualHash).Replace('\\', '/');
             var finalPath = Path.Combine(_repositoryRoot, "sha256", actualHash[..2], actualHash);
-            Directory.CreateDirectory(Path.GetDirectoryName(finalPath)!);
+            var finalDirectory = Path.GetDirectoryName(finalPath)!;
+            PackageStoragePathGuard.EnsureNoReparsePointInPath(finalDirectory);
+            Directory.CreateDirectory(finalDirectory);
             PackageStoragePathGuard.EnsureNoReparsePointInPath(finalPath);
 
             if (File.Exists(finalPath))
