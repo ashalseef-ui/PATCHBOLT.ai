@@ -81,6 +81,13 @@ public sealed class ManualJobRepositoryTests
             Assert.NotNull(loaded.StartedUtc);
             Assert.NotNull(loaded.FinishedUtc);
             Assert.Equal(ManualJobState.Cancelled, Assert.Single(loaded.Targets).State);
+            var targetFinalizationAudit = await new SqliteAuditReadRepository(path).GetRecentAsync(
+                10, "PatchBolt", "Manual job target finalized", CancellationToken.None);
+            Assert.Contains(targetFinalizationAudit, entry =>
+                entry.Outcome.Contains(created.Id) &&
+                entry.Outcome.Contains("PC-01") &&
+                entry.Outcome.Contains("StopRequested") &&
+                entry.Outcome.Contains("Cancelled"));
 
             var next = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
                 [("PC-01", Guid.NewGuid().ToString("D"))], CancellationToken.None);
