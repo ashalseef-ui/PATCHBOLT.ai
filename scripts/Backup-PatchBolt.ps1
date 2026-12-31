@@ -39,6 +39,17 @@ function Test-PathOverlap {
     )
 }
 
+function Assert-NoReparsePoints {
+    param([Parameter(Mandatory)][string] $Directory)
+
+    $reparsePoint = Get-ChildItem -LiteralPath $Directory -Force -Recurse |
+        Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 } |
+        Select-Object -First 1
+    if ($null -ne $reparsePoint) {
+        throw "Backup source/destination contains a reparse point: $($reparsePoint.FullName)"
+    }
+}
+
 $data = [IO.Path]::GetFullPath($DataDirectory)
 $root = [IO.Path]::GetFullPath($BackupRoot)
 if (-not (Test-Path -LiteralPath $data -PathType Container)) {
@@ -47,6 +58,7 @@ if (-not (Test-Path -LiteralPath $data -PathType Container)) {
 if (Test-PathOverlap -First $root -Second $data) {
     throw 'Backup root and live data directory must not contain one another.'
 }
+Assert-NoReparsePoints -Directory $data
 
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -72,6 +84,7 @@ try {
 
     & robocopy.exe $data $destination /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
     if ($LASTEXITCODE -ge 8) { throw "Robocopy backup failed with exit code $LASTEXITCODE." }
+    Assert-NoReparsePoints -Directory $destination
 
     $files = Get-ChildItem -LiteralPath $destination -File -Recurse -Force |
         ForEach-Object {
