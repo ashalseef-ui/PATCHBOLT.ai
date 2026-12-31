@@ -38,6 +38,9 @@ jobs:
           }
           if ($errors.Count -gt 0) { $errors | Write-Error; exit 1 }
           Write-Host "PowerShell runbook syntax is valid."
+      - name: Test PowerShell path safety
+        shell: pwsh
+        run: ./tests/PowerShell/Test-PathSafety.ps1
       - name: Build
         run: dotnet build .\PatchBolt.ai.sln --configuration Release --no-restore
       - name: Test
