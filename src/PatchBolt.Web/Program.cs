@@ -25,6 +25,8 @@ var packageDirectory = builder.Configuration["PatchBolt:PackageDirectory"]
     ?? Path.Combine(dataDirectory, "packages");
 builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
     new SqlitePackageArtifactRepository(databasePath, packageDirectory));
+builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
+    new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
 builder.Services.AddSingleton(_ => new SqliteReadinessProbe(databasePath, packageDirectory));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
@@ -78,6 +80,7 @@ app.MapDiscoveryEndpoints();
 app.MapAuditEndpoints();
 app.MapManualJobEndpoints();
 app.MapPackageArtifactEndpoints();
+app.MapPackageReconciliationEndpoints();
 
 app.Run();
 
