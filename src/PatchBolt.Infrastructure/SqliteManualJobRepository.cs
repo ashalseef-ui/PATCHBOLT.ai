@@ -291,20 +291,19 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             }
         }
 
-        await using (var targets = connection.CreateCommand())
+        if (terminal)
         {
+            await using var targets = connection.CreateCommand();
             targets.Transaction = transaction;
             targets.CommandText = """
                 UPDATE manual_job_targets
                 SET state = $next,
-                    started_utc = CASE WHEN $next = 'Running' AND started_utc IS NULL THEN $now ELSE started_utc END,
-                    finished_utc = CASE WHEN $terminal = 1 THEN $now ELSE finished_utc END,
+                    finished_utc = $now,
                     outcome = $outcome
-                WHERE job_id = $id;
+                WHERE job_id = $id AND state IN ('Queued', 'Running', 'StopRequested');
                 """;
             targets.Parameters.AddWithValue("$next", nextState.ToString());
             targets.Parameters.AddWithValue("$now", now);
-            targets.Parameters.AddWithValue("$terminal", terminal ? 1 : 0);
             targets.Parameters.AddWithValue("$outcome", outcome is null ? "" : outcome.Length > 2000 ? outcome[..2000] : outcome);
             targets.Parameters.AddWithValue("$id", id);
             await targets.ExecuteNonQueryAsync(cancellationToken);
