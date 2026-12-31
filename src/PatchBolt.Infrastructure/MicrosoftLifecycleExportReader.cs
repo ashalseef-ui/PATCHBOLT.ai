@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using ExcelDataReader;
 
 namespace PatchBolt.Infrastructure;
@@ -93,12 +94,47 @@ public static class MicrosoftLifecycleExportReader
             throw new InvalidDataException(
                 "Microsoft export coverage is incomplete: Windows 10, Windows 11 and Windows Server records are all required. The active snapshot was not changed.");
 
+        var hasCurrentWindows11Release = workbook.Records.Any(record =>
+            record.ProductListingName.Contains("Windows 11", StringComparison.OrdinalIgnoreCase) &&
+            IsWindowsReleaseAtLeast25H2(record.Release + " " + record.ProductListingName));
+        if (!hasCurrentWindows11Release)
+            throw new InvalidDataException(
+                "Microsoft export coverage is stale: no Windows 11 25H2-or-later release was found. The active snapshot was not changed.");
+
+        var hasWindows10FinalRelease = workbook.Records.Any(record =>
+            record.ProductListingName.Contains("Windows 10", StringComparison.OrdinalIgnoreCase) &&
+            (record.Release.Contains("22H2", StringComparison.OrdinalIgnoreCase) ||
+             record.ProductListingName.Contains("22H2", StringComparison.OrdinalIgnoreCase)));
+        if (!hasWindows10FinalRelease)
+            throw new InvalidDataException(
+                "Microsoft export coverage is incomplete: the Windows 10 22H2 baseline is missing. The active snapshot was not changed.");
+
+        var hasCurrentServer = workbook.Records.Any(record =>
+            record.ProductListingName.Contains("Windows Server", StringComparison.OrdinalIgnoreCase) &&
+            (record.ProductListingName.Contains("2025", StringComparison.OrdinalIgnoreCase) ||
+             record.Release.Contains("2025", StringComparison.OrdinalIgnoreCase)));
+        if (!hasCurrentServer)
+            throw new InvalidDataException(
+                "Microsoft export coverage is incomplete: Windows Server 2025 is missing. The active snapshot was not changed.");
+
         if (!workbook.Records.Any(record =>
                 record.ProductListingName.Contains("Windows", StringComparison.OrdinalIgnoreCase) &&
                 (record.StartDate.HasValue || record.MainstreamEndDate.HasValue ||
                  record.ExtendedEndDate.HasValue || record.RetirementDate.HasValue ||
                  record.ReleaseEndDate.HasValue)))
             throw new InvalidDataException("The Microsoft export contains no usable Windows lifecycle dates.");
+    }
+
+    private static bool IsWindowsReleaseAtLeast25H2(string value)
+    {
+        var match = Regex.Match(value, @"(?<!\\d)(?<year>\\d{2})H(?<half>[12])(?!\\d)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!match.Success)
+            return false;
+
+        var year = int.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture);
+        var half = int.Parse(match.Groups["half"].Value, CultureInfo.InvariantCulture);
+        return year > 25 || year == 25 && half >= 2;
     }
 
     private static Dictionary<string, int> ReadHeaders(IExcelDataReader reader)
