@@ -287,7 +287,7 @@ The desktop reference uses SMB ADMIN$ and Task Scheduler remote management to st
 - The task runs PowerShell as SYSTEM with `-ExecutionPolicy Bypass`. This is a per-process launch argument, not a persistent policy change, but its use and telemetry must be explicitly reviewed with the EDR/XDR team. No broad exclusions are acceptable.
 , creates `PatchBolt` below that share, then stages each job in `pk-{id}`. That maps to `%SystemRoot%\\PatchBolt\\pk-{id}`.
 - `docs/REMOTE.md` explicitly labels itself a design target, not current behavior, and proposes `%TEMP%\\pk-{guid}`. It must not be mistaken for the path used by the current runner.
-- **Web staging-path decision (provisional, pending target-host validation):** use a dedicated per-job directory under `C:\\ProgramData\\PatchBolt\\Jobs\\pk-{jobId}`, staged through the administrative `C# Agentless remote execution design gate
+- **Web staging-path decision (provisional, pending target-host validation):** use a dedicated per-job directory under `C:\\ProgramData\\PatchBolt\\Jobs\\pk-{jobId}`, staged through the administrative share for the C: volume. Agentless remote execution design gate
 
 This document is a design boundary, not evidence that remote execution is implemented. The web application must not expose scan or deployment endpoints until the complete design is implemented and tested.
 
