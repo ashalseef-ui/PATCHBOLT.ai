@@ -37,15 +37,22 @@ if ([string]::Equals($rollbackRoot.TrimEnd('\'), $backup.TrimEnd('\'), [StringCo
 }
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-if ($manifest.FormatVersion -ne 1 -or $null -eq $manifest.Files -or
-    $manifest.Files -isnot [System.Array]) {
+if ($manifest.FormatVersion -ne 1 -or $null -eq $manifest.Files) {
     throw 'Unsupported or invalid backup manifest.'
+}
+# PowerShell may unwrap a one-element JSON array during assignment. Normalize it
+# explicitly so a valid backup containing exactly one file is still accepted.
+$manifestFiles = @($manifest.Files)
+if ($manifestFiles.Count -eq 0) {
+    throw 'Backup manifest contains no data files.'
 }
 $backupPrefix = $backup.TrimEnd('\') + '\'
 $manifestPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($entry in $manifest.Files) {
+foreach ($entry in $manifestFiles) {
     if ([string]::IsNullOrWhiteSpace($entry.Path) -or [IO.Path]::IsPathRooted($entry.Path) -or
-        $entry.Path.Contains(':') -or $entry.Path.Contains([char]0)) {
+        $entry.Path.Contains(':') -or $entry.Path.Contains([char]0) -or
+        @($entry.Path -split '[\\/]') -contains '..' -or
+        @($entry.Path -split '[\\/]') -contains '.') {
         throw 'Backup manifest contains an invalid relative path.'
     }
     $source = [IO.Path]::GetFullPath((Join-Path $backup $entry.Path))
@@ -94,7 +101,10 @@ if ($backupDirectories | Where-Object { ($_.Attributes -band [IO.FileAttributes]
 New-Item -ItemType Directory -Path $rollbackRoot -Force | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $rollback = Join-Path $rollbackRoot "PatchBolt-before-restore-$stamp"
-New-Item -ItemType Directory -Path $rollback -Force | Out-Null
+if (Test-Path -LiteralPath $rollback) {
+    throw "Rollback destination already exists; retry after the current restore attempt or choose a new rollback root: $rollback"
+}
+New-Item -ItemType Directory -Path $rollback -ErrorAction Stop | Out-Null
 $poolStarted = $false
 $restoreSucceeded = $false
 try {
@@ -121,7 +131,7 @@ try {
     Remove-Item -LiteralPath (Join-Path $data '.patchbolt-backup-manifest.json') -Force -ErrorAction SilentlyContinue
 
     $dataPrefix = $data.TrimEnd('\') + '\'
-    foreach ($entry in $manifest.Files) {
+    foreach ($entry in $manifestFiles) {
         $target = [IO.Path]::GetFullPath((Join-Path $data $entry.Path))
         if (-not $target.StartsWith($dataPrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'Restore target path escaped the configured data directory.'
