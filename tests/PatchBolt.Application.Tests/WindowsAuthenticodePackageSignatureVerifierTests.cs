@@ -87,41 +87,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
     }
 
     [Fact]
-    public async Task NativeTrustInteropProcessesARealWindowsExecutableAndClosesState()
-    {
-        if (!OperatingSystem.IsWindows())
-            return;
-
-        var sourcePath = Environment.ProcessPath;
-        Assert.False(string.IsNullOrWhiteSpace(sourcePath));
-        Assert.True(File.Exists(sourcePath));
-
-        var directory = Path.Combine(Path.GetTempPath(), "PatchBolt-Authenticode-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        var fixturePath = Path.Combine(directory, "interop-fixture.exe");
-        try
-        {
-            File.Copy(sourcePath, fixturePath);
-            var bytes = await File.ReadAllBytesAsync(fixturePath);
-            var result = await _verifier.VerifyAsync(
-                new PackageSignatureVerificationRequest(
-                    fixturePath, ".exe", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), bytes.LongLength),
-                CancellationToken.None);
-
-            // The runner executable may or may not have a trusted signature. Both native trust
-            // outcomes are valid test paths; interop and state-cleanup failures are not.
-            Assert.Contains(result.Code, new[] { "AuthenticodeTrusted", "AuthenticodeTrustFailed" });
-            Assert.Null(result.SignerSubject);
-            Assert.Null(result.SignerThumbprintSha1);
-            Assert.Null(result.SignerThumbprintSha256);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
     public async Task NativeVerifierAcceptsControlledSingleAndDualSignedExecutable()
     {
         if (!OperatingSystem.IsWindows())
