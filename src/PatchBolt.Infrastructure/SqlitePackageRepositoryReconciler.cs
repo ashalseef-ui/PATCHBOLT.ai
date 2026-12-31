@@ -150,7 +150,29 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
             }
         }
 
-        return new(scanned, records.Count, contentCount, stagingCount, complete, findings);
+        long? availableFreeBytes = null;
+        long? volumeCapacityBytes = null;
+        try
+        {
+            var volumeRoot = Path.GetPathRoot(_root);
+            if (!string.IsNullOrEmpty(volumeRoot))
+            {
+                var volume = new DriveInfo(volumeRoot);
+                if (volume.IsReady)
+                {
+                    availableFreeBytes = volume.AvailableFreeSpace;
+                    volumeCapacityBytes = volume.TotalSize;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            findings.Add(new("CapacityUnavailable", "", null,
+                "Volume capacity could not be determined: " + ex.GetType().Name, null));
+        }
+
+        return new(scanned, records.Count, contentCount, stagingCount,
+            availableFreeBytes, volumeCapacityBytes, complete, findings);
     }
 
     private string SafePath(string relative)
