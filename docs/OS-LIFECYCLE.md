@@ -80,3 +80,10 @@ The sample contains Windows 10 client releases through 22H2, Windows 11 client r
 The export's `End of Support` column contains display values such as relative month counts and `Out of Support`; it is not a stable date field. Persist the explicit date columns and policy/release context instead. In particular, distinguish original-release rows from separate Extended Security Update Year rows. An ESU release row or program date does not prove a particular endpoint is enrolled or entitled.
 
 Some non-Windows/Azure rows legitimately omit edition, release or lifecycle dates, and some product/edition/release triples are repeated for Azure feature variants. Validation must therefore be scoped to the Windows product families and supported editions required by PatchBolt; do not impose a simplistic global non-null rule or a uniqueness key that ignores Azure Feature. The workbook has no OS build-number field; build-to-release mapping remains a separate source and validation concern.
+
+
+## Active catalogue assessment integration
+
+The active validated Microsoft catalogue is now used for standard Windows 10/11 client inventory assessments when an exact product, edition and build-derived release row is available. Fixed-policy records use the published extended end date, falling back to mainstream end date; modern-policy records use release end date, falling back to retirement date. Windows 10 22H2 after its base support end remains ExtendedSecurityUpdatesUnverified because catalogue dates do not prove ESU enrollment or entitlement.
+
+Missing or duplicate catalogue matches are reported as SpecialLifecycleReview; missing lifecycle dates are Unknown. The first integration deliberately leaves Windows Server and LTSC/LTSB on their existing explicit rules until their product/edition/release mappings can be matched without guessing. The catalogue is shared centrally; no per-endpoint Microsoft requests are made. AD-reported endpoint facts remain unverified until a successful live endpoint scan.
