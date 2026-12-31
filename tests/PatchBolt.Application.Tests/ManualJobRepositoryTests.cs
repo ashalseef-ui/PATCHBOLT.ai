@@ -133,6 +133,9 @@ public sealed class ManualJobRepositoryTests
             Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 10, "Too early", CancellationToken.None));
             Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
                 ManualJobState.Running, "Started", CancellationToken.None));
+            Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 10, "Target has not started", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-PROGRESS",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\worker", "Target started", CancellationToken.None));
             Assert.True(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 37, "Checking Windows Update Agent", CancellationToken.None));
             Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 101, "Invalid percentage", CancellationToken.None));
 
