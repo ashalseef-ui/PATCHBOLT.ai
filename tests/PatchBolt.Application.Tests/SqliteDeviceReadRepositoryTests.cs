@@ -18,7 +18,7 @@ public sealed class SqliteDeviceReadRepositoryTests
             {
                 new DiscoveredComputer("PC-01", "Windows 11 Enterprise", "CN=PC-01", Guid.NewGuid().ToString("D"), "Workstation", null, "10.0 (26100)"),
                 new DiscoveredComputer("PC-02", "Windows 10", "CN=PC-02", Guid.NewGuid().ToString("D"), "Workstation", null),
-                new DiscoveredComputer("SRV-01", "Windows Server 2022", "CN=SRV-01", Guid.NewGuid().ToString("D"), "Server", null)
+                new DiscoveredComputer("SRV-01", "Windows Server 2022", "CN=SRV-01", Guid.NewGuid().ToString("D"), "Member server", null)
             };
             await inventory.ImportAsync(computers, CancellationToken.None);
 
