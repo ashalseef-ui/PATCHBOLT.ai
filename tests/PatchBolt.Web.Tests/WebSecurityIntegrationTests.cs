@@ -122,6 +122,40 @@ public sealed class WebSecurityIntegrationTests
     }
 
     [Fact]
+    public async Task Job_history_is_scoped_to_operator_and_visible_across_operators_to_administrator()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        await jobs.CreateAsync(ManualJobType.OnlineScan, "integration-test",
+            [("PC-HISTORY-OWNER", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+        await jobs.CreateAsync(ManualJobType.OfflineScan, "another-operator",
+            [("PC-HISTORY-OTHER", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+        using var operatorClient = factory.CreateOperatorClient();
+        using var operatorResponse = await operatorClient.GetAsync("/api/jobs");
+        Assert.Equal(HttpStatusCode.OK, operatorResponse.StatusCode);
+        using var operatorJson = JsonDocument.Parse(await operatorResponse.Content.ReadAsStringAsync());
+        var operatorHistory = operatorJson.RootElement;
+        Assert.Equal(JsonValueKind.Array, operatorHistory.ValueKind);
+        Assert.Single(operatorHistory.EnumerateArray());
+        Assert.Equal("integration-test",
+            operatorHistory[0].GetProperty("requestedBy").GetString());
+
+        using var administratorClient = factory.CreateAdministratorClient();
+        using var administratorResponse = await administratorClient.GetAsync("/api/jobs");
+        Assert.Equal(HttpStatusCode.OK, administratorResponse.StatusCode);
+        using var administratorJson = JsonDocument.Parse(await administratorResponse.Content.ReadAsStringAsync());
+        var administratorHistory = administratorJson.RootElement;
+        Assert.Equal(JsonValueKind.Array, administratorHistory.ValueKind);
+        Assert.Equal(2, administratorHistory.GetArrayLength());
+
+        using var limitedResponse = await administratorClient.GetAsync("/api/jobs?take=1");
+        Assert.Equal(HttpStatusCode.OK, limitedResponse.StatusCode);
+        using var limitedJson = JsonDocument.Parse(await limitedResponse.Content.ReadAsStringAsync());
+        Assert.Single(limitedJson.RootElement.EnumerateArray());
+    }
+
+    [Fact]
     public async Task Operator_can_cancel_owned_queued_job_through_http_and_cannot_cancel_it_twice()
     {
         using var factory = new PatchBoltWebApplicationFactory();
