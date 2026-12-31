@@ -337,6 +337,63 @@ public sealed class PackageArtifactRepositoryTests
         finally { Cleanup(root, database); }
     }
 
+    [Fact]
+    public async Task Verified_package_artifact_cannot_be_updated_or_deleted()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, Path.Combine(root, "packages"));
+            var bytes = System.Text.Encoding.UTF8.GetBytes("immutable verified package fixture");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var artifact = await repository.StoreAsync(new MemoryStream(bytes), "update.msi",
+                hash, @"DOMAIN\\operator", CancellationToken.None);
+
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWrite, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            await connection.OpenAsync();
+
+            await using (var promote = connection.CreateCommand())
+            {
+                promote.CommandText = """
+                    UPDATE package_artifacts
+                    SET signature_status = 'Verified', os_trust_valid = 1,
+                        artifact_bytes_unchanged = 1, publisher_policy_accepted = 1,
+                        signature_checked_utc = $checked, signer_thumbprint = $thumbprint
+                    WHERE id = $id;
+                    """;
+                promote.Parameters.AddWithValue("$checked", DateTimeOffset.UtcNow.ToString("O"));
+                promote.Parameters.AddWithValue("$thumbprint", new string('A', 40));
+                promote.Parameters.AddWithValue("$id", artifact.Id);
+                Assert.Equal(1, await promote.ExecuteNonQueryAsync());
+            }
+
+            await using (var mutate = connection.CreateCommand())
+            {
+                mutate.CommandText = "UPDATE package_artifacts SET file_name = 'replaced.msi' WHERE id = $id;";
+                mutate.Parameters.AddWithValue("$id", artifact.Id);
+                await Assert.ThrowsAsync<SqliteException>(() => mutate.ExecuteNonQueryAsync());
+            }
+
+            await using (var delete = connection.CreateCommand())
+            {
+                delete.CommandText = "DELETE FROM package_artifacts WHERE id = $id;";
+                delete.Parameters.AddWithValue("$id", artifact.Id);
+                await Assert.ThrowsAsync<SqliteException>(() => delete.ExecuteNonQueryAsync());
+            }
+
+            var unchanged = await repository.GetAsync(artifact.Id, CancellationToken.None);
+            Assert.NotNull(unchanged);
+            Assert.Equal("update.msi", unchanged.FileName);
+            Assert.Equal(hash, unchanged.Sha256);
+            Assert.Equal("Verified", unchanged.SignatureStatus);
+        }
+        finally { Cleanup(root, database); }
+    }
+
     private static string NewRoot()
     {
         var path = Path.Combine(Path.GetTempPath(), $"patchbolt-package-{Guid.NewGuid():N}");
