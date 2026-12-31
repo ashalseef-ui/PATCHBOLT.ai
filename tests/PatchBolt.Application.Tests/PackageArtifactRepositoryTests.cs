@@ -84,6 +84,37 @@ public sealed class PackageArtifactRepositoryTests
 
 
     [Fact]
+    public async Task Package_metadata_rolls_back_when_audit_insert_fails_and_file_remains_reconcilable()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        var repositoryRoot = Path.Combine(root, "packages");
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, repositoryRoot);
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWrite, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var dropAudit = connection.CreateCommand();
+                dropAudit.CommandText = "DROP TABLE audit_events;";
+                await dropAudit.ExecuteNonQueryAsync();
+            }
+
+            var bytes = System.Text.Encoding.UTF8.GetBytes("orphan recovery fixture");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            await Assert.ThrowsAsync<SqliteException>(() => repository.StoreAsync(
+                new MemoryStream(bytes), "orphan.msu", hash, @"DOMAIN\operator", CancellationToken.None));
+
+            Assert.Empty(await repository.GetRecentAsync(100, CancellationToken.None));
+            Assert.True(File.Exists(Path.Combine(repositoryRoot, "sha256", hash[..2], hash)));
+        }
+        finally { Cleanup(root, database); }
+    }
+
+    [Fact]
     public async Task Verify_integrity_recomputes_stored_hash_and_detects_tampering()
     {
         var root = NewRoot();
