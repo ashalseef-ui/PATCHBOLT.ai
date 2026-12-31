@@ -56,7 +56,7 @@ function updateSelection() {
 async function loadDevices() {
   const params = new URLSearchParams();
   const values = { search: byId('inventory-search').value, operatingSystem: byId('inventory-os').value,
-    subnet: byId('inventory-subnet').value, status: byId('inventory-status').value,
+    subnet: byId('inventory-subnet').value, role: byId('inventory-role').value, status: byId('inventory-status').value,
     identityStatus: byId('inventory-identity').value,
     scanState: byId('inventory-scan-state').value,
     scanAge: byId('inventory-scan-age').value };
@@ -66,7 +66,7 @@ async function loadDevices() {
   const body = byId('devices'); body.replaceChildren();
   if (!devices.length) {
     const row = document.createElement('tr'), cell = document.createElement('td');
-    cell.colSpan = 6; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
+    cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
     row.append(cell); body.append(row); return;
   }
   const groupBy = byId('inventory-group').value;
@@ -86,13 +86,13 @@ async function loadDevices() {
       const groupRow = document.createElement('tr');
       groupRow.className = 'inventory-group-row';
       const groupCell = document.createElement('td');
-      groupCell.colSpan = 6;
+      groupCell.colSpan = 7;
       groupCell.textContent = groupName + ' · ' + grouped.get(groupName).length + ' endpoint(s)';
       groupRow.append(groupCell); body.append(groupRow);
     }
     for (const device of grouped.get(groupName)) {
       const row = document.createElement('tr');
-      for (const value of [device.hostname, device.operatingSystemVersion ? device.operatingSystem + ' · ' + device.operatingSystemVersion : device.operatingSystem, device.ipAddress, device.status,
+      for (const value of [device.hostname, device.role || 'Unknown', device.operatingSystemVersion ? device.operatingSystem + ' · ' + device.operatingSystemVersion : device.operatingSystem, device.ipAddress, device.status,
         device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
@@ -204,6 +204,7 @@ function applySavedInventoryView(id) {
   byId('inventory-search').value = filter.search || '';
   byId('inventory-os').value = filter.operatingSystem || '';
   byId('inventory-subnet').value = filter.subnet || '';
+  byId('inventory-role').value = filter.role || '';
   byId('inventory-status').value = filter.status || '';
   byId('inventory-identity').value = filter.identityStatus || '';
   byId('inventory-scan-state').value = filter.scanState || '';
@@ -230,6 +231,7 @@ async function saveInventoryView() {
         search: byId('inventory-search').value,
         operatingSystem: byId('inventory-os').value,
         subnet: byId('inventory-subnet').value,
+        role: byId('inventory-role').value,
         status: byId('inventory-status').value,
         identityStatus: byId('inventory-identity').value,
         scanState: byId('inventory-scan-state').value,
@@ -563,6 +565,7 @@ byId('export-inventory').addEventListener('click', () => {
     search: byId('inventory-search').value,
     operatingSystem: byId('inventory-os').value,
     subnet: byId('inventory-subnet').value,
+    role: byId('inventory-role').value,
     status: byId('inventory-status').value,
     identityStatus: byId('inventory-identity').value,
     scanState: byId('inventory-scan-state').value,
@@ -575,9 +578,9 @@ byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'En
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('refresh').addEventListener('click', load);
 byId('inventory-search').addEventListener('input', () => { clearTimeout(window.inventoryFilterTimer); window.inventoryFilterTimer = setTimeout(loadDevices, 250); });
-for (const id of ['inventory-os','inventory-subnet','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).addEventListener('change', loadDevices);
+for (const id of ['inventory-os','inventory-subnet','inventory-role','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).addEventListener('change', loadDevices);
 byId('clear-inventory-filters').addEventListener('click', () => {
-  for (const id of ['inventory-search','inventory-os','inventory-subnet','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).value = '';
+  for (const id of ['inventory-search','inventory-os','inventory-subnet','inventory-role','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).value = '';
   byId('saved-inventory-views').value = '';
   byId('delete-inventory-view').disabled = true;
   loadDevices();
