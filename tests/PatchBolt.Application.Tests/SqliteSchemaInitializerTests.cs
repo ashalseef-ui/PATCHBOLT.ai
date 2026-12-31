@@ -57,17 +57,20 @@ public sealed class SqliteSchemaInitializerTests
                     (SELECT COUNT(*) FROM pragma_table_info('saved_inventory_views') WHERE name = 'scan_state'),
                     (SELECT COUNT(*) FROM pragma_table_info('saved_inventory_views') WHERE name = 'scan_age'),
                     (SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name = 'role'),
-                    (SELECT COUNT(*) FROM pragma_table_info('saved_inventory_views') WHERE name = 'role');
+                    (SELECT COUNT(*) FROM pragma_table_info('saved_inventory_views') WHERE name = 'role'),
+                    (SELECT COUNT(*) FROM pragma_table_info('saved_inventory_views') WHERE name = 'build'),
+                    (SELECT COUNT(*) FROM pragma_table_info('saved_inventory_views') WHERE name = 'edition'),
+                    (SELECT COUNT(*) FROM pragma_table_info('saved_inventory_views') WHERE name = 'lifecycle_status');
                 """;
             using var reader = verify.ExecuteReader();
             Assert.True(reader.Read());
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal(1, reader.GetInt32(1));
             Assert.Equal(1, reader.GetInt32(2));
-            Assert.Equal(15, reader.GetInt32(3));
+            Assert.Equal(16, reader.GetInt32(3));
             Assert.Equal(1, reader.GetInt32(4));
             Assert.Equal(1, reader.GetInt32(5));
-            Assert.Equal(15, reader.GetInt32(6));
+            Assert.Equal(16, reader.GetInt32(6));
             Assert.Equal(1, reader.GetInt32(7));
             Assert.Equal(1, reader.GetInt32(8));
             Assert.Equal(1, reader.GetInt32(9));
@@ -76,11 +79,14 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(12));
             Assert.Equal(1, reader.GetInt32(13));
             Assert.Equal(1, reader.GetInt32(14));
-            Assert.Equal(15, reader.GetInt32(15));
+            Assert.Equal(16, reader.GetInt32(15));
             Assert.Equal(1, reader.GetInt32(16));
             Assert.Equal(1, reader.GetInt32(17));
             Assert.Equal(1, reader.GetInt32(18));
             Assert.Equal(1, reader.GetInt32(19));
+            Assert.Equal(1, reader.GetInt32(20));
+            Assert.Equal(1, reader.GetInt32(21));
+            Assert.Equal(1, reader.GetInt32(22));
         }
         finally
         {
@@ -200,7 +206,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.True(reader.Read());
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal("recorded", reader.GetString(1));
-            Assert.Equal(15, reader.GetInt32(2));
+            Assert.Equal(16, reader.GetInt32(2));
         }
         finally
         {
