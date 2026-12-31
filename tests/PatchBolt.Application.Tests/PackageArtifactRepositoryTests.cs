@@ -315,6 +315,19 @@ public sealed class PackageArtifactRepositoryTests
 
             await Assert.ThrowsAsync<SqliteException>(() => promoteWithoutEvidence.ExecuteNonQueryAsync());
 
+            await using var insertAlreadyVerified = connection.CreateCommand();
+            insertAlreadyVerified.CommandText = """
+                INSERT INTO package_artifacts
+                    (id, file_name, sha256, size_bytes, package_extension, stored_relative_path,
+                     imported_by, imported_utc, signature_status)
+                VALUES
+                    ('direct-verified-insert', 'direct.msi', $hash, 1, '.msi', 'sha256/00/example',
+                     'test', $imported, 'Verified');
+                """;
+            insertAlreadyVerified.Parameters.AddWithValue("$hash", new string('B', 64));
+            insertAlreadyVerified.Parameters.AddWithValue("$imported", DateTimeOffset.UtcNow.ToString("O"));
+            await Assert.ThrowsAsync<SqliteException>(() => insertAlreadyVerified.ExecuteNonQueryAsync());
+
             await using var promoteWithoutSigner = connection.CreateCommand();
             promoteWithoutSigner.CommandText = """
                 UPDATE package_artifacts
