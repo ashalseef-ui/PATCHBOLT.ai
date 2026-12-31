@@ -135,6 +135,24 @@ try {
             throw "Restored file verification failed: $($entry.Path)"
         }
     }
+    $restoredFiles = @(Get-ChildItem -LiteralPath $data -File -Recurse -Force)
+    if ($restoredFiles.Count -ne $manifestPaths.Count) {
+        throw 'Restored data contains files that do not exactly match the backup manifest.'
+    }
+    foreach ($restored in $restoredFiles) {
+        if (($restored.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Restored data contains a reparse-point file: $($restored.FullName)"
+        }
+        $relative = $restored.FullName.Substring($dataPrefix.Length)
+        if (-not $manifestPaths.Contains($relative)) {
+            throw "Restored data contains an unmanifested file: $relative"
+        }
+    }
+    $restoredDirectories = @(Get-ChildItem -LiteralPath $data -Directory -Recurse -Force)
+    if ($restoredDirectories | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 }) {
+        throw 'Restored data contains a reparse-point directory.'
+    }
+
     $restoreSucceeded = $true
     Write-Output "Restore and SHA-256 verification completed. Pre-restore copy: $rollback"
 }
