@@ -155,6 +155,20 @@ public sealed class WebSecurityIntegrationTests
         Assert.Single(limitedJson.RootElement.EnumerateArray());
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public async Task Job_history_rejects_limits_outside_supported_range(int take)
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+
+        using var response = await client.GetAsync($"/api/jobs?take={take}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task Operator_can_cancel_owned_queued_job_through_http_and_cannot_cancel_it_twice()
     {
