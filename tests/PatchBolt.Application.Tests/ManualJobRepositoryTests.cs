@@ -147,8 +147,9 @@ public sealed class ManualJobRepositoryTests
 
             Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-PROGRESS",
                 ManualJobState.Running, ManualJobState.Done, "DOMAIN\\worker", "Target scan completed", CancellationToken.None));
-            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Running,
-                ManualJobState.Done, "Scan completed", CancellationToken.None));
+            var completedJob = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(completedJob);
+            Assert.Equal(ManualJobState.Done, completedJob.State);
             Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 100, "Late update", CancellationToken.None));
         }
         finally { TryDelete(path); }
@@ -186,13 +187,19 @@ public sealed class ManualJobRepositoryTests
                 ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\worker", "Started", CancellationToken.None));
             Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-DONE-02",
                 ManualJobState.Running, ManualJobState.Done, "DOMAIN\\worker", "Completed", CancellationToken.None));
-            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Running,
-                ManualJobState.Done, "All targets completed", CancellationToken.None));
 
             var completed = await repository.GetAsync(job.Id, CancellationToken.None);
             Assert.NotNull(completed);
             Assert.Equal(ManualJobState.Done, completed.State);
             Assert.All(completed.Targets, target => Assert.Equal(ManualJobState.Done, target.State));
+            var completionAudit = await new SqliteAuditReadRepository(path).GetRecentAsync(
+                10, "DOMAIN\\worker", "Manual job completed", CancellationToken.None);
+            Assert.Contains(completionAudit, entry => entry.Outcome.Contains(job.Id));
+
+            var reusable = await repository.CreateAsync(ManualJobType.OfflineScan, "DOMAIN\\operator",
+                [("PC-DONE-01", Guid.NewGuid().ToString("D")), ("PC-DONE-02", Guid.NewGuid().ToString("D"))],
+                CancellationToken.None);
+            Assert.Equal(ManualJobState.Queued, reusable.State);
         }
         finally { TryDelete(path); }
     }
