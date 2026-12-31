@@ -286,6 +286,57 @@ public sealed class PackageArtifactRepositoryTests
     public void Package_filename_rules_allow_supported_installer_types(string extension) =>
         Assert.True(PackageArtifactRules.IsSupportedFileName("update" + extension));
 
+
+    [Fact]
+    public async Task Database_rejects_verified_package_without_complete_trust_and_publisher_evidence()
+    {
+        var root = NewRoot();
+        var database = Path.Combine(root, "patchbolt.db");
+        var repositoryRoot = Path.Combine(root, "packages");
+        try
+        {
+            var repository = new SqlitePackageArtifactRepository(database, repositoryRoot);
+            var bytes = System.Text.Encoding.UTF8.GetBytes("pending package must not be promoted");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var artifact = await repository.StoreAsync(new MemoryStream(bytes), "update.msi",
+                hash, @"DOMAIN\\operator", CancellationToken.None);
+
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWrite, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            await connection.OpenAsync();
+
+            await using var promoteWithoutEvidence = connection.CreateCommand();
+            promoteWithoutEvidence.CommandText = """
+                UPDATE package_artifacts SET signature_status = 'Verified' WHERE id = $id;
+                """;
+            promoteWithoutEvidence.Parameters.AddWithValue("$id", artifact.Id);
+
+            await Assert.ThrowsAsync<SqliteException>(() => promoteWithoutEvidence.ExecuteNonQueryAsync());
+
+            await using var promoteWithoutSigner = connection.CreateCommand();
+            promoteWithoutSigner.CommandText = """
+                UPDATE package_artifacts
+                SET signature_status = 'Verified',
+                    os_trust_valid = 1,
+                    artifact_bytes_unchanged = 1,
+                    publisher_policy_accepted = 1,
+                    signature_checked_utc = $checked
+                WHERE id = $id;
+                """;
+            promoteWithoutSigner.Parameters.AddWithValue("$checked", DateTimeOffset.UtcNow.ToString("O"));
+            promoteWithoutSigner.Parameters.AddWithValue("$id", artifact.Id);
+
+            await Assert.ThrowsAsync<SqliteException>(() => promoteWithoutSigner.ExecuteNonQuery());
+
+            var unchanged = await repository.GetAsync(artifact.Id, CancellationToken.None);
+            Assert.NotNull(unchanged);
+            Assert.Equal("Pending", unchanged.SignatureStatus);
+        }
+        finally { Cleanup(root, database); }
+    }
+
     private static string NewRoot()
     {
         var path = Path.Combine(Path.GetTempPath(), $"patchbolt-package-{Guid.NewGuid():N}");
