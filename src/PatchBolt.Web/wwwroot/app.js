@@ -595,6 +595,34 @@ async function syncLifecycleCatalog() {
     button.disabled = false; button.textContent = '↻ Sync from Microsoft';
   }
 }
+async function uploadLifecycleCatalog(event) {
+  event.preventDefault();
+  if (!currentSession?.isAdministrator) return;
+  const file = byId('lifecycle-file').files[0];
+  if (!file) return;
+  const button = byId('upload-lifecycle');
+  const message = byId('lifecycle-message');
+  const data = new FormData();
+  data.append('file', file);
+  button.disabled = true; button.textContent = 'Validating…';
+  message.textContent = 'Validating the uploaded Microsoft workbook and staging a new snapshot. The active snapshot changes only after all coverage checks pass.';
+  try {
+    const response = await fetchWithAntiforgery('/api/lifecycle-catalog/upload', { method: 'POST', body: data });
+    if (!response.ok) {
+      let detail = '';
+      try { const problem = await response.json(); detail = problem.detail || problem.error || ''; } catch { }
+      throw new Error(detail || 'Upload failed: ' + response.status);
+    }
+    await loadLifecycleCatalog();
+    message.textContent = 'Uploaded Microsoft lifecycle export validated and activated. ' + message.textContent;
+    byId('lifecycle-upload').reset();
+  } catch (error) {
+    message.textContent = 'Upload rejected. The previous active snapshot was retained. ' + error.message;
+    await loadLifecycleCatalog();
+  } finally {
+    button.disabled = false; button.textContent = 'Upload validated export';
+  }
+}
 async function loadAudit() {
   if (!currentSession?.isAdministrator) return;
   const message = byId('audit-message');
@@ -627,6 +655,7 @@ byId('refresh-audit').addEventListener('click', loadAudit);
 byId('refresh-jobs').addEventListener('click', loadJobs);
 byId('refresh-packages').addEventListener('click', loadPackages);
 byId('sync-lifecycle').addEventListener('click', syncLifecycleCatalog);
+byId('lifecycle-upload').addEventListener('submit', uploadLifecycleCatalog);
 byId('package-upload').addEventListener('submit', uploadPackage);
 byId('close-identity-history').addEventListener('click', () => { byId('identity-history-panel').hidden = true; });
 byId('retire-identity').addEventListener('click', retireCurrentIdentity);
