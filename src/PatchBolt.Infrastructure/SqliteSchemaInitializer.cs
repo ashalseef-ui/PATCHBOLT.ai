@@ -433,6 +433,22 @@ public static class SqliteSchemaInitializer
                 savedViewScanAge.ExecuteNonQuery();
             }
 
+            if (currentVersion < 14)
+            {
+                EnsureDeviceColumn(connection, transaction, "role", "TEXT NOT NULL DEFAULT 'Unknown'");
+                using var savedViewRole = connection.CreateCommand();
+                savedViewRole.Transaction = transaction;
+                savedViewRole.CommandText = """
+                    ALTER TABLE saved_inventory_views
+                    ADD COLUMN role TEXT NOT NULL DEFAULT '';
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (14, $applied);
+                    """;
+                savedViewRole.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                savedViewRole.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
