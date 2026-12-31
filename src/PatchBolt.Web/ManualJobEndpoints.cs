@@ -92,12 +92,9 @@ public static class ManualJobEndpoints
             var outcome = next == ManualJobState.Cancelled
                 ? "Cancelled by requester before execution."
                 : "Stop requested by requester. A worker is not enabled; no endpoint was contacted.";
-            if (!await jobs.TryTransitionAsync(job.Id, job.State, next.Value, outcome, ct))
+            if (!await jobs.TryTransitionAsync(job.Id, job.State, next.Value, actor, outcome, ct))
                 return Results.Conflict(new { error = "Job state changed before the stop request was recorded. Refresh job history." });
 
-            await audit.WriteAsync(actor, next == ManualJobState.Cancelled
-                ? "Manual job cancelled" : "Manual job stop requested",
-                $"Job {job.Id}; previous state {job.State}; new state {next}. No remote action performed.", ct);
             return Results.Ok(new { job.Id, state = next.Value.ToString(), outcome });
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
