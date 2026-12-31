@@ -23,7 +23,6 @@ public sealed record RemoteJobExecutionPlan(
     public static RemoteJobExecutionPlan Create(string operation, string jobId)
     {
         var taskName = RemoteJobOwnershipRules.CreateTaskName(operation, jobId);
-        var directoryName = RemoteJobOwnershipRules.CreateJobDirectoryName(jobId);
         var directoryPath = RemoteJobOwnershipRules.CreateJobDirectoryPath(jobId);
         var scriptPath = RemoteJobOwnershipRules.CreateJobScriptPath(operation, jobId);
 
