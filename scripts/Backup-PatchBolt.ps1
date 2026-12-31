@@ -44,10 +44,10 @@ try {
     & robocopy.exe $data $destination /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
     if ($LASTEXITCODE -ge 8) { throw "Robocopy backup failed with exit code $LASTEXITCODE." }
 
-    $files = Get-ChildItem -LiteralPath $destination -File -Recurse |
+    $files = Get-ChildItem -LiteralPath $destination -File -Recurse -Force |
         ForEach-Object {
             [pscustomobject]@{
-                Path = $_.FullName.Substring($destination.TrimEnd('\\').Length + 1)
+                Path = $_.FullName.Substring($destination.TrimEnd('\').Length + 1)
                 Length = $_.Length
                 Sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
             }
