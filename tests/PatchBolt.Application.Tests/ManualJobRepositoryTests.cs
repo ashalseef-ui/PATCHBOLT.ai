@@ -145,12 +145,58 @@ public sealed class ManualJobRepositoryTests
             Assert.Equal(37, target.ProgressPercent);
             Assert.Equal("Checking Windows Update Agent", target.ProgressMessage);
 
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-PROGRESS",
+                ManualJobState.Running, ManualJobState.Done, "DOMAIN\\worker", "Target scan completed", CancellationToken.None));
             Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Running,
                 ManualJobState.Done, "Scan completed", CancellationToken.None));
             Assert.False(await repository.UpdateTargetProgressAsync(job.Id, "PC-PROGRESS", 100, "Late update", CancellationToken.None));
         }
         finally { TryDelete(path); }
     }
+    [Fact]
+    public async Task Job_cannot_be_marked_done_while_any_target_is_unfinished()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [
+                    ("PC-DONE-01", Guid.NewGuid().ToString("D")),
+                    ("PC-DONE-02", Guid.NewGuid().ToString("D"))
+                ], CancellationToken.None);
+
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Running, "Started", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-DONE-01",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\worker", "Started", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-DONE-01",
+                ManualJobState.Running, ManualJobState.Done, "DOMAIN\\worker", "Completed", CancellationToken.None));
+
+            Assert.False(await repository.TryTransitionAsync(job.Id, ManualJobState.Running,
+                ManualJobState.Done, "Incorrectly complete", CancellationToken.None));
+
+            var stillRunning = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(stillRunning);
+            Assert.Equal(ManualJobState.Running, stillRunning.State);
+            Assert.Equal(ManualJobState.Done, stillRunning.Targets.Single(x => x.Hostname == "PC-DONE-01").State);
+            Assert.Equal(ManualJobState.Queued, stillRunning.Targets.Single(x => x.Hostname == "PC-DONE-02").State);
+
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-DONE-02",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\worker", "Started", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-DONE-02",
+                ManualJobState.Running, ManualJobState.Done, "DOMAIN\\worker", "Completed", CancellationToken.None));
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Running,
+                ManualJobState.Done, "All targets completed", CancellationToken.None));
+
+            var completed = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(completed);
+            Assert.Equal(ManualJobState.Done, completed.State);
+            Assert.All(completed.Targets, target => Assert.Equal(ManualJobState.Done, target.State));
+        }
+        finally { TryDelete(path); }
+    }
+
     [Fact]
     public async Task Invalid_target_identity_is_rejected_before_job_creation()
     {
