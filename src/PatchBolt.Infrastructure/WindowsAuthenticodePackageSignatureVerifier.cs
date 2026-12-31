@@ -130,6 +130,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     {
         IntPtr admin = IntPtr.Zero;
         IntPtr catalogContext = IntPtr.Zero;
+        IntPtr previousCatalogContext = IntPtr.Zero;
         IntPtr hashPointer = IntPtr.Zero;
         var closeStatus = 0;
         var catalogFound = false;
@@ -153,16 +154,14 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var memberTag = new byte[checked((int)hashLength)];
             Marshal.Copy(hashPointer, memberTag, 0, memberTag.Length);
             var tag = Convert.ToHexString(memberTag);
-            var previous = IntPtr.Zero;
-
             while (true)
             {
                 catalogContext = CryptCATAdminEnumCatalogFromHash(
-                    admin, hashPointer, hashLength, 0, ref previous);
+                    admin, hashPointer, hashLength, 0, ref previousCatalogContext);
                 if (catalogContext == IntPtr.Zero)
                     break;
 
-                previous = catalogContext;
+                previousCatalogContext = catalogContext;
                 candidateCount++;
                 if (candidateCount > MaxCatalogCandidates)
                     return (lastTrustStatus, closeStatus, catalogFound, true);
@@ -191,8 +190,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
         finally
         {
-            if (catalogContext != IntPtr.Zero && admin != IntPtr.Zero)
-                CryptCATAdminReleaseCatalogContext(admin, catalogContext, 0);
+            if (previousCatalogContext != IntPtr.Zero && admin != IntPtr.Zero)
+                CryptCATAdminReleaseCatalogContext(admin, previousCatalogContext, 0);
             if (admin != IntPtr.Zero)
                 CryptCATAdminReleaseContext(admin, 0);
             if (hashPointer != IntPtr.Zero)
