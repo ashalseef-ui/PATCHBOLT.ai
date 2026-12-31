@@ -51,6 +51,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add authenticated operator package upload and library APIs/UI with server-computed SHA-256 checks, bounded request size and explicit Pending signature state (CI verified).
 - [x] Add on-demand stored package SHA-256/size recheck with tamper/missing-file tests and audit coverage (CI verified).
 - [x] Reject package repository reparse-point roots, ancestors and content-path junction swaps; add Windows CI regression coverage for fail-closed integrity checks (CI verified).
+- [ ] Add read-only package repository reconciliation for stale staging files, orphaned content, missing/tampered artifacts and capacity diagnostics; keep cleanup separate and administrator-gated.
 - [x] Add pure fail-closed exact-thumbprint publisher allowlist rules with extension scoping and edge-case tests (CI verified; does not replace Windows Authenticode verification).
 - [ ] Add trusted publisher policy, Microsoft/third-party Authenticode verification, provenance review and package integrity gates before deployment.
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
