@@ -42,6 +42,11 @@ function Test-PathOverlap {
 function Assert-NoReparsePoints {
     param([Parameter(Mandatory)][string] $Directory)
 
+    $rootItem = Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
+    if (($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Backup source/destination root is a reparse point: $($rootItem.FullName)"
+    }
+
     $reparsePoint = Get-ChildItem -LiteralPath $Directory -Force -Recurse |
         Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 } |
         Select-Object -First 1
