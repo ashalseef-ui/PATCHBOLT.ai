@@ -44,6 +44,43 @@ public static class LifecycleCatalogEndpoints
             }
         }).RequireAuthorization(PatchBoltRoles.Administrator);
 
+        app.MapPost("/api/lifecycle-catalog/upload", async (
+            HttpContext context,
+            IFormFile file,
+            MicrosoftLifecycleCatalogSyncService sync,
+            IAuditWriter audit,
+            CancellationToken ct) =>
+        {
+            var actor = context.User.Identity?.Name ?? "Unknown";
+            if (file is null || file.Length <= 0 || file.Length > 25 * 1024 * 1024)
+                return Results.BadRequest(new { error = "Choose a non-empty Microsoft XLSX export no larger than 25 MiB." });
+
+            try
+            {
+                await using var stream = file.OpenReadStream();
+                var status = await sync.ImportUploadAsync(stream, file.FileName, ct);
+                await audit.WriteAsync(actor, "Microsoft lifecycle catalog upload",
+                    $"Validated and activated administrator upload; records={status.RecordCount}; Windows records={status.WindowsRecordCount}; SHA-256={status.Sha256}.",
+                    CancellationToken.None);
+                return Results.Ok(status);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                await audit.WriteAsync(actor, "Microsoft lifecycle catalog upload", "Cancelled before activation; previous active snapshot retained.", CancellationToken.None);
+                return Results.StatusCode(StatusCodes.Status409Conflict);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException)
+            {
+                await audit.WriteAsync(actor, "Microsoft lifecycle catalog upload failed",
+                    $"Upload rejected; previous active snapshot retained. {ex.GetType().Name}: {ex.Message}",
+                    CancellationToken.None);
+                return Results.Problem(
+                    title: "Microsoft lifecycle upload failed",
+                    detail: "The uploaded workbook could not be validated and activated. The previous active snapshot, if any, remains unchanged.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+        }).RequireAuthorization(PatchBoltRoles.Administrator);
+
         return app;
     }
 }
