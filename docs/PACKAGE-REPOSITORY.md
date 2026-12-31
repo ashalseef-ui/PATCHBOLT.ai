@@ -85,3 +85,16 @@ Before any package can be selected for deployment:
 7. Add signature-policy tests and Windows integration tests using controlled test certificates.
 
 Never add broad EDR exclusions. Package storage and signature verification must not silently alter endpoint services, firewall rules, GPOs or security controls.
+
+## Verification implementation research (2026-12-31)
+
+The Windows API implementation must preserve the format distinction above. Microsoft documents `WinVerifyTrust` with `WINTRUST_ACTION_GENERIC_VERIFY_V2` for Authenticode object verification, and `WINTRUST_DATA` exposes separate file and catalog choices plus whole-chain revocation settings. The API returns zero only when the selected trust provider accepts the object; the caller must also close verification state when using stateful verification. This is the intended native boundary for the embedded EXE/MSI/MSP path, with signer extraction tied to the same provider state.
+
+PowerShell's `Get-AuthenticodeSignature` is not a substitute for the format-specific implementation: Microsoft documents that when a file has both embedded and Windows catalog signatures, the cmdlet returns the catalog signature. That behavior is useful diagnostically but does not by itself prove which trust path was used for the package. CAB/MSU catalog verification therefore remains a separate implementation and test gate.
+
+References:
+- [Microsoft WinVerifyTrust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust)
+- [Microsoft WINTRUST_DATA](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_data)
+- [Microsoft Get-AuthenticodeSignature](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature)
+
+No verifier has been enabled by this research note; all uploaded packages remain Pending.
