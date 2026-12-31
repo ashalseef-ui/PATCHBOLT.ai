@@ -53,10 +53,13 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 return Task.FromResult(Reject("ArtifactHashMismatch", "Stored package bytes do not match the recorded SHA-256 digest."));
 
             file.Position = 0;
-            var trustStatus = VerifyNative(fullPath, file.SafeFileHandle);
-            if (trustStatus != 0)
+            var nativeResult = VerifyNative(fullPath, file.SafeFileHandle);
+            if (nativeResult.TrustStatus != 0)
                 return Task.FromResult(Reject("AuthenticodeTrustFailed",
-                    $"Windows Authenticode trust provider rejected the package (0x{trustStatus:X8})."));
+                    $"Windows Authenticode trust provider rejected the package (0x{nativeResult.TrustStatus:X8})."));
+            if (nativeResult.CloseStatus != 0)
+                return Task.FromResult(Reject("AuthenticodeStateCleanupFailed",
+                    $"Windows Authenticode verification state could not be closed safely (0x{nativeResult.CloseStatus:X8})."));
 
             // Extract the signer certificate only after the native trust provider accepted
             // this exact file while its handle is held without write/delete sharing.
@@ -88,7 +91,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
     }
 
-    private static int VerifyNative(string path, SafeFileHandle fileHandle)
+    private static (int TrustStatus, int CloseStatus) VerifyNative(string path, SafeFileHandle fileHandle)
     {
         var fileInfo = new WinTrustFileInfo
         {
@@ -122,8 +125,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
             data.StateAction = StateActionClose;
             Marshal.StructureToPtr(data, dataPointer, false);
-            _ = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
-            return status;
+            var closeStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
+            return (status, closeStatus);
         }
         finally
         {
