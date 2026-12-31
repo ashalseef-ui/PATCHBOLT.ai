@@ -56,7 +56,8 @@ function updateSelection() {
 async function loadDevices() {
   const params = new URLSearchParams();
   const values = { search: byId('inventory-search').value, operatingSystem: byId('inventory-os').value,
-    subnet: byId('inventory-subnet').value, role: byId('inventory-role').value, status: byId('inventory-status').value,
+    subnet: byId('inventory-subnet').value, role: byId('inventory-role').value, build: byId('inventory-build').value,
+    edition: byId('inventory-edition').value, lifecycleStatus: byId('inventory-lifecycle').value, status: byId('inventory-status').value,
     identityStatus: byId('inventory-identity').value,
     scanState: byId('inventory-scan-state').value,
     scanAge: byId('inventory-scan-age').value };
@@ -223,6 +224,9 @@ function applySavedInventoryView(id) {
   byId('inventory-search').value = filter.search || '';
   byId('inventory-os').value = filter.operatingSystem || '';
   byId('inventory-subnet').value = filter.subnet || '';
+  byId('inventory-build').value = filter.build || '';
+  byId('inventory-edition').value = filter.edition || '';
+  byId('inventory-lifecycle').value = filter.lifecycleStatus || '';
   byId('inventory-role').value = filter.role || '';
   byId('inventory-status').value = filter.status || '';
   byId('inventory-identity').value = filter.identityStatus || '';
@@ -250,6 +254,9 @@ async function saveInventoryView() {
         search: byId('inventory-search').value,
         operatingSystem: byId('inventory-os').value,
         subnet: byId('inventory-subnet').value,
+        build: byId('inventory-build').value,
+        edition: byId('inventory-edition').value,
+        lifecycleStatus: byId('inventory-lifecycle').value,
         role: byId('inventory-role').value,
         status: byId('inventory-status').value,
         identityStatus: byId('inventory-identity').value,
@@ -691,9 +698,9 @@ byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'En
 byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('refresh').addEventListener('click', load);
 byId('inventory-search').addEventListener('input', () => { clearTimeout(window.inventoryFilterTimer); window.inventoryFilterTimer = setTimeout(loadDevices, 250); });
-for (const id of ['inventory-os','inventory-subnet','inventory-role','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).addEventListener('change', loadDevices);
+for (const id of ['inventory-os','inventory-subnet','inventory-build','inventory-edition','inventory-lifecycle','inventory-role','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).addEventListener('change', loadDevices);
 byId('clear-inventory-filters').addEventListener('click', () => {
-  for (const id of ['inventory-search','inventory-os','inventory-subnet','inventory-role','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).value = '';
+  for (const id of ['inventory-search','inventory-os','inventory-subnet','inventory-build','inventory-edition','inventory-lifecycle','inventory-role','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).value = '';
   byId('saved-inventory-views').value = '';
   byId('delete-inventory-view').disabled = true;
   loadDevices();
