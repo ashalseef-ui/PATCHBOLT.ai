@@ -42,6 +42,23 @@ public static partial class UpdateClassificationRules
     public static bool IsExcludedFromStandaloneDeployment(string? title, string? knowledgeBase) =>
         Has(title, "KB5001716") || Has(knowledgeBase, "KB5001716");
 
+    // Defender definitions reuse a KB number; compare their titles instead.
+    public static bool IsReportedMissingByScan(
+        string? installedTitle,
+        string? installedKnowledgeBase,
+        IEnumerable<(string? Title, string? KnowledgeBase)> scanMissingUpdates)
+    {
+        ArgumentNullException.ThrowIfNull(scanMissingUpdates);
+
+        var installedKb = installedKnowledgeBase?.Trim();
+        return scanMissingUpdates.Any(update =>
+            (!string.IsNullOrWhiteSpace(installedTitle) &&
+             string.Equals(installedTitle.Trim(), update.Title?.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(installedKb) &&
+             !string.Equals(installedKb, "KB2267602", StringComparison.OrdinalIgnoreCase) &&
+             string.Equals(installedKb, update.KnowledgeBase?.Trim(), StringComparison.OrdinalIgnoreCase)));
+    }
+
     [GeneratedRegex(@"\(KB\d+\)\s*\(\d{5}\.\d+\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex BuildNumberUpdateRegex();
 }
