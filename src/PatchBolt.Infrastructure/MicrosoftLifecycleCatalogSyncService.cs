@@ -43,7 +43,7 @@ public sealed class MicrosoftLifecycleCatalogSyncService
             await _store.ActivateSnapshotAsync(runId, exportUrl, hash, workbook, cancellationToken);
             return await _store.GetStatusAsync(cancellationToken);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             if (runId is not null)
                 await _store.MarkFailedAsync(runId, "Cancelled", "Lifecycle sync was cancelled before activation.");
