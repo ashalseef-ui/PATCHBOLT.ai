@@ -17,6 +17,28 @@ public sealed class DashboardService(IDeviceReadRepository devices) : IDashboard
     public Task<IReadOnlyList<Device>> GetDevicesAsync(DeviceFilter filter, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(filter);
-        return devices.GetDevicesAsync(filter, cancellationToken);
+        return AssessLifecycleAsync(filter, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<Device>> AssessLifecycleAsync(DeviceFilter filter, CancellationToken cancellationToken)
+    {
+        var items = await devices.GetDevicesAsync(filter, cancellationToken);
+        var asOf = DateOnly.FromDateTime(DateTime.UtcNow);
+        return items.Select(device =>
+        {
+            var version = device.OperatingSystemVersion;
+            var build = System.Text.RegularExpressions.Regex.Match(version, @"\((\d{5})\)").Groups[1].Value;
+            if (build.Length == 0 && System.Text.RegularExpressions.Regex.IsMatch(version, @"^\d{5}$"))
+                build = version;
+
+            var assessment = OsLifecycleRules.Assess(device.OperatingSystem,
+                device.OperatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "" : build, asOf);
+            return device with
+            {
+                LifecycleStatus = assessment.Status.ToString(),
+                LifecycleSupportEndDate = assessment.SupportEndDate,
+                LifecycleMessage = assessment.Message
+            };
+        }).ToArray();
     }
 }
