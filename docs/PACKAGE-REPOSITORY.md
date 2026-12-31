@@ -144,3 +144,7 @@ References:
 - [WINTRUST_CATALOG_INFO](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_catalog_info)
 - [WINTRUST_DATA catalog choice](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/ns-wintrust-wintrust_data)
 - [Microsoft Windows classic code-signing sample](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/Security/CodeSigning/cpp/codesigning.cpp)
+
+## Database promotion guard
+
+Schema migration 10 adds explicit evidence flags for operating-system trust, unchanged artifact bytes, and publisher-policy acceptance. SQLite insert/update triggers reject any transition to `Verified` unless all three flags are true, a verification timestamp is present, and a syntactically valid 40- or 64-character hexadecimal signer thumbprint is recorded. Existing artifacts migrate with all evidence flags false and remain `Pending`. This is a fail-closed consistency guard, not a trust oracle: only a future server-side verification workflow may populate these fields, and it must bind the signer to the exact signature accepted by Windows before applying publisher policy. The current verifier still withholds signer identity, so no package can legitimately pass this guard yet.
