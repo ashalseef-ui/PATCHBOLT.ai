@@ -45,9 +45,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
     [Fact]
     public async Task InvalidArtifactMetadataIsRejected()
     {
-        if (!OperatingSystem.IsWindows())
-            return;
-
         var result = await _verifier.VerifyAsync(
             new PackageSignatureVerificationRequest("not-opened.exe", ".exe", "bad-hash", 12),
             CancellationToken.None);
@@ -55,6 +52,19 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         Assert.False(result.OperatingSystemTrustValid);
         Assert.Equal("ArtifactMetadataInvalid", result.Code);
         Assert.Null(result.SignerSubject);
+        Assert.Null(result.SignerThumbprintSha1);
+        Assert.Null(result.SignerThumbprintSha256);
+    }
+
+    [Fact]
+    public async Task BlankPackagePathIsRejectedConsistentlyOnEveryHost()
+    {
+        var result = await _verifier.VerifyAsync(
+            new PackageSignatureVerificationRequest(" ", ".exe", new string('A', 64), 12),
+            CancellationToken.None);
+
+        Assert.False(result.OperatingSystemTrustValid);
+        Assert.Equal("ArtifactPathInvalid", result.Code);
         Assert.Null(result.SignerThumbprintSha1);
         Assert.Null(result.SignerThumbprintSha256);
     }
