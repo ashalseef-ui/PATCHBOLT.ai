@@ -5,7 +5,7 @@ namespace PatchBolt.Application.Tests;
 
 public sealed class RemoteJobExecutionPlanTests
 {
-    private const string JobId = "0123456789ab";
+    private const string JobId = "0123456789abcdef0123456789abcdef";
 
     [Fact]
     public void Creates_a_consistent_isolated_system_task_plan()
@@ -15,10 +15,10 @@ public sealed class RemoteJobExecutionPlanTests
         Assert.Equal(JobId, plan.JobId);
         Assert.Equal("scan-online", plan.Operation);
         Assert.Equal(@"\PatchBolt", plan.TaskFolderPath);
-        Assert.Equal("PatchBolt_scan-online_0123456789ab", plan.TaskName);
+        Assert.Equal("PatchBolt_scan-online_0123456789abcdef0123456789abcdef", plan.TaskName);
         Assert.Equal(RemoteJobOwnershipRules.TaskRegistrationMarker, plan.TaskRegistrationMarker);
         Assert.Equal("SYSTEM", plan.RunAsAccount);
-        Assert.Equal(@"C:\ProgramData\PatchBolt\Jobs\pk-0123456789ab", plan.StagingDirectoryPath);
+        Assert.Equal(@"C:\ProgramData\PatchBolt\Jobs\pk-0123456789abcdef0123456789abcdef", plan.StagingDirectoryPath);
         Assert.Equal(RemoteJobOwnershipRules.CreateDirectoryMarker(JobId), plan.DirectoryOwnershipMarker);
         Assert.Equal(@"C:\ProgramData\PatchBolt\Jobs\pk-0123456789ab\scan-online.ps1", plan.ScriptPath);
         Assert.Equal(@"C:\ProgramData\PatchBolt\Jobs\pk-0123456789ab\result.json", plan.ResultPath);
