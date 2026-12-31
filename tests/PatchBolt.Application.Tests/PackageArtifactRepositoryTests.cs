@@ -299,7 +299,7 @@ public sealed class PackageArtifactRepositoryTests
             var bytes = System.Text.Encoding.UTF8.GetBytes("pending package must not be promoted");
             var hash = Convert.ToHexString(SHA256.HashData(bytes));
             var artifact = await repository.StoreAsync(new MemoryStream(bytes), "update.msi",
-                hash, @"DOMAIN\\operator", CancellationToken.None);
+                hash, @"DOMAIN\operator", CancellationToken.None);
 
             await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
@@ -328,7 +328,7 @@ public sealed class PackageArtifactRepositoryTests
             promoteWithoutSigner.Parameters.AddWithValue("$checked", DateTimeOffset.UtcNow.ToString("O"));
             promoteWithoutSigner.Parameters.AddWithValue("$id", artifact.Id);
 
-            await Assert.ThrowsAsync<SqliteException>(() => promoteWithoutSigner.ExecuteNonQuery());
+            await Assert.ThrowsAsync<SqliteException>(() => promoteWithoutSigner.ExecuteNonQueryAsync());
 
             var unchanged = await repository.GetAsync(artifact.Id, CancellationToken.None);
             Assert.NotNull(unchanged);
