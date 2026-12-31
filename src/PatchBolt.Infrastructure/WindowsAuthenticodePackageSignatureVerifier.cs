@@ -60,7 +60,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
             // Extract the signer certificate only after the native trust provider accepted
             // this exact file while its handle is held without write/delete sharing.
-            using var signer = new X509Certificate2(X509Certificate.CreateFromSignedFile(fullPath));
+            using var extractedSigner = X509Certificate.CreateFromSignedFile(fullPath);
+            using var signer = new X509Certificate2(extractedSigner);
             file.Position = 0;
             var afterHash = Convert.ToHexString(SHA256.HashData(file));
             if (!string.Equals(beforeHash, afterHash, StringComparison.Ordinal) ||
