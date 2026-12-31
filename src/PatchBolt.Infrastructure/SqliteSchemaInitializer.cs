@@ -377,6 +377,32 @@ public static class SqliteSchemaInitializer
                 packageTrustGuard.ExecuteNonQuery();
             }
 
+            if (currentVersion < 11)
+            {
+                using var packageImmutability = connection.CreateCommand();
+                packageImmutability.Transaction = transaction;
+                packageImmutability.CommandText = """
+                    CREATE TRIGGER IF NOT EXISTS trg_verified_package_artifacts_no_update
+                    BEFORE UPDATE ON package_artifacts
+                    WHEN OLD.signature_status = 'Verified'
+                    BEGIN
+                        SELECT RAISE(ABORT, 'verified package artifacts are immutable');
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_verified_package_artifacts_no_delete
+                    BEFORE DELETE ON package_artifacts
+                    WHEN OLD.signature_status = 'Verified'
+                    BEGIN
+                        SELECT RAISE(ABORT, 'verified package artifacts are immutable');
+                    END;
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (11, $applied);
+                    """;
+                packageImmutability.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                packageImmutability.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
