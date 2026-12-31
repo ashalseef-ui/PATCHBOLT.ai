@@ -39,6 +39,7 @@ public sealed class DashboardService(IDeviceReadRepository devices) : IDashboard
                 LifecycleSupportEndDate = assessment.SupportEndDate,
                 LifecycleMessage = assessment.Message
             };
-        }).ToArray();
+        }).Where(device => string.IsNullOrWhiteSpace(filter.LifecycleStatus) ||
+            string.Equals(device.LifecycleStatus, filter.LifecycleStatus.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 }
