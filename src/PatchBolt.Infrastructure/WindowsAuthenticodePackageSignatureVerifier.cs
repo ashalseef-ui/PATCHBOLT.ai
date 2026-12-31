@@ -96,21 +96,15 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             FileHandle = fileHandle.DangerousGetHandle(),
             KnownSubject = IntPtr.Zero
         };
-        var fileInfoPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
-        var data = new WinTrustData
-        {
-            Size = (uint)Marshal.SizeOf<WinTrustData>(),
-            UiChoice = UiChoiceNone,
-            RevocationChecks = RevokeWholeChain,
-            UnionChoice = ChoiceFile,
-            FileInfo = fileInfoPointer,
-            StateAction = StateActionVerify,
-            ProviderFlags = RevocationCheckChainExcludeRoot
-        };
-        var dataPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustData>());
+        IntPtr fileInfoPointer = IntPtr.Zero;
+        IntPtr dataPointer = IntPtr.Zero;
+        var fileInfoInitialized = false;
         try
         {
+            fileInfoPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
+            dataPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustData>());
             Marshal.StructureToPtr(fileInfo, fileInfoPointer, false);
+            fileInfoInitialized = true;
             Marshal.StructureToPtr(data, dataPointer, false);
             var action = AuthenticodePolicy;
             var status = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
@@ -126,9 +120,12 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
         finally
         {
-            Marshal.DestroyStructure<WinTrustFileInfo>(fileInfoPointer);
-            Marshal.FreeHGlobal(dataPointer);
-            Marshal.FreeHGlobal(fileInfoPointer);
+            if (fileInfoInitialized)
+                Marshal.DestroyStructure<WinTrustFileInfo>(fileInfoPointer);
+            if (dataPointer != IntPtr.Zero)
+                Marshal.FreeHGlobal(dataPointer);
+            if (fileInfoPointer != IntPtr.Zero)
+                Marshal.FreeHGlobal(fileInfoPointer);
         }
     }
 
