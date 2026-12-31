@@ -313,20 +313,45 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
 
         if (terminal)
         {
-            await using var targets = connection.CreateCommand();
-            targets.Transaction = transaction;
-            targets.CommandText = """
-                UPDATE manual_job_targets
-                SET state = $next,
-                    finished_utc = $now,
-                    outcome = $outcome
-                WHERE job_id = $id AND state IN ('Queued', 'Running', 'StopRequested');
-                """;
-            targets.Parameters.AddWithValue("$next", nextState.ToString());
-            targets.Parameters.AddWithValue("$now", now);
-            targets.Parameters.AddWithValue("$outcome", outcome is null ? "" : outcome.Length > 2000 ? outcome[..2000] : outcome);
-            targets.Parameters.AddWithValue("$id", id);
-            await targets.ExecuteNonQueryAsync(cancellationToken);
+            var affectedTargets = new List<(string Hostname, ManualJobState PreviousState)>();
+            await using (var readTargets = connection.CreateCommand())
+            {
+                readTargets.Transaction = transaction;
+                readTargets.CommandText = """
+                    SELECT hostname, state
+                    FROM manual_job_targets
+                    WHERE job_id = $id AND state IN ('Queued', 'Running', 'StopRequested');
+                    """;
+                readTargets.Parameters.AddWithValue("$id", id);
+                await using var reader = await readTargets.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                    affectedTargets.Add((reader.GetString(0), Enum.Parse<ManualJobState>(reader.GetString(1))));
+            }
+
+            await using (var targets = connection.CreateCommand())
+            {
+                targets.Transaction = transaction;
+                targets.CommandText = """
+                    UPDATE manual_job_targets
+                    SET state = $next,
+                        finished_utc = $now,
+                        outcome = $outcome
+                    WHERE job_id = $id AND state IN ('Queued', 'Running', 'StopRequested');
+                    """;
+                targets.Parameters.AddWithValue("$next", nextState.ToString());
+                targets.Parameters.AddWithValue("$now", now);
+                targets.Parameters.AddWithValue("$outcome", outcome is null ? "" : outcome.Length > 2000 ? outcome[..2000] : outcome);
+                targets.Parameters.AddWithValue("$id", id);
+                await targets.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            foreach (var target in affectedTargets)
+            {
+                await SqliteAuditTransactionWriter.InsertAsync(
+                    connection, transaction, actor, "Manual job target finalized",
+                    $"Job {id}; target {target.Hostname}; previous state {target.PreviousState}; new state {nextState}. {outcome}",
+                    DateTimeOffset.UtcNow, cancellationToken);
+            }
         }
 
         var action = nextState switch
@@ -417,6 +442,41 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             connection, transaction, actor, action,
             $"Job {jobId}; target {hostname}; previous state {expectedState}; new state {nextState}. {outcome}",
             now, cancellationToken);
+
+        if (nextState == ManualJobState.Done)
+        {
+            await using var unfinished = connection.CreateCommand();
+            unfinished.Transaction = transaction;
+            unfinished.CommandText = """
+                SELECT COUNT(*)
+                FROM manual_job_targets
+                WHERE job_id = $job AND state <> 'Done';
+                """;
+            unfinished.Parameters.AddWithValue("$job", jobId);
+            var unfinishedCount = Convert.ToInt64(await unfinished.ExecuteScalarAsync(cancellationToken));
+            if (unfinishedCount == 0 && jobState is "Running" or "StopRequested")
+            {
+                const string completionOutcome = "All endpoint targets independently completed successfully.";
+                await using var completeJob = connection.CreateCommand();
+                completeJob.Transaction = transaction;
+                completeJob.CommandText = """
+                    UPDATE manual_jobs
+                    SET state = 'Done', finished_utc = $now, outcome = $outcome
+                    WHERE id = $job AND state = $expected;
+                    """;
+                completeJob.Parameters.AddWithValue("$now", now.ToString("O"));
+                completeJob.Parameters.AddWithValue("$outcome", completionOutcome);
+                completeJob.Parameters.AddWithValue("$job", jobId);
+                completeJob.Parameters.AddWithValue("$expected", jobState);
+                if (await completeJob.ExecuteNonQueryAsync(cancellationToken) == 1)
+                {
+                    await SqliteAuditTransactionWriter.InsertAsync(
+                        connection, transaction, actor, "Manual job completed",
+                        $"Job {jobId}; previous state {jobState}; new state Done. {completionOutcome}",
+                        now, cancellationToken);
+                }
+            }
+        }
 
         await transaction.CommitAsync(cancellationToken);
         return true;
