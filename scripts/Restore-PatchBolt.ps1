@@ -44,6 +44,27 @@ function Test-PathOverlap {
     )
 }
 
+function Assert-NoReparsePointPath {
+    param([Parameter(Mandatory)][string] $Path)
+
+    $current = [IO.Path]::GetFullPath($Path)
+    while (-not [string]::IsNullOrWhiteSpace($current)) {
+        if (Test-Path -LiteralPath $current) {
+            $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "Restore path or an ancestor is a reparse point: $($item.FullName)"
+            }
+        }
+
+        $parent = Split-Path -Path $current -Parent
+        if ([string]::IsNullOrWhiteSpace($parent) -or
+            [string]::Equals($parent, $current, [StringComparison]::OrdinalIgnoreCase)) {
+            break
+        }
+        $current = $parent
+    }
+}
+
 function Assert-NoReparsePointRoot {
     param([Parameter(Mandatory)][string] $Directory)
 
@@ -59,9 +80,9 @@ $backup = [IO.Path]::GetFullPath($BackupDirectory)
 $data = [IO.Path]::GetFullPath($DataDirectory)
 $rollbackRoot = [IO.Path]::GetFullPath($RollbackRoot)
 $manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
-Assert-NoReparsePointRoot -Directory $backup
-Assert-NoReparsePointRoot -Directory $data
-Assert-NoReparsePointRoot -Directory $rollbackRoot
+Assert-NoReparsePointPath -Path $backup
+Assert-NoReparsePointPath -Path $data
+Assert-NoReparsePointPath -Path $rollbackRoot
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw 'Backup manifest is missing.'
@@ -139,6 +160,7 @@ if ($backupDirectories | Where-Object { ($_.Attributes -band [IO.FileAttributes]
 }
 
 New-Item -ItemType Directory -Path $rollbackRoot -Force | Out-Null
+Assert-NoReparsePointPath -Path $rollbackRoot
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $rollback = Join-Path $rollbackRoot "PatchBolt-before-restore-$stamp"
 if (Test-Path -LiteralPath $rollback) {
@@ -166,6 +188,7 @@ try {
     }
 
     New-Item -ItemType Directory -Path $data -Force | Out-Null
+    Assert-NoReparsePointPath -Path $data
     & robocopy.exe $backup $data /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
     if ($LASTEXITCODE -ge 8) { throw "Restore copy failed with exit code $LASTEXITCODE. Previous data copy: $rollback" }
     Remove-Item -LiteralPath (Join-Path $data '.patchbolt-backup-manifest.json') -Force -ErrorAction SilentlyContinue
