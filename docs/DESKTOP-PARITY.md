@@ -49,7 +49,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Classify Driver, Servicing Stack, .NET, Defender/MSRT, Feature Upgrade, Security/Cumulative and Other updates consistently in UI, storage and reports.
 - [x] Port and unit-test the UI-independent category classification rules. End-to-end scan UI, persistence and report propagation remain open.
 - [x] Port and unit-test the KB5001716 standalone-deployment exclusion rule.
-- [ ] Preserve Defender definition title-based comparison behaviour in scan results and reports.
+- [x] Port and test Defender definition title-based comparison: reused KB2267602 is matched by update title; other updates may match by KB. Scan execution/report wiring remains open.
 - [ ] Save a scan transaction atomically; a failed scan must not leave a partially replaced patch list.
 - [ ] Preserve scan history/CSV output and recently-scanned information without treating stale results as current.
 
