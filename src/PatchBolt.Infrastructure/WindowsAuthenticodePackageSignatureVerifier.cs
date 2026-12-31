@@ -75,7 +75,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
             var result = new PackageSignatureVerificationResult(
                 true, true, "AuthenticodeTrusted",
-                "Windows Authenticode trust provider accepted the embedded signature; signer identity is withheld until it can be bound to the exact verified signature.",
+                "Windows Authenticode trust provider accepted every enumerated embedded signature; signer identity is withheld until it can be bound to the exact verified signature.",
                 null,
                 null,
                 null,
