@@ -1,13 +1,14 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.ComponentModel;
 using Microsoft.Win32.SafeHandles;
 using PatchBolt.Application;
 
 namespace PatchBolt.Infrastructure;
 
 /// <summary>
-/// Verifies embedded Authenticode signatures for EXE/MSI/MSP packages on Windows.
-/// CAB/MSU catalog verification is deliberately not implemented here.
+/// Verifies embedded Authenticode signatures for EXE/MSI/MSP and catalog signatures for CAB/MSU on Windows.
+/// Signer identity is deliberately withheld until it can be bound to the exact trusted signature.
 /// </summary>
 public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignatureVerifier
 {
@@ -15,6 +16,10 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     private const uint UiChoiceNone = 2;
     private const uint RevokeWholeChain = 1;
     private const uint ChoiceFile = 1;
+    private const uint ChoiceCatalog = 2;
+    private const uint MaxCatalogCandidates = 64;
+    private const uint MaxCatalogPath = 260;
+    private const uint CatalogRevocationFlags = 0x80;
     private const uint StateActionVerify = 1;
     private const uint StateActionClose = 2;
     private const uint RevocationCheckChainExcludeRoot = 0x80;
@@ -34,9 +39,11 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         if (string.IsNullOrWhiteSpace(request.PackageExtension) ||
             !(request.PackageExtension.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
               request.PackageExtension.Equals(".msi", StringComparison.OrdinalIgnoreCase) ||
-              request.PackageExtension.Equals(".msp", StringComparison.OrdinalIgnoreCase)))
-            return Task.FromResult(Reject("CatalogVerificationRequired",
-                "This package format requires a format-specific Windows catalog verification path."));
+              request.PackageExtension.Equals(".msp", StringComparison.OrdinalIgnoreCase) ||
+              request.PackageExtension.Equals(".cab", StringComparison.OrdinalIgnoreCase) ||
+              request.PackageExtension.Equals(".msu", StringComparison.OrdinalIgnoreCase)))
+            return Task.FromResult(Reject("PackageFormatUnsupported",
+                "The package format is not supported by the Windows signature verifier."));
         if (!PackageArtifactRules.IsValidSha256(request.ExpectedSha256) || request.ExpectedSizeBytes <= 0)
             return Task.FromResult(Reject("ArtifactMetadataInvalid", "Expected package hash or size is invalid."));
         if (string.IsNullOrWhiteSpace(request.FilePath))
@@ -56,20 +63,41 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             if (!string.Equals(beforeHash, request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult(Reject("ArtifactHashMismatch", "Stored package bytes do not match the recorded SHA-256 digest."));
 
-            file.Position = 0;
-            var nativeResult = VerifyNative(fullPath, file.SafeFileHandle);
-            if (nativeResult.CloseStatus != 0)
-                return Task.FromResult(Reject("AuthenticodeStateCleanupFailed",
-                    $"Windows Authenticode verification state could not be closed safely (0x{nativeResult.CloseStatus:X8})."));
-            if (nativeResult.TrustStatus != 0)
-                return Task.FromResult(Reject("AuthenticodeTrustFailed",
-                    $"Windows Authenticode trust provider rejected an embedded signature (0x{nativeResult.TrustStatus:X8})."));
-            if (!nativeResult.SignatureIndexMatches)
-                return Task.FromResult(Reject("AuthenticodeSignatureIndexMismatch",
-                    "Windows did not confirm the requested embedded signature index; signer identity cannot be safely associated with the verification result."));
-            if (!nativeResult.SignatureCountWithinLimit)
-                return Task.FromResult(Reject("EmbeddedSignatureCountExceeded",
-                    $"The package contains more than {MaxEmbeddedSignatures} embedded signatures; verification was stopped."));
+            var isCatalogPackage = request.PackageExtension.Equals(".cab", StringComparison.OrdinalIgnoreCase) ||
+                request.PackageExtension.Equals(".msu", StringComparison.OrdinalIgnoreCase);
+            if (isCatalogPackage)
+            {
+                var catalogResult = VerifyCatalogNative(fullPath, file.SafeFileHandle);
+                if (catalogResult.CloseStatus != 0)
+                    return Task.FromResult(Reject("CatalogTrustStateCleanupFailed",
+                        $"Windows catalog trust state could not be closed safely (0x{catalogResult.CloseStatus:X8})."));
+                if (catalogResult.CandidateLimitExceeded)
+                    return Task.FromResult(Reject("CatalogCandidateLimitExceeded",
+                        $"More than {MaxCatalogCandidates} matching catalogs were found; verification stopped."));
+                if (!catalogResult.CatalogFound)
+                    return Task.FromResult(Reject("CatalogNotFound",
+                        "Windows did not find a catalog containing the exact package hash."));
+                if (catalogResult.TrustStatus != 0)
+                    return Task.FromResult(Reject("CatalogTrustFailed",
+                        $"Windows catalog trust provider rejected every matching catalog (0x{catalogResult.TrustStatus:X8})."));
+            }
+            else
+            {
+                file.Position = 0;
+                var nativeResult = VerifyNative(fullPath, file.SafeFileHandle);
+                if (nativeResult.CloseStatus != 0)
+                    return Task.FromResult(Reject("AuthenticodeStateCleanupFailed",
+                        $"Windows Authenticode verification state could not be closed safely (0x{nativeResult.CloseStatus:X8})."));
+                if (nativeResult.TrustStatus != 0)
+                    return Task.FromResult(Reject("AuthenticodeTrustFailed",
+                        $"Windows Authenticode trust provider rejected an embedded signature (0x{nativeResult.TrustStatus:X8})."));
+                if (!nativeResult.SignatureIndexMatches)
+                    return Task.FromResult(Reject("AuthenticodeSignatureIndexMismatch",
+                        "Windows did not confirm the requested embedded signature index; signer identity cannot be safely associated with the verification result."));
+                if (!nativeResult.SignatureCountWithinLimit)
+                    return Task.FromResult(Reject("EmbeddedSignatureCountExceeded",
+                        $"The package contains more than {MaxEmbeddedSignatures} embedded signatures; verification was stopped."));
+            }
 
             file.Position = 0;
             var afterHash = Convert.ToHexString(SHA256.HashData(file));
@@ -79,8 +107,10 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                     "Package bytes changed during signature verification."));
 
             var result = new PackageSignatureVerificationResult(
-                true, true, "AuthenticodeTrusted",
-                "Windows Authenticode trust provider accepted every enumerated embedded signature; signer identity is withheld until it can be bound to the exact verified signature.",
+                true, true, isCatalogPackage ? "CatalogTrusted" : "AuthenticodeTrusted",
+                isCatalogPackage
+                    ? "Windows catalog trust provider accepted a catalog member matching the exact package hash; signer identity is withheld until it can be bound to the trusted catalog signature."
+                    : "Windows Authenticode trust provider accepted every enumerated embedded signature; signer identity is withheld until it can be bound to the exact verified signature.",
                 null,
                 null,
                 null,
@@ -92,6 +122,142 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         {
             return Task.FromResult(Reject("VerificationError",
                 $"Package verification could not be completed safely ({exception.GetType().Name})."));
+        }
+    }
+
+    private static (int TrustStatus, int CloseStatus, bool CatalogFound, bool CandidateLimitExceeded) VerifyCatalogNative(
+        string path, SafeFileHandle fileHandle)
+    {
+        IntPtr admin = IntPtr.Zero;
+        IntPtr catalogContext = IntPtr.Zero;
+        IntPtr hashPointer = IntPtr.Zero;
+        var closeStatus = 0;
+        var catalogFound = false;
+        var lastTrustStatus = unchecked((int)0x800B0100); // TRUST_E_NOSIGNATURE
+        var candidateCount = 0;
+        try
+        {
+            if (!CryptCATAdminAcquireContext2(ref admin, IntPtr.Zero, "SHA256", IntPtr.Zero, 0))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+
+            uint hashLength = 0;
+            if (!CryptCATAdminCalcHashFromFileHandle2(admin, fileHandle.DangerousGetHandle(),
+                    ref hashLength, IntPtr.Zero, 0) || hashLength == 0 || hashLength > 128)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+
+            hashPointer = Marshal.AllocHGlobal(checked((int)hashLength));
+            if (!CryptCATAdminCalcHashFromFileHandle2(admin, fileHandle.DangerousGetHandle(),
+                    ref hashLength, hashPointer, 0))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+
+            var memberTag = new byte[checked((int)hashLength)];
+            Marshal.Copy(hashPointer, memberTag, 0, memberTag.Length);
+            var tag = Convert.ToHexString(memberTag);
+            var previous = IntPtr.Zero;
+
+            while (true)
+            {
+                catalogContext = CryptCATAdminEnumCatalogFromHash(
+                    admin, hashPointer, hashLength, 0, ref previous);
+                if (catalogContext == IntPtr.Zero)
+                    break;
+
+                previous = catalogContext;
+                candidateCount++;
+                if (candidateCount > MaxCatalogCandidates)
+                    return (lastTrustStatus, closeStatus, catalogFound, true);
+
+                var catalogFile = new CatalogFileInfo
+                {
+                    Size = (uint)Marshal.SizeOf<CatalogFileInfo>(),
+                    CatalogFile = string.Empty
+                };
+                if (!CryptCATCatalogInfoFromContext(catalogContext, ref catalogFile, 0))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (string.IsNullOrWhiteSpace(catalogFile.CatalogFile))
+                    throw new InvalidDataException("Windows returned an empty catalog path.");
+
+                catalogFound = true;
+                var verification = VerifyCatalogMember(
+                    catalogFile.CatalogFile, tag, path, fileHandle, hashPointer, hashLength, admin);
+                if (verification.CloseStatus != 0)
+                    return (verification.TrustStatus, verification.CloseStatus, true, false);
+                lastTrustStatus = verification.TrustStatus;
+                if (lastTrustStatus == 0)
+                    return (0, 0, true, false);
+            }
+
+            return (lastTrustStatus, closeStatus, catalogFound, false);
+        }
+        finally
+        {
+            if (catalogContext != IntPtr.Zero && admin != IntPtr.Zero)
+                CryptCATAdminReleaseCatalogContext(admin, catalogContext, 0);
+            if (admin != IntPtr.Zero)
+                CryptCATAdminReleaseContext(admin, 0);
+            if (hashPointer != IntPtr.Zero)
+                Marshal.FreeHGlobal(hashPointer);
+        }
+    }
+
+    private static (int TrustStatus, int CloseStatus) VerifyCatalogMember(
+        string catalogPath, string memberTag, string memberPath, SafeFileHandle memberHandle,
+        IntPtr hashPointer, uint hashLength, IntPtr admin)
+    {
+        IntPtr catalogInfoPointer = IntPtr.Zero;
+        IntPtr dataPointer = IntPtr.Zero;
+        IntPtr catalogPathPointer = IntPtr.Zero;
+        IntPtr memberTagPointer = IntPtr.Zero;
+        IntPtr memberPathPointer = IntPtr.Zero;
+        try
+        {
+            catalogPathPointer = Marshal.StringToHGlobalUni(catalogPath);
+            memberTagPointer = Marshal.StringToHGlobalUni(memberTag);
+            memberPathPointer = Marshal.StringToHGlobalUni(memberPath);
+            var catalogInfo = new WinTrustCatalogInfo
+            {
+                Size = (uint)Marshal.SizeOf<WinTrustCatalogInfo>(),
+                CatalogVersion = 0,
+                CatalogFilePath = catalogPathPointer,
+                MemberTag = memberTagPointer,
+                MemberFilePath = memberPathPointer,
+                MemberFile = memberHandle.DangerousGetHandle(),
+                CalculatedFileHash = hashPointer,
+                CalculatedFileHashSize = hashLength,
+                CatalogContext = IntPtr.Zero,
+                CatalogAdmin = admin
+            };
+
+            catalogInfoPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustCatalogInfo>());
+            dataPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustData>());
+            Marshal.StructureToPtr(catalogInfo, catalogInfoPointer, false);
+            var data = new WinTrustData
+            {
+                Size = (uint)Marshal.SizeOf<WinTrustData>(),
+                UiChoice = UiChoiceNone,
+                RevocationChecks = RevokeWholeChain,
+                UnionChoice = ChoiceCatalog,
+                FileInfo = catalogInfoPointer,
+                StateAction = StateActionVerify,
+                ProviderFlags = CatalogRevocationFlags
+            };
+            Marshal.StructureToPtr(data, dataPointer, false);
+            var action = AuthenticodePolicy;
+            var trustStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
+
+            data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
+            data.StateAction = StateActionClose;
+            Marshal.StructureToPtr(data, dataPointer, false);
+            var stateCloseStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
+            return (trustStatus, stateCloseStatus);
+        }
+        finally
+        {
+            if (dataPointer != IntPtr.Zero) Marshal.FreeHGlobal(dataPointer);
+            if (catalogInfoPointer != IntPtr.Zero) Marshal.FreeHGlobal(catalogInfoPointer);
+            if (catalogPathPointer != IntPtr.Zero) Marshal.FreeHGlobal(catalogPathPointer);
+            if (memberTagPointer != IntPtr.Zero) Marshal.FreeHGlobal(memberTagPointer);
+            if (memberPathPointer != IntPtr.Zero) Marshal.FreeHGlobal(memberPathPointer);
         }
     }
 
@@ -191,6 +357,29 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         new(false, false, code, message, null, null, null, DateTimeOffset.UtcNow);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct CatalogFileInfo
+    {
+        public uint Size;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = (int)MaxCatalogPath)]
+        public string CatalogFile;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinTrustCatalogInfo
+    {
+        public uint Size;
+        public uint CatalogVersion;
+        public IntPtr CatalogFilePath;
+        public IntPtr MemberTag;
+        public IntPtr MemberFilePath;
+        public IntPtr MemberFile;
+        public IntPtr CalculatedFileHash;
+        public uint CalculatedFileHashSize;
+        public IntPtr CatalogContext;
+        public IntPtr CatalogAdmin;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WinTrustFileInfo
     {
         public uint Size;
@@ -227,6 +416,33 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         public uint VerifiedSignatureIndex;
         public IntPtr CryptoPolicy;
     }
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATAdminAcquireContext2(
+        ref IntPtr catalogAdmin, IntPtr subsystem, string hashAlgorithm, IntPtr strongHashPolicy, uint flags);
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATAdminCalcHashFromFileHandle2(
+        IntPtr catalogAdmin, IntPtr fileHandle, ref uint hashLength, IntPtr hash, uint flags);
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr CryptCATAdminEnumCatalogFromHash(
+        IntPtr catalogAdmin, IntPtr hash, uint hashLength, uint flags, ref IntPtr previousCatalog);
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATCatalogInfoFromContext(
+        IntPtr catalogContext, ref CatalogFileInfo catalogInfo, uint flags);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern void CryptCATAdminReleaseCatalogContext(
+        IntPtr catalogAdmin, IntPtr catalogContext, uint flags);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATAdminReleaseContext(IntPtr catalogAdmin, uint flags);
 
     [DllImport("wintrust.dll", ExactSpelling = true, PreserveSig = true, SetLastError = false)]
     private static extern int WinVerifyTrust(
