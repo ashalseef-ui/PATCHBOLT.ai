@@ -26,11 +26,11 @@ public sealed class RemoteJobOwnershipRulesTests
         var name = RemoteJobOwnershipRules.CreateJobDirectoryName(JobId);
         var marker = RemoteJobOwnershipRules.CreateDirectoryMarker(JobId);
 
-        Assert.Equal("pk-0123456789abcdef0123456789abcdefcdef0123456789abcdef", name);
+        Assert.Equal("pk-0123456789abcdef0123456789abcdef", name);
         Assert.True(RemoteJobOwnershipRules.IsOwnedJobDirectory(name, marker));
         Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory(name, marker + "\nextra"));
         Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-legacy", marker));
-        Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-0123456789abcdef0123456789abcdefcdef0123456789abcdee", marker));
+        Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-0123456789abcdef0123456789abcdee", marker));
     }
 
     [Fact]
