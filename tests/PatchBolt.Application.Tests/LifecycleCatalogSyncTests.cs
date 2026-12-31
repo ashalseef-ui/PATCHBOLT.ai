@@ -74,17 +74,34 @@ public sealed class LifecycleCatalogSyncTests
     private static MicrosoftLifecycleWorkbook CompleteWindowsWorkbook() =>
         new(
             [
-                Record(2, "Windows 10", new DateOnly(2025, 10, 14)),
-                Record(3, "Windows 11", new DateOnly(2026, 10, 13)),
-                Record(4, "Windows Server 2025", new DateOnly(2034, 11, 14))
+                Record(2, "Windows 10", new DateOnly(2025, 10, 14), "22H2"),
+                Record(3, "Windows 11", new DateOnly(2026, 10, 13), "25H2"),
+                Record(4, "Windows Server 2025", new DateOnly(2034, 11, 14), "2025")
             ],
             WindowsRecordCount: 3,
             Windows10RecordCount: 1,
             Windows11RecordCount: 1,
             WindowsServerRecordCount: 1);
 
-    private static MicrosoftLifecycleRecord Record(int row, string product, DateOnly? endDate = null) =>
-        new(row, product, "Enterprise", "Test release", string.Empty, "Fixed",
+    [Fact]
+    public void Coverage_validation_rejects_windows_11_export_ending_at_24h2()
+    {
+        var workbook = new MicrosoftLifecycleWorkbook(
+            [
+                Record(1, "Windows 10", new DateOnly(2025, 10, 14), "22H2"),
+                Record(2, "Windows 11", new DateOnly(2026, 10, 13), "24H2"),
+                Record(3, "Windows Server 2025", new DateOnly(2034, 11, 14), "2025")
+            ],
+            WindowsRecordCount: 3,
+            Windows10RecordCount: 1,
+            Windows11RecordCount: 1,
+            WindowsServerRecordCount: 1);
+
+        Assert.Throws<InvalidDataException>(() => MicrosoftLifecycleExportReader.ValidateCoverage(workbook));
+    }
+
+    private static MicrosoftLifecycleRecord Record(int row, string product, DateOnly? endDate = null, string release = "24H2") =>
+        new(row, product, "Enterprise", release, string.Empty, "Fixed",
             new DateOnly(2020, 1, 1), endDate, null, null, null, null,
             "https://learn.microsoft.com/lifecycle");
 }
