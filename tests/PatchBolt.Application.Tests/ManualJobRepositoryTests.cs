@@ -246,6 +246,59 @@ public sealed class ManualJobRepositoryTests
         finally { TryDelete(path); }
     }
 
+    [Fact]
+    public async Task Job_transition_and_audit_are_committed_atomically()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, @"DOMAIN\\operator",
+                [("PC-TRANSITION-AUDIT", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Cancelled, @"DOMAIN\\operator", "Cancelled before execution.",
+                CancellationToken.None));
+
+            var audit = await new SqliteAuditReadRepository(path)
+                .GetRecentAsync(10, @"DOMAIN\\operator", "Manual job cancelled", CancellationToken.None);
+            var entry = Assert.Single(audit);
+            Assert.Contains(job.Id, entry.Outcome);
+            Assert.Contains("Cancelled", entry.Outcome);
+            Assert.Equal(ManualJobState.Cancelled, (await repository.GetAsync(job.Id, CancellationToken.None))!.State);
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
+    public async Task Job_transition_rolls_back_when_audit_insert_fails()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, @"DOMAIN\\operator",
+                [("PC-TRANSITION-FAIL", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWrite, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var dropAudit = connection.CreateCommand();
+                dropAudit.CommandText = "DROP TABLE audit_events;";
+                await dropAudit.ExecuteNonQueryAsync();
+            }
+
+            await Assert.ThrowsAsync<SqliteException>(() => repository.TryTransitionAsync(
+                job.Id, ManualJobState.Queued, ManualJobState.Cancelled,
+                @"DOMAIN\\operator", "Cancelled before execution.", CancellationToken.None));
+
+            Assert.Equal(ManualJobState.Queued, (await repository.GetAsync(job.Id, CancellationToken.None))!.State);
+        }
+        finally { TryDelete(path); }
+    }
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
 
