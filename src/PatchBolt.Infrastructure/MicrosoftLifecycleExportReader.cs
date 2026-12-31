@@ -127,7 +127,7 @@ public static class MicrosoftLifecycleExportReader
 
     private static bool IsWindowsReleaseAtLeast25H2(string value)
     {
-        var match = Regex.Match(value, @"(?<!\\d)(?<year>\\d{2})H(?<half>[12])(?!\\d)",
+        var match = Regex.Match(value, @"(?<!\d)(?<year>\d{2})H(?<half>[12])(?!\d)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (!match.Success)
             return false;
