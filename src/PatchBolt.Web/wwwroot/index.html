@@ -67,7 +67,8 @@
       <input id="inventory-search" type="search" maxlength="128" placeholder="Search hostname, IP or subnet">
       <input id="inventory-os" type="search" maxlength="128" placeholder="Operating system">
       <input id="inventory-subnet" type="search" maxlength="64" placeholder="Subnet / VLAN">
-      <select id="inventory-group" aria-label="Group inventory"><option value="">No grouping</option><option value="subnet">Group by subnet</option><option value="operatingSystem">Group by operating system</option><option value="status">Group by patch status</option><option value="identityStatus">Group by identity state</option></select>
+      <select id="inventory-role" aria-label="Endpoint role"><option value="">All endpoint roles</option><option>Workstation</option><option>Member server</option><option>Domain controller</option><option>Unknown</option></select>
+      <select id="inventory-group" aria-label="Group inventory"><option value="">No grouping</option><option value="subnet">Group by subnet</option><option value="operatingSystem">Group by operating system</option><option value="status">Group by patch status</option><option value="identityStatus">Group by identity state</option><option value="role">Group by endpoint role</option></select>
       <select id="inventory-status" aria-label="Patch status">
         <option value="">All patch statuses</option><option>Unknown</option><option>Compliant</option><option>Missing patches</option><option>Failed</option>
       </select>
@@ -88,7 +89,7 @@
       <button id="save-inventory-view">Save shared view</button>
       <button id="delete-inventory-view" disabled>Delete selected view</button>
     </section>
-    <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>OPERATING SYSTEM</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th><th>IDENTITY HISTORY</th></tr></thead><tbody id="devices"><tr><td colspan="6" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
+    <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>ROLE</th><th>OPERATING SYSTEM</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th><th>IDENTITY HISTORY</th></tr></thead><tbody id="devices"><tr><td colspan="7" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
     <section class="discovery identity-history" id="identity-history-panel" hidden>
       <div class="section-head"><div><h2 id="identity-history-title">Endpoint identity history</h2><p>AD object identity lifecycle · historical records do not prove the current endpoint identity</p></div><div class="history-actions"><button id="retire-identity" hidden>Retire current identity</button><button id="close-identity-history">Close</button></div></div>
       <div id="identity-history-message" class="discovery-message">Select an endpoint to view its identity history.</div>
