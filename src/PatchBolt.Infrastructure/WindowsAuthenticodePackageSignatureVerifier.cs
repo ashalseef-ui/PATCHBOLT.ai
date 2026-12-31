@@ -61,10 +61,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 return Task.FromResult(Reject("AuthenticodeStateCleanupFailed",
                     $"Windows Authenticode verification state could not be closed safely (0x{nativeResult.CloseStatus:X8})."));
 
-            // Extract the signer certificate only after the native trust provider accepted
-            // this exact file while its handle is held without write/delete sharing.
-            using var extractedSigner = X509Certificate.CreateFromSignedFile(fullPath);
-            using var signer = new X509Certificate2(extractedSigner);
             file.Position = 0;
             var afterHash = Convert.ToHexString(SHA256.HashData(file));
             if (!string.Equals(beforeHash, afterHash, StringComparison.Ordinal) ||
@@ -74,10 +70,10 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
             var result = new PackageSignatureVerificationResult(
                 true, true, "AuthenticodeTrusted",
-                "Windows Authenticode trust provider accepted the embedded signature.",
-                signer.Subject,
-                signer.Thumbprint?.ToUpperInvariant(),
-                Convert.ToHexString(SHA256.HashData(signer.RawData)),
+                "Windows Authenticode trust provider accepted the embedded signature; signer identity is withheld until it can be bound to the exact verified signature.",
+                null,
+                null,
+                null,
                 DateTimeOffset.UtcNow);
             return Task.FromResult(result);
         }
