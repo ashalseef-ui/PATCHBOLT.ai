@@ -15,6 +15,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         _repositoryRoot = Path.GetFullPath(repositoryRoot);
         Directory.CreateDirectory(_repositoryRoot);
+        PackageStoragePathGuard.EnsureNoReparsePointInPath(_repositoryRoot);
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = databasePath,
@@ -42,6 +43,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         expectedSha256 = expectedSha256.ToUpperInvariant();
         var stagingDirectory = Path.Combine(_repositoryRoot, ".staging");
         Directory.CreateDirectory(stagingDirectory);
+        PackageStoragePathGuard.EnsureNoReparsePointInPath(stagingDirectory);
         var stagingPath = Path.Combine(stagingDirectory, Guid.NewGuid().ToString("N") + ".part");
         long size = 0;
         string actualHash;
@@ -76,6 +78,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
             var relativePath = Path.Combine("sha256", actualHash[..2], actualHash).Replace('\\', '/');
             var finalPath = Path.Combine(_repositoryRoot, "sha256", actualHash[..2], actualHash);
             Directory.CreateDirectory(Path.GetDirectoryName(finalPath)!);
+            PackageStoragePathGuard.EnsureNoReparsePointInPath(finalPath);
 
             if (File.Exists(finalPath))
             {
@@ -162,6 +165,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
             return null;
 
         var path = Path.GetFullPath(Path.Combine(_repositoryRoot, artifact.StoredRelativePath));
+        PackageStoragePathGuard.EnsureNoReparsePointInPath(path);
         var relative = Path.GetRelativePath(_repositoryRoot, path);
         if (Path.IsPathRooted(relative) ||
             relative == ".." ||
