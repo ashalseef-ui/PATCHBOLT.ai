@@ -49,8 +49,9 @@ public static class EndpointIdentityProbeParser
                 ReadOptionalString(root, "machineGuid", 128));
 
             var collectedText = ReadRequiredString(root, "collectedUtc", 64);
-            if (!DateTimeOffset.TryParse(collectedText, System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.AssumeUniversal, out var collectedUtc))
+            if (!HasExplicitUtcOffset(collectedText) ||
+                !DateTimeOffset.TryParse(collectedText, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var collectedUtc))
                 throw new FormatException("Endpoint identity probe timestamp is invalid.");
 
             return new EndpointIdentityProbeResult(computerName, domain, hardwareUuid, machineGuid, collectedUtc.ToUniversalTime());
@@ -60,6 +61,14 @@ public static class EndpointIdentityProbeParser
             throw new FormatException("Endpoint identity probe output is not valid JSON.", ex);
         }
     }
+
+    private static bool HasExplicitUtcOffset(string value) =>
+        value.EndsWith('Z') ||
+        (value.Length >= 6 &&
+         value[^6] is '+' or '-' &&
+         char.IsAsciiDigit(value[^5]) && char.IsAsciiDigit(value[^4]) &&
+         value[^3] == ':' &&
+         char.IsAsciiDigit(value[^2]) && char.IsAsciiDigit(value[^1]));
 
     private static bool HasUniquePropertyNames(JsonElement element)
     {
