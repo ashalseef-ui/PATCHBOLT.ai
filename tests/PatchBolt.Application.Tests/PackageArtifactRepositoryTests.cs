@@ -67,6 +67,11 @@ public sealed class PackageArtifactRepositoryTests
             Assert.True(File.Exists(Path.Combine(repositoryRoot, first.StoredRelativePath.Replace('/', Path.DirectorySeparatorChar))));
             Assert.Equal(first, await repository.GetAsync(first.Id, CancellationToken.None));
             Assert.Single(await repository.GetRecentAsync(100, CancellationToken.None));
+
+            var audit = await new SqliteAuditReadRepository(database)
+                .GetRecentAsync(10, @"DOMAIN\\operator", "Package artifact stored", CancellationToken.None);
+            Assert.Single(audit);
+            Assert.Contains(hash, audit[0].Outcome);
         }
         finally { Cleanup(root, database); }
     }
