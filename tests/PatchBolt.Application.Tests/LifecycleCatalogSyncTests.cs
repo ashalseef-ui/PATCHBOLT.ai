@@ -62,7 +62,9 @@ public sealed class LifecycleCatalogSyncTests
     public void Coverage_validation_rejects_windows_rows_without_lifecycle_dates()
     {
         var workbook = new MicrosoftLifecycleWorkbook(
-            [Record(1, "Windows 10"), Record(2, "Windows 11"), Record(3, "Windows Server 2025")],
+            [Record(1, "Windows 10", release: "22H2", includeStartDate: false),
+             Record(2, "Windows 11", release: "25H2", includeStartDate: false),
+             Record(3, "Windows Server 2025", release: "2025", includeStartDate: false)],
             WindowsRecordCount: 3,
             Windows10RecordCount: 1,
             Windows11RecordCount: 1,
@@ -100,8 +102,9 @@ public sealed class LifecycleCatalogSyncTests
         Assert.Throws<InvalidDataException>(() => MicrosoftLifecycleExportReader.ValidateCoverage(workbook));
     }
 
-    private static MicrosoftLifecycleRecord Record(int row, string product, DateOnly? endDate = null, string release = "24H2") =>
+    private static MicrosoftLifecycleRecord Record(
+        int row, string product, DateOnly? endDate = null, string release = "24H2", bool includeStartDate = true) =>
         new(row, product, "Enterprise", release, string.Empty, "Fixed",
-            new DateOnly(2020, 1, 1), endDate, null, null, null, null,
+            includeStartDate ? new DateOnly(2020, 1, 1) : null, endDate, null, null, null, null,
             "https://learn.microsoft.com/lifecycle");
 }
