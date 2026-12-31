@@ -13,10 +13,11 @@ public static class ManualJobEndpoints
             IAuditWriter audit, CancellationToken ct) =>
         {
             var actor = context.User.Identity?.Name ?? "Unknown";
-            if (request.Targets?.Any(target => target is null) == true)
-                return Results.BadRequest(new { error = "A scan target cannot be null." });
+            var targets = request.Targets;
+            if (targets is null || targets.Any(target => target is null))
+                return Results.BadRequest(new { error = "A scan target cannot be null and at least one target is required." });
             if (!ManualScanRequestRules.IsValidSelection(
-                    request.Targets?.Select(target => new ManualScanTargetIdentity(target.Hostname, target.AdObjectGuid)).ToArray(),
+                    targets.Select(target => new ManualScanTargetIdentity(target.Hostname, target.AdObjectGuid)).ToArray(),
                     out var selectionError))
                 return Results.BadRequest(new { error = selectionError });
             if (!ManualScanRequestRules.IsSupportedScanType(request.Type))
@@ -32,7 +33,7 @@ public static class ManualJobEndpoints
             {
                 var type = request.Type == "OnlineScan" ? ManualJobType.OnlineScan : ManualJobType.OfflineScan;
                 var job = await jobs.CreateForCurrentInventoryAsync(type, actor,
-                    request.Targets.Select(target => (target.Hostname, target.AdObjectGuid)).ToArray(), ct);
+                    targets.Select(target => (target.Hostname, target.AdObjectGuid)).ToArray(), ct);
                 return Results.Accepted($"/api/jobs/{job.Id}", new
                 {
                     job.Id, type = job.Type.ToString(), state = job.State.ToString(),
