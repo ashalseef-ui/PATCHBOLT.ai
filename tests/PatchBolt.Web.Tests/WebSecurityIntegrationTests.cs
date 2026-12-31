@@ -146,7 +146,7 @@ public sealed class WebSecurityIntegrationTests
         var persisted = await jobs.GetAsync(created.Id, CancellationToken.None);
         Assert.NotNull(persisted);
         Assert.Equal(ManualJobState.Cancelled, persisted.State);
-        Assert.Equal(ManualJobState.Queued, Assert.Single(persisted.Targets).State);
+        Assert.Equal(ManualJobState.Cancelled, Assert.Single(persisted.Targets).State);
 
         using var duplicateRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
         duplicateRequest.Headers.Add("RequestVerificationToken", requestToken);
