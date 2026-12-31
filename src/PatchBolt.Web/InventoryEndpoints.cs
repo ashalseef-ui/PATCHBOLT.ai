@@ -8,19 +8,19 @@ public static class InventoryEndpoints
     {
         app.MapGet("/api/devices", async (
             string? search, string? operatingSystem, string? subnet, string? status, string? identityStatus,
-            string? scanState, string? scanAge, IDashboardService service, CancellationToken ct) =>
+            string? scanState, string? scanAge, string? role, IDashboardService service, CancellationToken ct) =>
         {
             if ((search?.Length ?? 0) > 128 || (operatingSystem?.Length ?? 0) > 128 ||
                 (subnet?.Length ?? 0) > 64 || (status?.Length ?? 0) > 64 || (identityStatus?.Length ?? 0) > 64 ||
-                (scanState?.Length ?? 0) > 32 || !IsValidScanState(scanState) || (scanAge?.Length ?? 0) > 32 || !IsValidScanAge(scanAge))
+                (scanState?.Length ?? 0) > 32 || !IsValidScanState(scanState) || (scanAge?.Length ?? 0) > 32 || !IsValidScanAge(scanAge) || (role?.Length ?? 0) > 32 || !IsValidRole(role))
                 return Results.BadRequest(new { error = "One or more inventory filters are invalid or too long." });
             return Results.Ok(await service.GetDevicesAsync(
-                new DeviceFilter(search, operatingSystem, subnet, status, identityStatus, scanState, scanAge), ct));
+                new DeviceFilter(search, operatingSystem, subnet, status, identityStatus, scanState, scanAge, role), ct));
         }).RequireAuthorization(PatchBoltRoles.Viewer);
 
         app.MapGet("/api/devices/export", async (
             string? search, string? operatingSystem, string? subnet, string? status, string? identityStatus,
-            string? scanState, string? scanAge, HttpContext context, IDashboardService service, IAuditWriter audit, CancellationToken ct) =>
+            string? scanState, string? scanAge, string? role, HttpContext context, IDashboardService service, IAuditWriter audit, CancellationToken ct) =>
         {
             if ((search?.Length ?? 0) > 128 || (operatingSystem?.Length ?? 0) > 128 ||
                 (subnet?.Length ?? 0) > 64 || (status?.Length ?? 0) > 64 || (identityStatus?.Length ?? 0) > 64 ||
@@ -57,13 +57,13 @@ public static class InventoryEndpoints
             if ((request.Search?.Length ?? 0) > 128 || (request.OperatingSystem?.Length ?? 0) > 128 ||
                 (request.Subnet?.Length ?? 0) > 64 || (request.Status?.Length ?? 0) > 64 ||
                 (request.IdentityStatus?.Length ?? 0) > 64 || (request.ScanState?.Length ?? 0) > 32 || !IsValidScanState(request.ScanState) ||
-                (request.ScanAge?.Length ?? 0) > 32 || !IsValidScanAge(request.ScanAge))
+                (request.ScanAge?.Length ?? 0) > 32 || !IsValidScanAge(request.ScanAge) || (request.Role?.Length ?? 0) > 32 || !IsValidRole(request.Role))
                 return Results.BadRequest(new { error = "One or more saved filters are too long." });
             try
             {
                 var saved = await repository.CreateAsync(request.Name, actor,
                     new DeviceFilter(request.Search, request.OperatingSystem, request.Subnet,
-                        request.Status, request.IdentityStatus, request.ScanState, request.ScanAge), ct);
+                        request.Status, request.IdentityStatus, request.ScanState, request.ScanAge, request.Role), ct);
                 await audit.WriteAsync(actor, "Inventory view saved", $"Saved shared view '{saved.Name}'.", ct);
                 return Results.Ok(saved);
             }
@@ -178,6 +178,13 @@ public static class InventoryEndpoints
         value.Equals("Scanned", StringComparison.OrdinalIgnoreCase) ||
         value.Equals("Never scanned", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsValidRole(string? value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        value.Equals("Workstation", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("Member server", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("Domain controller", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("Unknown", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsValidScanAge(string? value) =>
         string.IsNullOrWhiteSpace(value) ||
         value.Equals("Last 24 hours", StringComparison.OrdinalIgnoreCase) ||
@@ -188,4 +195,4 @@ public static class InventoryEndpoints
 
 public sealed record ImportInventoryRequest(IReadOnlyList<string> ObjectGuids);
 public sealed record RetireIdentityRequest(string Hostname, string ExpectedObjectGuid);
-public sealed record SaveInventoryViewRequest(string Name, string? Search, string? OperatingSystem, string? Subnet, string? Status, string? IdentityStatus, string? ScanState, string? ScanAge);
+public sealed record SaveInventoryViewRequest(string Name, string? Search, string? OperatingSystem, string? Subnet, string? Status, string? IdentityStatus, string? ScanState, string? ScanAge, string? Role);
