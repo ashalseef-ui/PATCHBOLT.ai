@@ -46,6 +46,19 @@ public sealed class RemoteJobOwnershipRulesTests
     }
 
     [Fact]
+    public void Staging_paths_are_fixed_and_derived_only_from_validated_job_inputs()
+    {
+        Assert.Equal(
+            @"C:\ProgramData\PatchBolt\Jobs\pk-0123456789ab",
+            RemoteJobOwnershipRules.CreateJobDirectoryPath(JobId));
+        Assert.Equal(
+            @"C:\ProgramData\PatchBolt\Jobs\pk-0123456789ab\scan-online.ps1",
+            RemoteJobOwnershipRules.CreateJobScriptPath("scan-online", JobId));
+        Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateJobDirectoryPath("../escape"));
+        Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateJobScriptPath("scan;Remove-Item", JobId));
+    }
+
+    [Fact]
     public void Invalid_job_ids_and_operation_names_are_rejected()
     {
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateJobDirectoryName("../escape"));
