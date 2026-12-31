@@ -42,7 +42,7 @@ public static class OsLifecycleRules
         {
             var end = buildNumber switch
             {
-                <= 22000 => new DateOnly(2024, 10, 8),
+                22000 => enterprise ? new DateOnly(2024, 10, 8) : new DateOnly(2023, 10, 10),
                 22621 => enterprise ? new DateOnly(2025, 10, 14) : new DateOnly(2024, 10, 8),
                 22631 => enterprise ? new DateOnly(2026, 11, 10) : new DateOnly(2025, 11, 11),
                 26100 => enterprise ? new DateOnly(2027, 10, 12) : new DateOnly(2026, 10, 13),
