@@ -348,7 +348,7 @@ public sealed class PackageArtifactRepositoryTests
             var bytes = System.Text.Encoding.UTF8.GetBytes("immutable verified package fixture");
             var hash = Convert.ToHexString(SHA256.HashData(bytes));
             var artifact = await repository.StoreAsync(new MemoryStream(bytes), "update.msi",
-                hash, @"DOMAIN\\operator", CancellationToken.None);
+                hash, @"DOMAIN\operator", CancellationToken.None);
 
             await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
