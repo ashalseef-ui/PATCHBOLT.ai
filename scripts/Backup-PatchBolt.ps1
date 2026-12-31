@@ -8,14 +8,43 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module WebAdministration
 
+
+function Get-CanonicalBoundaryPath {
+    param([Parameter(Mandatory)][string] $Path)
+
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetPathRoot($full)
+    if (-not [string]::IsNullOrEmpty($root) -and
+        [string]::Equals($full, $root, [StringComparison]::OrdinalIgnoreCase)) {
+        return $root
+    }
+    return $full.TrimEnd([char[]]@('\', '/'))
+}
+
+function Test-PathOverlap {
+    param(
+        [Parameter(Mandatory)][string] $First,
+        [Parameter(Mandatory)][string] $Second
+    )
+
+    $firstPath = Get-CanonicalBoundaryPath $First
+    $secondPath = Get-CanonicalBoundaryPath $Second
+    $firstPrefix = if ($firstPath.EndsWith('\') -or $firstPath.EndsWith('/')) { $firstPath } else { $firstPath + '\' }
+    $secondPrefix = if ($secondPath.EndsWith('\') -or $secondPath.EndsWith('/')) { $secondPath } else { $secondPath + '\' }
+
+    return (
+        [string]::Equals($firstPath, $secondPath, [StringComparison]::OrdinalIgnoreCase) -or
+        $firstPath.StartsWith($secondPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+        $secondPath.StartsWith($firstPrefix, [StringComparison]::OrdinalIgnoreCase)
+    )
+}
+
 $data = [IO.Path]::GetFullPath($DataDirectory)
 $root = [IO.Path]::GetFullPath($BackupRoot)
 if (-not (Test-Path -LiteralPath $data -PathType Container)) {
     throw "PatchBolt data directory does not exist: $data"
 }
-if ([string]::Equals($root.TrimEnd('\'), $data.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
-    $root.StartsWith($data.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
-    $data.StartsWith($root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+if (Test-PathOverlap -First $root -Second $data) {
     throw 'Backup root and live data directory must not contain one another.'
 }
 
