@@ -130,6 +130,45 @@ public sealed class EndpointIdentityVerificationServiceTests
         Assert.False(probe.Called);
     }
 
+
+    [Fact]
+    public async Task Verification_discards_probe_if_approved_baseline_is_retired_during_probe()
+    {
+        var directory = new FakeDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+        var baseline = new SequenceBaselineRepository(
+            new ApprovedEndpointIdentityBaseline(1, Host, AdGuid, Hardware, Machine,
+                "EXAMPLE\\admin", DateTimeOffset.UtcNow, "Current"),
+            null);
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, Inventory(AdGuid), baseline, probe);
+
+        var result = await service.VerifyAsync(Host, "", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.Mismatch, result.Decision);
+        Assert.True(probe.Called);
+        Assert.Equal(2, baseline.Calls);
+        Assert.Contains("baseline changed or was retired", result.Reason);
+    }
+
+    [Fact]
+    public async Task Verification_discards_probe_if_baseline_is_replaced_during_probe()
+    {
+        var directory = new FakeDirectory(new(Host, AdGuid, "example.test", "CN=PC-01,DC=example,DC=test"));
+        var baseline = new SequenceBaselineRepository(
+            new ApprovedEndpointIdentityBaseline(1, Host, AdGuid, Hardware, Machine,
+                "EXAMPLE\\admin", DateTimeOffset.UtcNow, "Current"),
+            new ApprovedEndpointIdentityBaseline(2, Host, AdGuid, Hardware, Machine,
+                "EXAMPLE\\admin2", DateTimeOffset.UtcNow, "Current"));
+        var probe = new FakeProbe(new(Host, "example.test", Hardware, Machine, DateTimeOffset.UtcNow));
+        var service = new EndpointIdentityVerificationService(directory, Inventory(AdGuid), baseline, probe);
+
+        var result = await service.VerifyAsync(Host, "", CancellationToken.None);
+
+        Assert.Equal(EndpointIdentityDecision.Mismatch, result.Decision);
+        Assert.True(probe.Called);
+        Assert.Equal(2, baseline.Calls);
+    }
+
     private static FakeInventory Inventory(string guid) => new(new Device(
         Host, "Windows 11", "", "", "Unknown", null, guid, "", null, "AD identity matched"));
 
@@ -161,6 +200,21 @@ public sealed class EndpointIdentityVerificationServiceTests
             Assert.Equal(Host, hostname);
             return Task.FromResult(identity);
         }
+    }
+
+    private sealed class SequenceBaselineRepository(params ApprovedEndpointIdentityBaseline?[] baselines) : IEndpointIdentityBaselineRepository
+    {
+        private int _calls;
+        public int Calls => _calls;
+        public Task<ApprovedEndpointIdentityBaseline?> GetCurrentAsync(string hostname, CancellationToken cancellationToken)
+        {
+            var index = Interlocked.Increment(ref _calls) - 1;
+            return Task.FromResult(index < baselines.Length ? baselines[index] : baselines.LastOrDefault());
+        }
+        public Task<ApprovedEndpointIdentityBaseline> ApproveAsync(EndpointIdentityBaselineApproval approval, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<bool> RetireAsync(string hostname, string expectedAdObjectGuid, string actor, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeBaselineRepository(ApprovedEndpointIdentityBaseline? baseline) : IEndpointIdentityBaselineRepository
