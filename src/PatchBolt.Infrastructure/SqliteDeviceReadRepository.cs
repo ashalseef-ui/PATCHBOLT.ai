@@ -43,8 +43,8 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 AND ($status IS NULL OR status LIKE $status ESCAPE '\')
                 AND ($identityStatus IS NULL OR identity_status LIKE $identityStatus ESCAPE '\')
                 AND ($role IS NULL OR role = $role COLLATE NOCASE)
-                AND ($build IS NULL OR operating_system_version LIKE $build ESCAPE '\\')
-                AND ($edition IS NULL OR operating_system LIKE $edition ESCAPE '\\')
+                AND ($build IS NULL OR operating_system_version LIKE $build ESCAPE '\')
+                AND ($edition IS NULL OR operating_system LIKE $edition ESCAPE '\')
                 AND ($scanState IS NULL
                     OR (lower($scanState) = 'scanned' AND last_scan_utc IS NOT NULL)
                     OR (lower($scanState) = 'never scanned' AND last_scan_utc IS NULL))
