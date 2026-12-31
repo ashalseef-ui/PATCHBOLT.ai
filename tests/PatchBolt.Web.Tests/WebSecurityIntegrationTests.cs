@@ -155,6 +155,34 @@ public sealed class WebSecurityIntegrationTests
     }
 
     [Fact]
+    public async Task Administrator_can_read_and_cancel_another_operators_queued_job_through_http()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateAdministratorClient();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        var created = await jobs.CreateAsync(ManualJobType.OnlineScan, "another-operator",
+            [("PC-ADMIN-ACCESS", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+        using var readResponse = await client.GetAsync($"/api/jobs/{created.Id}");
+        Assert.Equal(HttpStatusCode.OK, readResponse.StatusCode);
+
+        using var tokenResponse = await client.GetAsync("/api/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
+
+        using var cancelRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
+        cancelRequest.Headers.Add("RequestVerificationToken", requestToken);
+        using var cancelResponse = await client.SendAsync(cancelRequest);
+
+        Assert.Equal(HttpStatusCode.OK, cancelResponse.StatusCode);
+        var persisted = await jobs.GetAsync(created.Id, CancellationToken.None);
+        Assert.NotNull(persisted);
+        Assert.Equal(ManualJobState.Cancelled, persisted.State);
+        Assert.Equal(ManualJobState.Cancelled, Assert.Single(persisted.Targets).State);
+    }
+
+    [Fact]
     public async Task Operator_cannot_read_another_operators_job_through_http()
     {
         using var factory = new PatchBoltWebApplicationFactory();
