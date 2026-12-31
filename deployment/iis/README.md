@@ -4,8 +4,8 @@ This guide describes the current web foundation and its deployment prerequisites
 
 ## Requirements
 
-- Supported Windows Server with the .NET 8 Hosting Bundle installed.
-- IIS with the ASP.NET Core Hosting Bundle.
+- Supported Windows Server with the **.NET 10.0.16 Hosting Bundle** installed (ASP.NET Core Runtime and IIS ASP.NET Core Module).
+- Keep the .NET 10 Hosting Bundle current with Microsoft's security servicing releases.
 - HTTPS binding with a certificate trusted by managed administrator workstations.
 - Windows Authentication enabled; Anonymous Authentication disabled for the application.
 - A dedicated IIS application-pool identity. Do not run the pool as Domain Admin or Local System.
@@ -14,7 +14,7 @@ This guide describes the current web foundation and its deployment prerequisites
 
 ## Publish
 
-From a Windows build host with the .NET 8 SDK:
+From a Windows build host with the **.NET 10 SDK**:
 
 ```powershell
 dotnet restore .\PatchBolt.ai.sln
