@@ -48,5 +48,14 @@ jobs:
         run: ./tests/PowerShell/Test-PathSafety.ps1
       - name: Build
         run: dotnet build .\PatchBolt.ai.sln --configuration Release --no-restore
+      - name: Require Windows SDK SignTool for Authenticode integration tests
+        shell: pwsh
+        run: |
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signTool = Get-ChildItem -LiteralPath $sdkRoot -Filter signtool.exe -File -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Select-Object -First 1
+          if ($null -eq $signTool) { throw 'Windows SDK x64 SignTool is required; controlled Authenticode integration test cannot be skipped.' }
+          Write-Host "Using Windows SDK SignTool: $($signTool.FullName)"
       - name: Test
         run: dotnet test .\PatchBolt.ai.sln --configuration Release --no-build --verbosity normal
