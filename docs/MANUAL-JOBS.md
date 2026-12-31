@@ -8,7 +8,7 @@ Deployment and restart job types are not accepted by the HTTP queue API. Those w
 
 ## Queue a manual scan
 
-\`\`\`http
+```http
 POST /api/jobs/manual-scan
 Content-Type: application/json
 
@@ -21,33 +21,33 @@ Content-Type: application/json
     }
   ]
 }
-\`\`\`
+```
 
 - Requires the Operator role.
-- Accepts only \`OnlineScan\` or \`OfflineScan\`.
+- Accepts only `OnlineScan` or `OfflineScan`.
 - Accepts 1–5,000 targets; hostnames and GUIDs must be valid and hostnames unique.
 - Re-reads central inventory and requires the current hostname-to-AD-objectGUID association to match each submitted target.
 - Persists the requesting Windows identity, job type, correlation ID, and target identity snapshot.
 - Enforces one active job per endpoint with a SQLite partial unique index and a transaction.
-- Returns \`executionEnabled: false\`. A successful response means only that a queue record was created.
+- Returns `executionEnabled: false`. A successful response means only that a queue record was created.
 
 ## Read a job
 
-\`\`\`http
+```http
 GET /api/jobs/{id}
-\`\`\`
+```
 
 Requires Operator. The requesting account can read its own job; Administrators can read any job. Job IDs are opaque GUIDs.
 
 ## Cancel or request stop
 
-\`POST /api/jobs/{id}/cancel\` requires Operator. An operator may act only on their own jobs; Administrators may act on any job. A queued job transitions to Cancelled and releases its active endpoint locks. A running job transitions to StopRequested; a future worker must observe that signal between operations and complete verified cleanup. Terminal jobs and jobs already stopping reject duplicate requests.
+`POST /api/jobs/{id}/cancel` requires Operator. An operator may act only on their own jobs; Administrators may act on any job. A queued job transitions to Cancelled and releases its active endpoint locks. A running job transitions to StopRequested; a future worker must observe that signal between operations and complete verified cleanup. Terminal jobs and jobs already stopping reject duplicate requests.
 
 Because the execution worker is not implemented, the current API can only cancel a queued record or record a stop request for a running record. It never sends a remote cancellation command or contacts an endpoint.
 
 ## State and progress
 
-Persisted states are \`Queued\`, \`Running\`, \`StopRequested\`, \`Done\`, \`Incomplete\`, \`Failed\`, and \`Cancelled\`. Terminal transitions release the active endpoint lock. Per-target progress is bounded to 0–100 and a 512-character message.
+Persisted states are `Queued`, `Running`, `StopRequested`, `Done`, `Incomplete`, `Failed`, and `Cancelled`. Terminal transitions release the active endpoint lock. Per-target progress is bounded to 0–100 and a 512-character message.
 
 The state and progress repository is a foundation, not an execution engine. A future worker must revalidate endpoint identity immediately before contact, check cancellation between operations, preserve per-target outcomes, verify remote task and temporary-file cleanup, and audit every transition. A queued record must never be interpreted as a completed scan.
 
@@ -55,7 +55,9 @@ The state and progress repository is a foundation, not an execution engine. A fu
 
 When real scan execution is implemented, a successful scan must produce a bounded, validated result tied to the job target and the independently verified endpoint identity. The result must include the endpoint-reported OS product name, edition, version and build needed for lifecycle assessment, plus collection time and evidence source.
 
-The application now has a transport-neutral schema-v1 parser for successful scan payloads. It requires the endpoint name, OS product, edition, version, numeric build, explicit online/offline scan mode, timezone-qualified collection timestamp, pending-reboot flag and bounded update list. It rejects failed scans, duplicate JSON properties, malformed values and oversized payloads. Read-only Windows Update policy indicators are parsed separately from update results. This parser is a validation foundation only: no remote scan worker, result persistence, API or endpoint access is enabled. The legacy desktop scan payload does not yet provide all required schema-v1 OS facts and is not accepted as a web scan result.
+The application has a transport-neutral schema-v1 parser for successful scan payloads. It requires the endpoint name, OS product, edition, version, numeric build, explicit online/offline scan mode, timezone-qualified collection timestamp, pending-reboot flag and bounded update list. It rejects failed scans, duplicate JSON properties, malformed values and oversized payloads. Read-only Windows Update policy indicators are parsed separately from update results.
+
+A fixed Windows PowerShell 5.1-compatible producer now lives at `scripts/Invoke-PatchBoltEndpointScan.ps1`. It emits that schema for online scans using the endpoint's configured/default Windows Update source, or offline scans using a staged `wsusscn2.cab` when an `offline.flag` is present. It reads OS edition/version/build and reboot indicators, and records Windows Update policy indicators without changing policy or service settings. The central worker must refresh the Microsoft lifecycle catalogue before invoking it; the script itself does not perform or bypass that central prerequisite. This producer is not yet invoked remotely: no remote scan worker, result persistence, API or endpoint access is enabled.
 
 PatchBolt must assess lifecycle from those scan-reported facts and persist the facts and assessment as part of the successful scan result in the central database. Inventory and reports then read the latest successful persisted result. A later successful scan refreshes it; failed, incomplete or cancelled scans must not erase or replace the last successful result. A lifecycle ruleset change should permit central reassessment from stored OS facts without forcing a new endpoint scan, with assessment provenance updated.
 
