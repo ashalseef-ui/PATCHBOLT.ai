@@ -43,6 +43,22 @@ Merge this setting into the ASP.NET Core publish-generated `web.config`; do not 
 
 Set `PatchBolt:PackageDirectory` to a dedicated data volume where practical. Grant write access only to the PatchBolt application-pool identity and Administrators; grant read access only to identities that need backup or controlled inspection. Do not place package storage under the web root or a user-writable directory. Back up package files and SQLite metadata together, and verify hashes after restore. The repository checks the configured root, its existing ancestors, staging path, content path and verification path for Windows reparse points, and fails closed when it detects one. This is a defense-in-depth preflight, not a substitute for restrictive ACLs: an administrator must prevent untrusted principals from replacing repository directories between checks and file operations. The application does not attempt to repair or follow a detected junction.
 
+## Interrupted uploads and orphan recovery
+
+The repository uses a filesystem content store and SQLite metadata, so a crash can occur between moving verified bytes into the content-addressed directory and committing the metadata row. The upload staging file is removed in the normal exception/cancellation path, but process termination can leave a staging file; a metadata transaction failure after the content move can leave an unreferenced content file. These cases must be treated as recoverable storage states, not silently ignored.
+
+Before production use, implement an administrator-visible, read-only repository reconciliation report that:
+- identifies stale `.staging/*.part` files by age and active-upload ownership;
+- identifies content-addressed files with no matching database record;
+- identifies database records whose content is missing, has the wrong size or fails SHA-256 verification;
+- verifies every candidate remains inside the configured repository root and rejects reparse points;
+- records the scan time, counts, exact artifact IDs or safe relative paths, and any access/IO errors in the audit log;
+- never deletes, moves, overwrites or adopts files during the report.
+
+A separate cleanup operation may be considered only after the read-only report is proven reliable. It must require Administrator authorization, a fresh second check, a conservative age threshold, no active upload/verification lease, a database-reference recheck immediately before deletion, exact-path ownership checks and an audit record. Unknown files, ambiguous states, access errors and recent files must be retained. Do not automatically adopt orphaned bytes as trusted package metadata. Re-upload and re-verify through the normal path instead.
+
+Capacity controls must also account for both staging and final content, concurrent uploads, deduplicated bytes, backup space and temporary restore copies. A full disk must fail safely without changing existing package metadata or deleting unrelated files.
+
 ## Publisher policy decision rules
 
 The application layer now has a pure, fail-closed publisher policy decision component. It requires a successful operating-system Authenticode trust result, an exact certificate thumbprint (40- or 64-hex form), an explicitly configured non-empty allowlist entry, and an exact allowed package extension. Wildcards, malformed entries, unsupported extensions and an empty allowlist reject the package. A malformed allowlist entry invalidates the policy rather than being silently ignored.
