@@ -121,7 +121,7 @@ public sealed class PackageArtifactRepositoryTests
             var bytes = System.Text.Encoding.UTF8.GetBytes("junction redirected package bytes");
             var hash = Convert.ToHexString(SHA256.HashData(bytes));
             var artifact = await repository.StoreAsync(new MemoryStream(bytes), "update.msu",
-                hash, @"DOMAIN\\operator", CancellationToken.None);
+                hash, @"DOMAIN\operator", CancellationToken.None);
 
             var packageDirectory = Path.Combine(repositoryRoot, "sha256", hash[..2]);
             File.Delete(Path.Combine(packageDirectory, hash));
