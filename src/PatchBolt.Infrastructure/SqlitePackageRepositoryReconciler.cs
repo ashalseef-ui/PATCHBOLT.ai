@@ -56,7 +56,12 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (findings.Count >= MaximumEntries) { complete = false; break; }
-            var expectedRelative = Path.Combine("sha256", entry.Key[..Math.Min(2, entry.Key.Length)], entry.Key).Replace('\\', '/');
+            if (entry.Key.Length != 64 || !entry.Key.All(Uri.IsHexDigit))
+            {
+                findings.Add(new("InvalidMetadataHash", "", entry.Value.Id, "Metadata contains an invalid SHA-256 value.", null));
+                continue;
+            }
+            var expectedRelative = Path.Combine("sha256", entry.Key[..2], entry.Key).Replace('\\', '/');
             var stored = entry.Value.Path.Replace('\\', '/');
             if (!string.Equals(stored, expectedRelative, StringComparison.OrdinalIgnoreCase))
             {
