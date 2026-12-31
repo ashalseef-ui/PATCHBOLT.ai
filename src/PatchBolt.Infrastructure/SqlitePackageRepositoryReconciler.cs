@@ -8,6 +8,7 @@ namespace PatchBolt.Infrastructure;
 public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconciler
 {
     private const int MaximumEntries = 10000;
+    private const int MaximumInspectedFiles = 10000;
     private static readonly TimeSpan RecentWindow = TimeSpan.FromHours(24);
     private readonly string _connectionString;
     private readonly string _root;
@@ -31,6 +32,7 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
         var scanned = DateTimeOffset.UtcNow;
         var findings = new List<PackageRepositoryFinding>();
         var records = new Dictionary<string, (string Id, long Size, string Path)>(StringComparer.OrdinalIgnoreCase);
+        var metadataBoundReached = false;
         await using (var connection = new SqliteConnection(_connectionString))
         {
             await connection.OpenAsync(cancellationToken);
@@ -39,6 +41,11 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
+                if (records.Count >= MaximumInspectedFiles)
+                {
+                    metadataBoundReached = true;
+                    break;
+                }
                 var id = reader.GetString(0);
                 var hash = reader.GetString(1);
                 var size = reader.GetInt64(2);
@@ -50,7 +57,8 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
 
         var contentCount = 0;
         var stagingCount = 0;
-        var complete = true;
+        var complete = !metadataBoundReached;
+        var inspectedFiles = 0;
         var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in records)
         {
@@ -68,10 +76,17 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
                 findings.Add(new("InvalidMetadataPath", stored, entry.Value.Id, "Metadata path does not match the content-addressed layout.", null));
                 continue;
             }
-            var full = SafePath(stored);
-            referenced.Add(Path.GetFullPath(full));
+            string full;
             try
             {
+                full = SafePath(stored);
+                referenced.Add(Path.GetFullPath(full));
+                inspectedFiles++;
+                if (inspectedFiles > MaximumInspectedFiles)
+                {
+                    complete = false;
+                    break;
+                }
                 PackageStoragePathGuard.EnsureNoReparsePointInPath(full);
                 if (!File.Exists(full))
                 {
@@ -118,7 +133,9 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
                     }
                     foreach (var file in Directory.EnumerateFiles(current))
                     {
-                        if (findings.Count >= MaximumEntries) { complete = false; break; }
+                        inspectedFiles++;
+                        if (inspectedFiles > MaximumInspectedFiles || findings.Count >= MaximumEntries)
+                        { complete = false; break; }
                         PackageStoragePathGuard.EnsureNoReparsePointInPath(file);
                         var info = new FileInfo(file);
                         var relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
