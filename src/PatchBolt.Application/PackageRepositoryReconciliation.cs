@@ -5,7 +5,8 @@ public sealed record PackageRepositoryFinding(
 
 public sealed record PackageRepositoryReconciliationReport(
     DateTimeOffset ScannedUtc, int ArtifactCount, int ContentFileCount,
-    int StagingFileCount, bool ScanComplete, IReadOnlyList<PackageRepositoryFinding> Findings);
+    int StagingFileCount, long? AvailableFreeBytes, long? VolumeCapacityBytes,
+    bool ScanComplete, IReadOnlyList<PackageRepositoryFinding> Findings);
 
 public interface IPackageRepositoryReconciler
 {
