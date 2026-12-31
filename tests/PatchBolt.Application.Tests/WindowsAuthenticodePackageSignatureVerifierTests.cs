@@ -159,6 +159,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
             Assert.True(singleResult.OperatingSystemTrustValid, singleResult.Message);
             Assert.Equal("AuthenticodeTrusted", singleResult.Code);
             Assert.True(singleResult.ArtifactBytesUnchanged);
+            Assert.Null(singleResult.SignerSubject);
+            Assert.Null(singleResult.SignerThumbprintSha1);
+            Assert.Null(singleResult.SignerThumbprintSha256);
 
             await RunSignTool(signTool, "sign", "/as", "/fd", "SHA256", "/f", secondPfx, "/p", password, fixturePath);
             var dualResult = await VerifyFixture(fixturePath);
@@ -175,6 +178,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
             var tamperedResult = await VerifyFixture(fixturePath);
             Assert.False(tamperedResult.OperatingSystemTrustValid);
             Assert.Equal("AuthenticodeTrustFailed", tamperedResult.Code);
+            Assert.Null(tamperedResult.SignerSubject);
+            Assert.Null(tamperedResult.SignerThumbprintSha1);
+            Assert.Null(tamperedResult.SignerThumbprintSha256);
         }
         finally
         {
