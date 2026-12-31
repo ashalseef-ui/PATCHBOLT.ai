@@ -29,7 +29,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT hostname, operating_system, ip_address, subnet, status, last_scan_utc,
-                   object_guid, distinguished_name, last_discovered_utc, identity_status, operating_system_version
+                   object_guid, distinguished_name, last_discovered_utc, identity_status, operating_system_version, role
             FROM devices
             WHERE
                 ($search IS NULL OR
@@ -57,6 +57,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         AddContainsParameter(command, "$subnet", filter?.Subnet);
         AddContainsParameter(command, "$status", filter?.Status);
         AddContainsParameter(command, "$identityStatus", filter?.IdentityStatus);
+        command.Parameters.AddWithValue("$role", (object?)(string.IsNullOrWhiteSpace(filter?.Role) ? null : filter.Role.Trim()) ?? DBNull.Value);
         command.Parameters.AddWithValue("$scanState", (object?)(string.IsNullOrWhiteSpace(filter?.ScanState) ? null : filter.ScanState.Trim()) ?? DBNull.Value);
         command.Parameters.AddWithValue("$scanAge", (object?)(string.IsNullOrWhiteSpace(filter?.ScanAge) ? null : filter.ScanAge.Trim()) ?? DBNull.Value);
 
@@ -71,7 +72,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 : DateTimeOffset.Parse(reader.GetString(8), System.Globalization.CultureInfo.InvariantCulture);
             result.Add(new Device(reader.GetString(0), reader.GetString(1), reader.GetString(2),
                 reader.GetString(3), reader.GetString(4), scan, reader.GetString(6),
-                reader.GetString(7), discovered, reader.GetString(9), reader.GetString(10)));
+                reader.GetString(7), discovered, reader.GetString(9), reader.GetString(10), reader.GetString(11)));
         }
         return result;
     }
