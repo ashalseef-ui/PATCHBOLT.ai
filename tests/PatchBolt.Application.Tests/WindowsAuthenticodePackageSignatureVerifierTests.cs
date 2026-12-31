@@ -20,6 +20,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         Assert.Null(result.SignerSubject);
         Assert.Null(result.SignerThumbprintSha1);
         Assert.Null(result.SignerThumbprintSha256);
+        Assert.Null(result.SignerThumbprintSha1);
+        Assert.Null(result.SignerThumbprintSha256);
     }
 
     [Fact]
@@ -34,6 +36,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
 
         Assert.False(result.OperatingSystemTrustValid);
         Assert.Equal("ArtifactMetadataInvalid", result.Code);
+        Assert.Null(result.SignerSubject);
+        Assert.Null(result.SignerThumbprintSha1);
+        Assert.Null(result.SignerThumbprintSha256);
     }
 
     [Fact]
@@ -51,6 +56,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         Assert.False(result.OperatingSystemTrustValid);
         Assert.Equal("VerificationError", result.Code);
         Assert.Null(result.SignerSubject);
+        Assert.Null(result.SignerThumbprintSha1);
+        Assert.Null(result.SignerThumbprintSha256);
     }
 
     [Fact]
