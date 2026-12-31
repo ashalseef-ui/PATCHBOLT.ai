@@ -43,6 +43,8 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 AND ($status IS NULL OR status LIKE $status ESCAPE '\')
                 AND ($identityStatus IS NULL OR identity_status LIKE $identityStatus ESCAPE '\')
                 AND ($role IS NULL OR role = $role COLLATE NOCASE)
+                AND ($build IS NULL OR operating_system_version LIKE $build ESCAPE '\\')
+                AND ($edition IS NULL OR operating_system LIKE $edition ESCAPE '\\')
                 AND ($scanState IS NULL
                     OR (lower($scanState) = 'scanned' AND last_scan_utc IS NOT NULL)
                     OR (lower($scanState) = 'never scanned' AND last_scan_utc IS NULL))
@@ -59,6 +61,8 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         AddContainsParameter(command, "$status", filter?.Status);
         AddContainsParameter(command, "$identityStatus", filter?.IdentityStatus);
         command.Parameters.AddWithValue("$role", (object?)(string.IsNullOrWhiteSpace(filter?.Role) ? null : filter.Role.Trim()) ?? DBNull.Value);
+        AddContainsParameter(command, "$build", filter?.Build);
+        AddContainsParameter(command, "$edition", filter?.Edition);
         command.Parameters.AddWithValue("$scanState", (object?)(string.IsNullOrWhiteSpace(filter?.ScanState) ? null : filter.ScanState.Trim()) ?? DBNull.Value);
         command.Parameters.AddWithValue("$scanAge", (object?)(string.IsNullOrWhiteSpace(filter?.ScanAge) ? null : filter.ScanAge.Trim()) ?? DBNull.Value);
 
