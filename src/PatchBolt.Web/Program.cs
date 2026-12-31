@@ -23,6 +23,7 @@ builder.Services.AddSingleton<ISavedInventoryViewRepository>(_ => new SqliteSave
 builder.Services.AddSingleton<IManualJobRepository>(_ => new SqliteManualJobRepository(databasePath));
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton(_ => new SqliteLifecycleCatalogStore(databasePath));
+builder.Services.AddSingleton<ILifecycleCatalogReader>(sp => sp.GetRequiredService<SqliteLifecycleCatalogStore>());
 builder.Services.AddSingleton<MicrosoftLifecycleCatalogSyncService>();
 var packageDirectory = builder.Configuration["PatchBolt:PackageDirectory"]
     ?? Path.Combine(dataDirectory, "packages");
