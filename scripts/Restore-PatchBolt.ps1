@@ -30,24 +30,38 @@ if ([string]::Equals($backup.TrimEnd('\'), $data.TrimEnd('\'), [StringComparison
     $data.StartsWith($backup.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Backup source and live data directory must be separate and must not contain one another.'
 }
+if ([string]::Equals($rollbackRoot.TrimEnd('\'), $backup.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase) -or
+    $rollbackRoot.StartsWith($backup.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
+    $backup.StartsWith($rollbackRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Rollback root and backup source must be separate and must not contain one another.'
+}
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-if ($manifest.FormatVersion -ne 1 -or $null -eq $manifest.Files) {
+if ($manifest.FormatVersion -ne 1 -or $null -eq $manifest.Files -or
+    $manifest.Files -isnot [System.Array]) {
     throw 'Unsupported or invalid backup manifest.'
 }
 $backupPrefix = $backup.TrimEnd('\') + '\'
+$manifestPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($entry in $manifest.Files) {
-    if ([string]::IsNullOrWhiteSpace($entry.Path) -or [IO.Path]::IsPathRooted($entry.Path)) {
+    if ([string]::IsNullOrWhiteSpace($entry.Path) -or [IO.Path]::IsPathRooted($entry.Path) -or
+        $entry.Path.Contains(':') -or $entry.Path.Contains([char]0)) {
         throw 'Backup manifest contains an invalid relative path.'
     }
     $source = [IO.Path]::GetFullPath((Join-Path $backup $entry.Path))
     if (-not $source.StartsWith($backupPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Backup manifest contains a path outside the backup directory.'
     }
+    if (-not $manifestPaths.Add($entry.Path)) {
+        throw 'Backup manifest contains duplicate file paths.'
+    }
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
         throw "Backup file is missing: $($entry.Path)"
     }
-    $file = Get-Item -LiteralPath $source
+    $file = Get-Item -LiteralPath $source -Force
+    if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Backup file is a reparse point: $($entry.Path)"
+    }
     if ($file.Length -ne [long]$entry.Length) {
         throw "Backup file size mismatch: $($entry.Path)"
     }
@@ -55,6 +69,26 @@ foreach ($entry in $manifest.Files) {
     if ($hash -ne $entry.Sha256) {
         throw "Backup SHA-256 mismatch: $($entry.Path)"
     }
+}
+
+# Robocopy /MIR must never copy files that were not covered by the backup manifest.
+$actualFiles = @(Get-ChildItem -LiteralPath $backup -File -Recurse -Force |
+    Where-Object { $_.FullName -ne $manifestPath })
+if ($actualFiles.Count -ne $manifestPaths.Count) {
+    throw 'Backup contains files that do not exactly match its manifest.'
+}
+foreach ($actual in $actualFiles) {
+    if (($actual.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Backup contains a reparse-point file: $($actual.FullName)"
+    }
+    $relative = $actual.FullName.Substring($backupPrefix.Length)
+    if (-not $manifestPaths.Contains($relative)) {
+        throw "Backup contains an unmanifested file: $relative"
+    }
+}
+$backupDirectories = @(Get-ChildItem -LiteralPath $backup -Directory -Recurse -Force)
+if ($backupDirectories | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 }) {
+    throw 'Backup contains a reparse-point directory.'
 }
 
 New-Item -ItemType Directory -Path $rollbackRoot -Force | Out-Null
