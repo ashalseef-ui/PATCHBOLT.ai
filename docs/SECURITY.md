@@ -24,7 +24,7 @@ Do not grant the application pool Domain Admin. Grant only the directory read pe
 - API route modules enforce the same role policies as the UI; hiding a navigation item is not a security control.
 - Authenticated authorization denials are audited. Unauthenticated challenge traffic is not currently logged to avoid audit-table flooding.
 - An audit write failure cannot turn a denied request into an allowed request.
-- The audit database is not yet tamper-proof or compliance-grade. Restrict its filesystem ACL, protect backups, define retention/export, and add append-only or central forwarding before compliance claims.
+- SQLite triggers reject ordinary UPDATE and DELETE operations against audit events. This is an application-level guardrail, not tamper-proof storage: a local administrator or someone able to replace the database can bypass it. Restrict the database and backup filesystem ACLs, protect backups, and define retention/export or central forwarding before compliance claims.
 
 ## Before endpoint operations
 
