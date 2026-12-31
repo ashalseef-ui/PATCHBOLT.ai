@@ -18,7 +18,7 @@ public sealed class RemoteJobExecutionPlanTests
         Assert.Equal("PatchBolt_scan-online_0123456789abcdef0123456789abcdef", plan.TaskName);
         Assert.Equal(RemoteJobOwnershipRules.TaskRegistrationMarker, plan.TaskRegistrationMarker);
         Assert.Equal("SYSTEM", plan.RunAsAccount);
-        Assert.Equal(@"C:\ProgramData\PatchBolt\Jobs\pk-0123456789abcdef0123456789abcdefcdef0123456789abcdef", plan.StagingDirectoryPath);
+        Assert.Equal(@"C:\ProgramData\PatchBolt\Jobs\pk-0123456789abcdef0123456789abcdef", plan.StagingDirectoryPath);
         Assert.Equal(RemoteJobOwnershipRules.CreateDirectoryMarker(JobId), plan.DirectoryOwnershipMarker);
         Assert.Equal(@"C:\ProgramData\PatchBolt\Jobs\pk-0123456789abcdef0123456789abcdef\scan-online.ps1", plan.ScriptPath);
         Assert.Equal(@"C:\ProgramData\PatchBolt\Jobs\pk-0123456789abcdef0123456789abcdef\result.json", plan.ResultPath);
