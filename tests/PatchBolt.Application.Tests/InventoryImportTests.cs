@@ -73,6 +73,83 @@ public sealed class InventoryImportTests
     }
 
     [Fact]
+    public async Task Retiring_identity_cancels_its_queued_target_and_releases_single_target_job_lock()
+    {
+        using var database = new TemporaryDatabase();
+        var inventory = new SqliteInventoryRepository(database.Path);
+        var jobs = new SqliteManualJobRepository(database.Path);
+        var original = Computer("PC-RETIRE-01", Guid.NewGuid());
+        await inventory.ImportAsync([original], CancellationToken.None);
+        var queued = await jobs.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+            [(original.Name, original.ObjectGuid)], CancellationToken.None);
+
+        Assert.True(await inventory.RetireIdentityAsync(original.Name, original.ObjectGuid, CancellationToken.None));
+
+        var retiredJob = await jobs.GetAsync(queued.Id, CancellationToken.None);
+        Assert.NotNull(retiredJob);
+        Assert.Equal(ManualJobState.Cancelled, retiredJob.State);
+        Assert.Equal(ManualJobState.Cancelled, Assert.Single(retiredJob.Targets).State);
+
+        var replacementGuid = Guid.NewGuid().ToString("D");
+        var replacementJob = await jobs.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+            [(original.Name, replacementGuid)], CancellationToken.None);
+        Assert.Equal(ManualJobState.Queued, replacementJob.State);
+
+        var audit = await new SqliteAuditReadRepository(database.Path).GetRecentAsync(
+            20, "PatchBolt", "Manual job target cancelled", CancellationToken.None);
+        Assert.Contains(audit, entry => entry.Outcome.Contains(queued.Id) && entry.Outcome.Contains(original.Name));
+    }
+
+    [Fact]
+    public async Task Retiring_one_identity_in_multi_target_queued_job_preserves_other_targets()
+    {
+        using var database = new TemporaryDatabase();
+        var inventory = new SqliteInventoryRepository(database.Path);
+        var jobs = new SqliteManualJobRepository(database.Path);
+        var first = Computer("PC-RETIRE-02", Guid.NewGuid());
+        var second = Computer("PC-KEEP-02", Guid.NewGuid());
+        await inventory.ImportAsync([first, second], CancellationToken.None);
+        var queued = await jobs.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+            [(first.Name, first.ObjectGuid), (second.Name, second.ObjectGuid)], CancellationToken.None);
+
+        Assert.True(await inventory.RetireIdentityAsync(first.Name, first.ObjectGuid, CancellationToken.None));
+
+        var updated = await jobs.GetAsync(queued.Id, CancellationToken.None);
+        Assert.NotNull(updated);
+        Assert.Equal(ManualJobState.Queued, updated.State);
+        Assert.Equal(ManualJobState.Cancelled, Assert.Single(updated.Targets, target => target.Hostname == first.Name).State);
+        Assert.Equal(ManualJobState.Queued, Assert.Single(updated.Targets, target => target.Hostname == second.Name).State);
+
+        var replacementJob = await jobs.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+            [(first.Name, Guid.NewGuid().ToString("D"))], CancellationToken.None);
+        Assert.Equal(ManualJobState.Queued, replacementJob.State);
+    }
+
+    [Fact]
+    public async Task Retiring_identity_does_not_release_running_or_stop_requested_job_lock()
+    {
+        using var database = new TemporaryDatabase();
+        var inventory = new SqliteInventoryRepository(database.Path);
+        var jobs = new SqliteManualJobRepository(database.Path);
+        var original = Computer("PC-RETIRE-03", Guid.NewGuid());
+        await inventory.ImportAsync([original], CancellationToken.None);
+        var queued = await jobs.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+            [(original.Name, original.ObjectGuid)], CancellationToken.None);
+        Assert.True(await jobs.TryTransitionAsync(queued.Id, ManualJobState.Queued,
+            ManualJobState.Running, "Worker started", CancellationToken.None));
+
+        Assert.True(await inventory.RetireIdentityAsync(original.Name, original.ObjectGuid, CancellationToken.None));
+
+        var active = await jobs.GetAsync(queued.Id, CancellationToken.None);
+        Assert.NotNull(active);
+        Assert.Equal(ManualJobState.Running, active.State);
+        Assert.Equal(ManualJobState.Queued, Assert.Single(active.Targets).State);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            jobs.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [(original.Name, Guid.NewGuid().ToString("D"))], CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Retire_identity_requires_matching_expected_ad_guid()
     {
         using var database = new TemporaryDatabase();
