@@ -30,7 +30,7 @@ public static class LifecycleCatalogEndpoints
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 await audit.WriteAsync(actor, "Microsoft lifecycle catalog sync", "Cancelled before activation; previous active snapshot retained.", CancellationToken.None);
-                return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+                return Results.StatusCode(StatusCodes.Status409Conflict);
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or IOException or TaskCanceledException)
             {
