@@ -186,13 +186,17 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
     private async Task<PackageSignatureVerificationResult> VerifyFixture(string path)
     {
         var bytes = await File.ReadAllBytesAsync(path);
-        return await _verifier.VerifyAsync(
-            new PackageSignatureVerificationRequest(
-                path,
-                ".exe",
-                Convert.ToHexString(SHA256.HashData(bytes)),
-                bytes.LongLength),
-            CancellationToken.None);
+        // WinVerifyTrust may perform certificate-chain/revocation retrieval. Bound the
+        // integration test so a runner/network trust-provider stall cannot hang CI.
+        return await Task.Run(() => _verifier.VerifyAsync(
+                new PackageSignatureVerificationRequest(
+                    path,
+                    ".exe",
+                    Convert.ToHexString(SHA256.HashData(bytes)),
+                    bytes.LongLength),
+                CancellationToken.None))
+            .Unwrap()
+            .WaitAsync(TimeSpan.FromSeconds(45));
     }
 
     private static X509Certificate2 CreateTestCodeSigningCertificate(string subject)
@@ -290,7 +294,15 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
             ?? throw new InvalidOperationException("Windows SDK SignTool could not be started.");
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (TimeoutException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw new TimeoutException("Windows SDK SignTool exceeded the 30-second integration-test limit.");
+        }
         var output = await stdout;
         var error = await stderr;
         Assert.True(process.ExitCode == 0,
