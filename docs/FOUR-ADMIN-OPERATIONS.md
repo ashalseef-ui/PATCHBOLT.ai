@@ -47,3 +47,22 @@ Approver is a separate role intended for future deployment approval. Do not assi
 ## Current functional boundary
 
 The shared-host browser model and foundation APIs are implemented, but this document is not a production installation certification. AD/IIS nested-group validation, the real gMSA delegation test, production TLS and ACL review, EDR/XDR approval, controlled restore drill, endpoint identity verification and manual scan execution remain deployment gates. Manual scan request/queue foundations exist; they do not yet perform an endpoint scan. Deployment and unattended automation remain unavailable.
+
+
+## Read-only host preflight
+
+Before the four-admin acceptance session, run the read-only host report from an elevated PowerShell session on the IIS host. It inspects the site and application-pool state, HTTPS/HTTP bindings, site-level Windows/anonymous authentication flags, configured paths, and ACL entries. It does not change host configuration or endpoint state.
+
+Example (replace paths and names with the actual protected host configuration):
+
+```powershell
+.\scripts\Test-PatchBoltHostReadiness.ps1 `
+  -SiteName 'PatchBolt' `
+  -AppPoolName 'PatchBolt' `
+  -ApplicationRoot 'C:\inetpub\PatchBolt' `
+  -DataRoot 'D:\ProgramData\PatchBolt.ai' `
+  -PackageRoot 'E:\PatchBolt-Packages' `
+  -ReadinessUrl 'https://patchbolt.internal/health/ready'
+```
+
+Review the JSON output securely; ACL entries can disclose domain account and group names. The script does not print passwords or secret configuration. A successful report is not a production approval: confirm the TLS certificate chain/expiry and client trust, effective route-level health exceptions, app-pool identity permissions, nested AD group behavior, firewall boundaries and EDR/XDR approval separately. Keep the report with the deployment evidence in an access-controlled location, not in this public repository.
