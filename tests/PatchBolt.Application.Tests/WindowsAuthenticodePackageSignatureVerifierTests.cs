@@ -200,7 +200,16 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
 
     private static X509Certificate2 CreateTestCodeSigningCertificate(string subject)
     {
-        using var key = RSA.Create(2048);
+        // Use an explicitly exportable software-backed CNG key so SignTool can consume
+        // the temporary PFX on Windows CI. The key exists only for this test fixture.
+        using var cngKey = CngKey.Create(CngAlgorithm.Rsa, null, new CngKeyCreationParameters
+        {
+            Provider = CngProvider.MicrosoftSoftwareKeyStorageProvider,
+            ExportPolicy = CngExportPolicies.AllowExport,
+            KeyUsage = CngKeyUsages.Signing
+        });
+        using var key = new RSACng(cngKey);
+        key.KeySize = 2048;
         var request = new CertificateRequest(
             new X500DistinguishedName($"CN={subject}"),
             key,
