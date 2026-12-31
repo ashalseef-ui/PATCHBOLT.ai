@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
 using Xunit;
@@ -7,6 +9,25 @@ namespace PatchBolt.Application.Tests;
 public sealed class WindowsAuthenticodePackageSignatureVerifierTests
 {
     private readonly WindowsAuthenticodePackageSignatureVerifier _verifier = new();
+
+    [Fact]
+    public void NativeWinTrustStructuresMatchWindowsAbiLayout()
+    {
+        var fileInfo = GetNativeType("WinTrustFileInfo");
+        var trustData = GetNativeType("WinTrustData");
+        var signatureSettings = GetNativeType("WinTrustSignatureSettings");
+        var pointerSize = IntPtr.Size;
+
+        Assert.Equal(pointerSize == 8 ? 32 : 16, Marshal.SizeOf(fileInfo));
+        Assert.Equal(pointerSize == 8 ? 88 : 52, Marshal.SizeOf(trustData));
+        Assert.Equal(pointerSize == 8 ? 32 : 24, Marshal.SizeOf(signatureSettings));
+        Assert.Equal(pointerSize == 8 ? 80 : 48, Marshal.OffsetOf(trustData, "SignatureSettings").ToInt32());
+        Assert.Equal(pointerSize == 8 ? 24 : 20, Marshal.OffsetOf(signatureSettings, "CryptoPolicy").ToInt32());
+    }
+
+    private static Type GetNativeType(string name) =>
+        typeof(WindowsAuthenticodePackageSignatureVerifier).GetNestedType(name, BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException($"Native structure {name} was not found.");
 
     [Fact]
     public async Task CatalogFormatsAreRejectedWithoutTryingEmbeddedVerification()
