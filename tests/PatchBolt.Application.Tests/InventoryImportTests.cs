@@ -123,6 +123,16 @@ public sealed class InventoryImportTests
         var replacementJob = await jobs.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
             [(first.Name, Guid.NewGuid().ToString("D"))], CancellationToken.None);
         Assert.Equal(ManualJobState.Queued, replacementJob.State);
+
+        Assert.True(await jobs.TryTransitionAsync(queued.Id, ManualJobState.Queued,
+            ManualJobState.Running, "Worker started remaining targets", CancellationToken.None));
+        Assert.True(await jobs.TryTransitionTargetAsync(queued.Id, second.Name,
+            ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\worker", "Target started", CancellationToken.None));
+        Assert.True(await jobs.TryTransitionTargetAsync(queued.Id, second.Name,
+            ManualJobState.Running, ManualJobState.Done, "DOMAIN\\worker", "Target completed", CancellationToken.None));
+        var finalized = await jobs.GetAsync(queued.Id, CancellationToken.None);
+        Assert.NotNull(finalized);
+        Assert.Equal(ManualJobState.Incomplete, finalized.State);
     }
 
     [Fact]
