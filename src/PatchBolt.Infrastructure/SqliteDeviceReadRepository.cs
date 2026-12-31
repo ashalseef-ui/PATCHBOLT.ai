@@ -42,6 +42,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 AND ($subnet IS NULL OR subnet LIKE $subnet ESCAPE '\')
                 AND ($status IS NULL OR status LIKE $status ESCAPE '\')
                 AND ($identityStatus IS NULL OR identity_status LIKE $identityStatus ESCAPE '\')
+                AND ($role IS NULL OR role = $role COLLATE NOCASE)
                 AND ($scanState IS NULL
                     OR (lower($scanState) = 'scanned' AND last_scan_utc IS NOT NULL)
                     OR (lower($scanState) = 'never scanned' AND last_scan_utc IS NULL))
