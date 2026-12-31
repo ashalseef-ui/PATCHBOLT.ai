@@ -24,11 +24,11 @@ public static class InventoryEndpoints
         {
             if ((search?.Length ?? 0) > 128 || (operatingSystem?.Length ?? 0) > 128 ||
                 (subnet?.Length ?? 0) > 64 || (status?.Length ?? 0) > 64 || (identityStatus?.Length ?? 0) > 64 ||
-                (scanState?.Length ?? 0) > 32 || !IsValidScanState(scanState) || (scanAge?.Length ?? 0) > 32 || !IsValidScanAge(scanAge))
+                (scanState?.Length ?? 0) > 32 || !IsValidScanState(scanState) || (scanAge?.Length ?? 0) > 32 || !IsValidScanAge(scanAge) || (role?.Length ?? 0) > 32 || !IsValidRole(role))
                 return Results.BadRequest(new { error = "One or more inventory filters are invalid or too long." });
             var actor = context.User.Identity?.Name ?? "Unknown";
             var devices = await service.GetDevicesAsync(
-                new DeviceFilter(search, operatingSystem, subnet, status, identityStatus, scanState, scanAge), ct);
+                new DeviceFilter(search, operatingSystem, subnet, status, identityStatus, scanState, scanAge, role), ct);
             await audit.WriteAsync(actor, "Inventory CSV export",
                 $"Exported {devices.Count} endpoint row(s) with current filters.", ct);
             var bytes = InventoryCsvFormatter.Format(devices);
