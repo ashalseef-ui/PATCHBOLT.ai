@@ -79,8 +79,22 @@ public sealed class EndpointIdentityVerificationService
                 "Active Directory or imported inventory identity changed during verification. Discard this probe result and retry.",
                 finalDirectoryIdentity?.AdObjectGuid, baseline.Id, observation.CollectedUtc);
 
+        // An administrator may retire or replace the approved baseline while the endpoint is being probed.
+        // Re-read it after the probe so an observation cannot be accepted against a stale approval.
+        var finalBaseline = await _baselines.GetCurrentAsync(name, cancellationToken);
+        if (finalBaseline is null ||
+            finalBaseline.Id != baseline.Id ||
+            !string.Equals(finalBaseline.Hostname, baseline.Hostname, StringComparison.OrdinalIgnoreCase) ||
+            !Guid.TryParse(finalBaseline.AdObjectGuid, out var finalBaselineGuid) ||
+            finalBaselineGuid != currentGuid ||
+            !string.Equals(finalBaseline.HardwareUuid, baseline.HardwareUuid, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(finalBaseline.MachineGuid, baseline.MachineGuid, StringComparison.OrdinalIgnoreCase))
+            return new(name, EndpointIdentityDecision.Mismatch,
+                "The approved endpoint identity baseline changed or was retired during verification. Discard this probe result and retry.",
+                finalGuid.ToString("D"), finalBaseline?.Id, observation.CollectedUtc);
+
         var assessment = EndpointIdentityProbeAssessmentRules.Assess(
-            new EndpointIdentityBaseline(baseline.Hostname, baseline.AdObjectGuid, baseline.HardwareUuid, baseline.MachineGuid),
+            new EndpointIdentityBaseline(finalBaseline.Hostname, finalBaseline.AdObjectGuid, finalBaseline.HardwareUuid, finalBaseline.MachineGuid),
             finalGuid.ToString("D"), finalDirectoryIdentity.Domain, observation);
 
         return new(name, assessment.Decision, assessment.Reason,
