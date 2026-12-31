@@ -57,12 +57,12 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
             file.Position = 0;
             var nativeResult = VerifyNative(fullPath, file.SafeFileHandle);
-            if (nativeResult.TrustStatus != 0)
-                return Task.FromResult(Reject("AuthenticodeTrustFailed",
-                    $"Windows Authenticode trust provider rejected the package (0x{nativeResult.TrustStatus:X8})."));
             if (nativeResult.CloseStatus != 0)
                 return Task.FromResult(Reject("AuthenticodeStateCleanupFailed",
                     $"Windows Authenticode verification state could not be closed safely (0x{nativeResult.CloseStatus:X8})."));
+            if (nativeResult.TrustStatus != 0)
+                return Task.FromResult(Reject("AuthenticodeTrustFailed",
+                    $"Windows Authenticode trust provider rejected an embedded signature (0x{nativeResult.TrustStatus:X8})."));
             if (!nativeResult.SignatureCountWithinLimit)
                 return Task.FromResult(Reject("EmbeddedSignatureCountExceeded",
                     $"The package contains more than {MaxEmbeddedSignatures} embedded signatures; verification was stopped."));
@@ -118,7 +118,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var initial = RunSignatureVerification(0, VerifySpecificSignature | GetSecondarySignatureCount);
             if (initial.CloseStatus != 0 || initial.TrustStatus != 0)
                 return (initial.TrustStatus, initial.CloseStatus, true);
-            if (initial.SecondarySignatureCount + 1 > MaxEmbeddedSignatures)
+            if (initial.SecondarySignatureCount >= MaxEmbeddedSignatures)
                 return (0, 0, false);
 
             for (uint signatureIndex = 1; signatureIndex <= initial.SecondarySignatureCount; signatureIndex++)
