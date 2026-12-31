@@ -80,15 +80,21 @@ public sealed class WebSecurityIntegrationTests
     }
 
     [Theory]
-    [InlineData("/api/jobs/missing-job/cancel")]
-    [InlineData("/api/packages")]
-    [InlineData("/api/packages/missing-package/verify-integrity")]
-    public async Task Every_state_changing_package_and_job_route_rejects_missing_token(string path)
+    [InlineData("POST", "/api/jobs/manual-scan")]
+    [InlineData("POST", "/api/jobs/missing-job/cancel")]
+    [InlineData("POST", "/api/packages")]
+    [InlineData("POST", "/api/packages/missing-package/verify-integrity")]
+    [InlineData("POST", "/api/inventory/views")]
+    [InlineData("DELETE", "/api/inventory/views/missing-view")]
+    [InlineData("POST", "/api/inventory/retire-identity")]
+    [InlineData("POST", "/api/inventory/import")]
+    public async Task Every_state_changing_api_route_rejects_missing_token(string method, string path)
     {
         using var factory = new PatchBoltWebApplicationFactory();
-        using var client = factory.CreateOperatorClient();
+        using var client = factory.CreateAdministratorClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
 
-        using var response = await client.PostAsync(path, content: null);
+        using var response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -123,6 +129,7 @@ internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Pro
 
     public HttpClient CreateOperatorClient() => CreateRoleClient("Operator");
     public HttpClient CreateViewerClient() => CreateRoleClient("Viewer");
+    public HttpClient CreateAdministratorClient() => CreateRoleClient("Administrator");
 
     private HttpClient CreateRoleClient(string role)
     {
