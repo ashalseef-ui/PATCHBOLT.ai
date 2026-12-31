@@ -23,6 +23,12 @@ public sealed class ManualJobRepositoryTests
             Assert.Equal("DOMAIN\\operator", loaded.RequestedBy);
             Assert.False(string.IsNullOrWhiteSpace(loaded.CorrelationId));
             Assert.Equal("PC-01", Assert.Single(loaded.Targets).Hostname);
+
+            var audit = await new SqliteAuditReadRepository(path)
+                .GetRecentAsync(10, "DOMAIN\\operator", "Manual scan job queued", CancellationToken.None);
+            var auditEvent = Assert.Single(audit);
+            Assert.Contains(created.Id, auditEvent.Outcome);
+            Assert.Contains("no endpoint contacted", auditEvent.Outcome, StringComparison.OrdinalIgnoreCase);
         }
         finally { TryDelete(path); }
     }
