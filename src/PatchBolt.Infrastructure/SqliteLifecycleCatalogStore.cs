@@ -211,7 +211,9 @@ public sealed class SqliteLifecycleCatalogStore
             NullableString(reader, 9));
     }
 
-    private static string? DateValue(DateOnly? value) => value?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private static object DateValue(DateOnly? value) => value.HasValue
+        ? value.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+        : DBNull.Value;
     private static string Limit(string value, int max) => value.Length <= max ? value : value[..max];
     private static string? NullableString(SqliteDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
     private static int? NullableInt(SqliteDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetInt32(ordinal);
