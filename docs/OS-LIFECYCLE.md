@@ -15,10 +15,29 @@ These dates are maintained as a reviewed ruleset, not an automatic Microsoft fee
 - Windows Server 2012 ESU end: https://learn.microsoft.com/en-us/windows/release-health/status-windows-server-2012
 - Extended Security Updates dates: https://learn.microsoft.com/en-us/lifecycle/faq/extended-security-updates
 
-A lifecycle assessment is advisory metadata until scan collection and reporting are wired to it. Unknown or special lifecycle cases must never be presented as confirmed supported.
+A lifecycle assessment is advisory metadata. Unknown or special lifecycle cases must never be presented as confirmed supported.
+
+## Agreed scan-to-inventory workflow
+
+The authoritative endpoint lifecycle record must be produced by a successful endpoint scan, not inferred from Active Directory discovery:
+
+1. The scan collects endpoint-reported OS product name, edition, version and build, together with the endpoint identity that was independently verified for that scan.
+2. PatchBolt assesses those facts against the reviewed lifecycle rules using an explicit UTC assessment timestamp.
+3. The scan result and lifecycle assessment are persisted together in the central database, associated with the endpoint identity and scan/job. Preserve the source and collection/assessment timestamps so the UI can distinguish scan evidence from directory metadata.
+4. Inventory, dashboard, filters, reports and exports read the persisted latest successful scan result. They must not silently present AD-discovered OS values as scan-verified facts.
+5. A later successful scan refreshes the stored endpoint facts and assessment. A failed, incomplete or cancelled scan must not overwrite the last successful result with partial or empty data; show its outcome separately.
+6. When PatchBolt's reviewed lifecycle rules change, existing stored OS facts can be reassessed centrally without contacting every endpoint again. Record the new assessment timestamp/ruleset revision and retain enough provenance to explain the result.
+
+Keep endpoint facts separate from the lifecycle interpretation. A lifecycle-rule update may change the assessment without changing what the endpoint reported. A new scan may change the endpoint facts and therefore the assessment. ESU entitlement/enrollment remains unverified unless separately established by a trustworthy source.
+
+## Current implementation boundary
+
+The current inventory lifecycle display is a provisional assessment based on AD-reported OS product/version fields. It is explicitly labelled AD-reported and is not evidence of a completed endpoint scan. The manual scan API currently records queued requests only; no endpoint is contacted and no scan result is produced or persisted yet.
+
+Do not add disconnected scan-result columns or claim scan-based lifecycle reporting until the scan execution/result pipeline is implemented. At that point, use the existing scan result and inventory persistence boundaries, add only the fields required for endpoint facts, lifecycle assessment, provenance and refresh, and cover successful versus failed/incomplete scan behavior with tests. This assessment is not a compliance result, patch scan result, or proof of ESU entitlement. Do not use it alone to authorize deployment.
 
 ## Inventory presentation
 
-Inventory API responses now include an advisory lifecycle assessment, and the inventory table and CSV export display its status, support-end date (when known), explanation, and evidence note. The assessment uses the OS product string and numeric build recorded during AD discovery. Windows client build extraction accepts the AD version forms `10.0 (26100)` and a plain five-digit build; unrecognized values remain Unknown. Server rules currently classify by recorded server product family.
+Inventory API responses currently include an advisory lifecycle assessment, and the inventory table and CSV export display its status, support-end date (when known), explanation, and evidence note. The current assessment uses the OS product string and numeric build recorded during AD discovery. Windows client build extraction accepts the AD version forms `10.0 (26100)` and a plain five-digit build; unrecognized values remain Unknown. Server rules currently classify by recorded server product family.
 
 The evidence note explicitly states that the result is based on AD-reported data and is not live endpoint verification. This field is not a compliance result, patch scan result, or proof of ESU entitlement. Do not use it alone to authorize deployment.
