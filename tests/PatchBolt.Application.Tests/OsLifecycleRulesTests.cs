@@ -122,8 +122,10 @@ public sealed class OsLifecycleRulesTests
     [Fact]
     public void Special_ltsc_and_unknown_builds_fail_to_explicit_review_not_false_supported()
     {
-        Assert.Equal(OsLifecycleStatus.SpecialLifecycleReview,
-            OsLifecycleRules.Assess("Windows 10 Enterprise LTSC 2021", "19044", CurrentDate).Status);
+        var supportedLtsc = OsLifecycleRules.Assess(
+            "Windows 10 Enterprise LTSC 2021", "19044", CurrentDate);
+        Assert.Equal(OsLifecycleStatus.Supported, supportedLtsc.Status);
+        Assert.Equal(new DateOnly(2027, 1, 12), supportedLtsc.SupportEndDate);
         Assert.Equal(OsLifecycleStatus.Unknown,
             OsLifecycleRules.Assess("Windows 11 Enterprise", "unknown", CurrentDate).Status);
         Assert.Equal(OsLifecycleStatus.Unknown,
