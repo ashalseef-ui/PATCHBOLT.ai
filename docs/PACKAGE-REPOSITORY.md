@@ -59,7 +59,7 @@ Capacity controls must also account for both staging and final content, concurre
 
 The application layer now has a pure, fail-closed publisher policy decision component. It requires a successful operating-system Authenticode trust result, an exact certificate thumbprint (40- or 64-hex form), an explicitly configured non-empty allowlist entry, and an exact allowed package extension. Wildcards, malformed entries, unsupported extensions and an empty allowlist reject the package. A malformed allowlist entry invalidates the policy rather than being silently ignored.
 
-This component does not perform Authenticode verification, extract the signer, check revocation/timestamp, or change a package from Pending. The Windows trust verifier and its Windows integration tests are still required before the policy can be applied to uploaded files.
+This component does not perform Authenticode verification, extract the signer, or change a package from Pending. The initial Windows verifier now checks embedded-signature trust for EXE/MSI/MSP, but intentionally withholds signer identity; controlled Windows integration tests and a dependable exact-signer binding are still required before this policy can be applied to uploaded files.
 
 ## Format-specific verification boundary
 
@@ -76,7 +76,7 @@ The current publisher policy rules are only the final decision layer. They must 
 
 Before any package can be selected for deployment:
 
-1. Implement Windows Authenticode verification using the platform trust APIs, not certificate extraction alone.
+1. Complete the Windows Authenticode path by binding the signer certificate to the exact signature accepted by the platform trust provider; retain the current fail-closed behavior until this is proven.
 2. Enforce an explicit, administrator-controlled publisher allowlist with exact certificate thumbprints and documented subject matching policy.
 3. Record signer identity, thumbprint, timestamp, trust-chain/revocation result, verification time and rejection reason.
 4. Re-verify the on-disk file hash before signature assessment and before any future deployment.
@@ -110,7 +110,7 @@ The web host now registers an `IPackageSignatureVerifier` implementation for a f
 - CAB/MSU are rejected with `CatalogVerificationRequired`; this implementation does not attempt to treat their catalog signatures as embedded signatures.
 - Non-Windows hosts, invalid metadata, missing files, trust failures, and verification errors fail closed.
 
-This is an initial verifier boundary, not a completed publisher approval workflow. It is not yet wired to a user-facing verification endpoint or persisted trust evidence; it does not apply the configured publisher allowlist; it enumerates and verifies each embedded signature individually with a 32-signature bound. Regression tests assert native structure sizes and pointer offsets for both x86 and x64 layouts, and a Windows-only smoke test exercises the native call and state-close path against the test runner executable. These tests do not replace controlled signed EXE/MSI/MSP and dual-signature fixtures. Signer identity is intentionally withheld until controlled Windows integration work can bind the reported certificate to the exact signature accepted by the trust provider, including dual-signed samples and MSI/MSP samples. This verifier cannot change package state. No package state is changed by this service and every uploaded package remains Pending / not approved for deployment.
+This is an initial verifier boundary, not a completed publisher approval workflow. It is not yet wired to a user-facing verification endpoint or persisted trust evidence; it does not apply the configured publisher allowlist; it enumerates and verifies each embedded signature individually with a 32-signature bound. Regression tests assert native structure sizes and pointer offsets for both x86 and x64 layouts. The standard suite does not invoke the native trust provider. These tests do not replace controlled signed EXE/MSI/MSP and dual-signature fixtures. Signer identity is intentionally withheld until controlled Windows integration work can bind the reported certificate to the exact signature accepted by the trust provider, including dual-signed samples and MSI/MSP samples. This verifier cannot change package state. No package state is changed by this service and every uploaded package remains Pending / not approved for deployment.
 
 The current CI verifies compilation, fail-closed behavior, and native structure ABI layout assertions. It does not invoke the native trust provider in the standard test suite: a prior native integration test was removed from CI because trust-provider revocation checks could stall the runner. It does not prove a known-good trusted signature, a known-bad signature, revocation response, timestamp behavior, catalog membership, exact signer extraction, or operational behavior on the target IIS host. Controlled Windows integration testing is still required outside the standard CI path.
 
