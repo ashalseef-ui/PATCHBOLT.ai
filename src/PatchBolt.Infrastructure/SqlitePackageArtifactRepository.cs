@@ -165,7 +165,14 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
             return null;
 
         var path = Path.GetFullPath(Path.Combine(_repositoryRoot, artifact.StoredRelativePath));
-        PackageStoragePathGuard.EnsureNoReparsePointInPath(path);
+        try
+        {
+            PackageStoragePathGuard.EnsureNoReparsePointInPath(path);
+        }
+        catch (IOException)
+        {
+            return new PackageIntegrityResult(artifact.Id, artifact.Sha256, null, null, false);
+        }
         var relative = Path.GetRelativePath(_repositoryRoot, path);
         if (Path.IsPathRooted(relative) ||
             relative == ".." ||
