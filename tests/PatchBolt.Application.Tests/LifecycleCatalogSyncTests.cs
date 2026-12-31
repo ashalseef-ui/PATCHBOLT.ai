@@ -45,6 +45,51 @@ public sealed class LifecycleCatalogSyncTests
         }
     }
 
+
+    [Fact]
+    public async Task Active_record_reader_returns_only_the_active_snapshot()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-lifecycle-reader-{Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new SqliteLifecycleCatalogStore(path);
+            var firstRun = await store.StartRunAsync(MicrosoftLifecycleCatalogSyncService.SourcePageUrl, CancellationToken.None);
+            await store.ActivateSnapshotAsync(firstRun, "https://download.microsoft.com/first.xlsx",
+                new string('a', 64), CompleteWindowsWorkbook(), CancellationToken.None);
+
+            var firstRecords = await store.GetActiveRecordsAsync(CancellationToken.None);
+            Assert.Equal(3, firstRecords?.Count);
+            Assert.Contains(firstRecords!, row => row.ProductName == "Windows 11" && row.Release == "25H2");
+
+            var secondRun = await store.StartRunAsync(MicrosoftLifecycleCatalogSyncService.SourcePageUrl, CancellationToken.None);
+            var replacement = new MicrosoftLifecycleWorkbook(
+                [Record(2, "Windows 10", new DateOnly(2025, 10, 14), "22H2"),
+                 Record(3, "Windows 11", new DateOnly(2027, 10, 12), "25H2"),
+                 Record(4, "Windows Server 2025", new DateOnly(2034, 11, 14), "2025"),
+                 Record(5, "Windows 11", new DateOnly(2028, 10, 10), "26H2")],
+                WindowsRecordCount: 4, Windows10RecordCount: 1, Windows11RecordCount: 2, WindowsServerRecordCount: 1);
+            await store.ActivateSnapshotAsync(secondRun, "https://download.microsoft.com/second.xlsx",
+                new string('b', 64), replacement, CancellationToken.None);
+
+            var activeRecords = await store.GetActiveRecordsAsync(CancellationToken.None);
+            Assert.Equal(4, activeRecords?.Count);
+            Assert.Contains(activeRecords!, row => row.Release == "26H2");
+            Assert.DoesNotContain(activeRecords!, row => row.Release == "24H2");
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate,
+                Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
     [Fact]
     public void Coverage_validation_requires_windows_10_windows_11_and_server()
     {
