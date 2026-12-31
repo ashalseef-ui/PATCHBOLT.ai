@@ -120,6 +120,39 @@ public sealed class WebSecurityIntegrationTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Operator_can_cancel_owned_queued_job_through_http_and_cannot_cancel_it_twice()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        var created = await jobs.CreateAsync(ManualJobType.OnlineScan, "integration-test",
+            [("PC-CANCEL", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+        using var tokenResponse = await client.GetAsync("/api/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
+
+        using var cancelRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
+        cancelRequest.Headers.Add("RequestVerificationToken", requestToken);
+        using var cancelled = await client.SendAsync(cancelRequest);
+
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        using var cancelledJson = JsonDocument.Parse(await cancelled.Content.ReadAsStringAsync());
+        Assert.Equal("Cancelled", cancelledJson.RootElement.GetProperty("state").GetString());
+
+        var persisted = await jobs.GetAsync(created.Id, CancellationToken.None);
+        Assert.NotNull(persisted);
+        Assert.Equal(ManualJobState.Cancelled, persisted.State);
+        Assert.Equal(ManualJobState.Queued, Assert.Single(persisted.Targets).State);
+
+        using var duplicateRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
+        duplicateRequest.Headers.Add("RequestVerificationToken", requestToken);
+        using var duplicate = await client.SendAsync(duplicateRequest);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+    }
 }
 
 internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Program>
