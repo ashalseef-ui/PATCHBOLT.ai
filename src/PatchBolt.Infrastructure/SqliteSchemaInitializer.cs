@@ -418,6 +418,21 @@ public static class SqliteSchemaInitializer
                 savedViewScanState.ExecuteNonQuery();
             }
 
+            if (currentVersion < 13)
+            {
+                using var savedViewScanAge = connection.CreateCommand();
+                savedViewScanAge.Transaction = transaction;
+                savedViewScanAge.CommandText = """
+                    ALTER TABLE saved_inventory_views
+                    ADD COLUMN scan_age TEXT NOT NULL DEFAULT '';
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (13, $applied);
+                    """;
+                savedViewScanAge.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                savedViewScanAge.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }

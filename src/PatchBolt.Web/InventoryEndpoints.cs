@@ -8,19 +8,19 @@ public static class InventoryEndpoints
     {
         app.MapGet("/api/devices", async (
             string? search, string? operatingSystem, string? subnet, string? status, string? identityStatus,
-            string? scanState, IDashboardService service, CancellationToken ct) =>
+            string? scanState, string? scanAge, IDashboardService service, CancellationToken ct) =>
         {
             if ((search?.Length ?? 0) > 128 || (operatingSystem?.Length ?? 0) > 128 ||
                 (subnet?.Length ?? 0) > 64 || (status?.Length ?? 0) > 64 || (identityStatus?.Length ?? 0) > 64 ||
-                (scanState?.Length ?? 0) > 32 || !IsValidScanState(scanState))
+                (scanState?.Length ?? 0) > 32 || !IsValidScanState(scanState) || (scanAge?.Length ?? 0) > 32 || !IsValidScanAge(scanAge))
                 return Results.BadRequest(new { error = "One or more inventory filters are invalid or too long." });
             return Results.Ok(await service.GetDevicesAsync(
-                new DeviceFilter(search, operatingSystem, subnet, status, identityStatus, scanState), ct));
+                new DeviceFilter(search, operatingSystem, subnet, status, identityStatus, scanState, scanAge), ct));
         }).RequireAuthorization(PatchBoltRoles.Viewer);
 
         app.MapGet("/api/devices/export", async (
             string? search, string? operatingSystem, string? subnet, string? status, string? identityStatus,
-            string? scanState, HttpContext context, IDashboardService service, IAuditWriter audit, CancellationToken ct) =>
+            string? scanState, string? scanAge, HttpContext context, IDashboardService service, IAuditWriter audit, CancellationToken ct) =>
         {
             if ((search?.Length ?? 0) > 128 || (operatingSystem?.Length ?? 0) > 128 ||
                 (subnet?.Length ?? 0) > 64 || (status?.Length ?? 0) > 64 || (identityStatus?.Length ?? 0) > 64 ||
@@ -56,14 +56,14 @@ public static class InventoryEndpoints
             var actor = context.User.Identity?.Name ?? "Unknown";
             if ((request.Search?.Length ?? 0) > 128 || (request.OperatingSystem?.Length ?? 0) > 128 ||
                 (request.Subnet?.Length ?? 0) > 64 || (request.Status?.Length ?? 0) > 64 ||
-                (request.IdentityStatus?.Length ?? 0) > 64 || (request.ScanState?.Length ?? 0) > 32 ||
-                !IsValidScanState(request.ScanState))
+                (request.IdentityStatus?.Length ?? 0) > 64 || (request.ScanState?.Length ?? 0) > 32 || !IsValidScanState(request.ScanState) ||
+                (request.ScanAge?.Length ?? 0) > 32 || !IsValidScanAge(request.ScanAge))
                 return Results.BadRequest(new { error = "One or more saved filters are too long." });
             try
             {
                 var saved = await repository.CreateAsync(request.Name, actor,
                     new DeviceFilter(request.Search, request.OperatingSystem, request.Subnet,
-                        request.Status, request.IdentityStatus, request.ScanState), ct);
+                        request.Status, request.IdentityStatus, request.ScanState, request.ScanAge), ct);
                 await audit.WriteAsync(actor, "Inventory view saved", $"Saved shared view '{saved.Name}'.", ct);
                 return Results.Ok(saved);
             }
@@ -177,8 +177,15 @@ public static class InventoryEndpoints
         string.IsNullOrWhiteSpace(value) ||
         value.Equals("Scanned", StringComparison.OrdinalIgnoreCase) ||
         value.Equals("Never scanned", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsValidScanAge(string? value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        value.Equals("Last 24 hours", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("Last 7 days", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("Last 30 days", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("Older than 30 days", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed record ImportInventoryRequest(IReadOnlyList<string> ObjectGuids);
 public sealed record RetireIdentityRequest(string Hostname, string ExpectedObjectGuid);
-public sealed record SaveInventoryViewRequest(string Name, string? Search, string? OperatingSystem, string? Subnet, string? Status, string? IdentityStatus, string? ScanState);
+public sealed record SaveInventoryViewRequest(string Name, string? Search, string? OperatingSystem, string? Subnet, string? Status, string? IdentityStatus, string? ScanState, string? ScanAge);

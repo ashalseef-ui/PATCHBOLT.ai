@@ -41,7 +41,8 @@ public sealed class SqliteDeviceReadRepositoryTests
                             WHEN 'PC-02' THEN 'Failed'
                             ELSE 'Unknown' END,
                         last_scan_utc = CASE hostname
-                            WHEN 'PC-01' THEN '2026-12-31T10:00:00Z'
+                            WHEN 'PC-01' THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                            WHEN 'PC-02' THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-45 days')
                             ELSE NULL END;
                     """;
                 await command.ExecuteNonQueryAsync();
@@ -62,7 +63,12 @@ public sealed class SqliteDeviceReadRepositoryTests
             Assert.Equal("PC-01", Assert.Single(scanned).Hostname);
 
             var neverScanned = await repository.GetDevicesAsync(new DeviceFilter(ScanState: "Never scanned"), CancellationToken.None);
-            Assert.Equal(new[] { "PC-02", "SRV-01" }, neverScanned.Select(device => device.Hostname).OrderBy(name => name));
+            Assert.Equal("SRV-01", Assert.Single(neverScanned).Hostname);
+
+            var recent = await repository.GetDevicesAsync(new DeviceFilter(ScanAge: "Last 24 hours"), CancellationToken.None);
+            Assert.Equal("PC-01", Assert.Single(recent).Hostname);
+            var stale = await repository.GetDevicesAsync(new DeviceFilter(ScanAge: "Older than 30 days"), CancellationToken.None);
+            Assert.Equal("PC-02", Assert.Single(stale).Hostname);
         }
         finally
         {

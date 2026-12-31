@@ -45,6 +45,11 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 AND ($scanState IS NULL
                     OR (lower($scanState) = 'scanned' AND last_scan_utc IS NOT NULL)
                     OR (lower($scanState) = 'never scanned' AND last_scan_utc IS NULL))
+                AND ($scanAge IS NULL
+                    OR (lower($scanAge) = 'last 24 hours' AND datetime(last_scan_utc) >= datetime('now', '-24 hours'))
+                    OR (lower($scanAge) = 'last 7 days' AND datetime(last_scan_utc) >= datetime('now', '-7 days'))
+                    OR (lower($scanAge) = 'last 30 days' AND datetime(last_scan_utc) >= datetime('now', '-30 days'))
+                    OR (lower($scanAge) = 'older than 30 days' AND last_scan_utc IS NOT NULL AND datetime(last_scan_utc) < datetime('now', '-30 days')))
             ORDER BY hostname COLLATE NOCASE;
             """;
         AddContainsParameter(command, "$search", filter?.Search);
@@ -53,6 +58,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         AddContainsParameter(command, "$status", filter?.Status);
         AddContainsParameter(command, "$identityStatus", filter?.IdentityStatus);
         command.Parameters.AddWithValue("$scanState", (object?)(string.IsNullOrWhiteSpace(filter?.ScanState) ? null : filter.ScanState.Trim()) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$scanAge", (object?)(string.IsNullOrWhiteSpace(filter?.ScanAge) ? null : filter.ScanAge.Trim()) ?? DBNull.Value);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
