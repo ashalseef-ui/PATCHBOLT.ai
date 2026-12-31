@@ -565,7 +565,8 @@ byId('export-inventory').addEventListener('click', () => {
     subnet: byId('inventory-subnet').value,
     status: byId('inventory-status').value,
     identityStatus: byId('inventory-identity').value,
-    scanState: byId('inventory-scan-state').value
+    scanState: byId('inventory-scan-state').value,
+    scanAge: byId('inventory-scan-age').value
   };
   for (const [key, value] of Object.entries(values)) if (value.trim()) query.set(key, value.trim());
   byId('export-inventory').href = '/api/devices/export?' + query.toString();
