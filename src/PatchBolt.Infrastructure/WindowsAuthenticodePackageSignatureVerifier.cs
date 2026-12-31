@@ -116,6 +116,10 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var action = AuthenticodePolicy;
             var status = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
 
+            // WinVerifyTrust writes hWVTStateData back into the native structure.
+            // Read it before issuing STATEACTION_CLOSE; otherwise overwriting the
+            // structure with the original managed value would lose the state handle.
+            data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
             data.StateAction = StateActionClose;
             Marshal.StructureToPtr(data, dataPointer, false);
             _ = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
