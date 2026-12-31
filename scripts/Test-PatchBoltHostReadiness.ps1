@@ -14,7 +14,17 @@ $ErrorActionPreference = 'Stop'
 Import-Module WebAdministration
 
 function Get-NormalizedPath([string] $Path) {
-    return [IO.Path]::GetFullPath($Path).TrimEnd('\')
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not [IO.Path]::IsPathRooted($Path)) {
+        throw "Path must be a non-empty absolute filesystem path."
+    }
+
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    $rootPath = [IO.Path]::GetPathRoot($fullPath)
+    if ($fullPath.Length -gt $rootPath.Length) {
+        return $fullPath.TrimEnd('\')
+    }
+
+    return $rootPath
 }
 
 function Test-OutsidePath([string] $Candidate, [string] $Boundary) {
