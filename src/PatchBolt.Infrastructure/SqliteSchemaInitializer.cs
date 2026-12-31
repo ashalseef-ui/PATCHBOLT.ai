@@ -449,6 +449,71 @@ public static class SqliteSchemaInitializer
                 savedViewRole.ExecuteNonQuery();
             }
 
+            if (currentVersion < 15)
+            {
+                using var lifecycleCatalog = connection.CreateCommand();
+                lifecycleCatalog.Transaction = transaction;
+                lifecycleCatalog.CommandText = """
+                    CREATE TABLE IF NOT EXISTS lifecycle_sync_runs (
+                        id TEXT PRIMARY KEY,
+                        started_utc TEXT NOT NULL,
+                        completed_utc TEXT NULL,
+                        outcome TEXT NOT NULL CHECK (outcome IN ('Running', 'Succeeded', 'Failed', 'Cancelled')),
+                        source_url TEXT NOT NULL,
+                        sha256 TEXT NULL,
+                        record_count INTEGER NULL,
+                        windows_record_count INTEGER NULL,
+                        snapshot_id TEXT NULL,
+                        message TEXT NOT NULL DEFAULT ''
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_lifecycle_sync_runs_started
+                    ON lifecycle_sync_runs(started_utc DESC);
+
+                    CREATE TABLE IF NOT EXISTS lifecycle_catalog_snapshots (
+                        id TEXT PRIMARY KEY,
+                        source_url TEXT NOT NULL,
+                        retrieved_utc TEXT NOT NULL,
+                        sha256 TEXT NOT NULL,
+                        record_count INTEGER NOT NULL CHECK (record_count > 0),
+                        windows_record_count INTEGER NOT NULL CHECK (windows_record_count > 0)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS lifecycle_catalog_records (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        snapshot_id TEXT NOT NULL REFERENCES lifecycle_catalog_snapshots(id) ON DELETE CASCADE,
+                        source_row INTEGER NOT NULL,
+                        product_name TEXT NOT NULL,
+                        edition TEXT NOT NULL DEFAULT '',
+                        release TEXT NOT NULL DEFAULT '',
+                        azure_feature TEXT NOT NULL DEFAULT '',
+                        support_policy TEXT NOT NULL DEFAULT '',
+                        start_date TEXT NULL,
+                        mainstream_end_date TEXT NULL,
+                        extended_end_date TEXT NULL,
+                        retirement_date TEXT NULL,
+                        release_start_date TEXT NULL,
+                        release_end_date TEXT NULL,
+                        docs_url TEXT NOT NULL DEFAULT ''
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_lifecycle_catalog_product
+                    ON lifecycle_catalog_records(snapshot_id, product_name COLLATE NOCASE, edition COLLATE NOCASE);
+
+                    CREATE TABLE IF NOT EXISTS lifecycle_catalog_state (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        active_snapshot_id TEXT NULL REFERENCES lifecycle_catalog_snapshots(id)
+                    );
+
+                    INSERT OR IGNORE INTO lifecycle_catalog_state(id, active_snapshot_id) VALUES (1, NULL);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (15, $applied);
+                    """;
+                lifecycleCatalog.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                lifecycleCatalog.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
