@@ -186,6 +186,89 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
         }
 
         var retiredUtc = DateTimeOffset.UtcNow.ToString("O");
+        const string retirementOutcome = "Endpoint identity retired before execution; queued target cancelled.";
+        var cancelledJobs = new HashSet<string>(StringComparer.Ordinal);
+
+        // Only cancel targets belonging to jobs that are still wholly queued.
+        // Running and StopRequested jobs retain their locks until execution can
+        // positively confirm a safe stop.
+        var queuedTargets = new List<(string JobId, string TargetHostname)>();
+        await using (var readQueued = connection.CreateCommand())
+        {
+            readQueued.Transaction = transaction;
+            readQueued.CommandText = """
+                SELECT target.job_id, target.hostname
+                FROM manual_job_targets AS target
+                INNER JOIN manual_jobs AS job ON job.id = target.job_id
+                WHERE target.hostname = $name COLLATE NOCASE
+                  AND target.ad_object_guid = $guid
+                  AND target.state = 'Queued'
+                  AND job.state = 'Queued';
+                """;
+            readQueued.Parameters.AddWithValue("$name", hostname.Trim());
+            readQueued.Parameters.AddWithValue("$guid", parsedGuid.ToString("D"));
+            await using var reader = await readQueued.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                queuedTargets.Add((reader.GetString(0), reader.GetString(1)));
+        }
+
+        foreach (var target in queuedTargets)
+        {
+            await using var cancelTarget = connection.CreateCommand();
+            cancelTarget.Transaction = transaction;
+            cancelTarget.CommandText = """
+                UPDATE manual_job_targets
+                SET state = 'Cancelled', finished_utc = $finished, outcome = $outcome
+                WHERE job_id = $job AND hostname = $hostname COLLATE NOCASE
+                  AND state = 'Queued';
+                """;
+            cancelTarget.Parameters.AddWithValue("$finished", retiredUtc);
+            cancelTarget.Parameters.AddWithValue("$outcome", retirementOutcome);
+            cancelTarget.Parameters.AddWithValue("$job", target.JobId);
+            cancelTarget.Parameters.AddWithValue("$hostname", target.TargetHostname);
+            if (await cancelTarget.ExecuteNonQueryAsync(cancellationToken) == 1)
+            {
+                cancelledJobs.Add(target.JobId);
+                await SqliteAuditTransactionWriter.InsertAsync(
+                    connection, transaction, "PatchBolt", "Manual job target cancelled",
+                    $"Job {target.JobId}; target {target.TargetHostname}; previous state Queued; new state Cancelled. {retirementOutcome}",
+                    DateTimeOffset.UtcNow, cancellationToken);
+            }
+        }
+
+        foreach (var jobId in cancelledJobs)
+        {
+            await using var activeTargets = connection.CreateCommand();
+            activeTargets.Transaction = transaction;
+            activeTargets.CommandText = """
+                SELECT COUNT(*)
+                FROM manual_job_targets
+                WHERE job_id = $job AND state IN ('Queued', 'Running', 'StopRequested');
+                """;
+            activeTargets.Parameters.AddWithValue("$job", jobId);
+            var activeCount = Convert.ToInt64(await activeTargets.ExecuteScalarAsync(cancellationToken));
+            if (activeCount != 0)
+                continue;
+
+            await using var cancelJob = connection.CreateCommand();
+            cancelJob.Transaction = transaction;
+            cancelJob.CommandText = """
+                UPDATE manual_jobs
+                SET state = 'Cancelled', finished_utc = $finished, outcome = $outcome
+                WHERE id = $job AND state = 'Queued';
+                """;
+            cancelJob.Parameters.AddWithValue("$finished", retiredUtc);
+            cancelJob.Parameters.AddWithValue("$outcome", "All queued targets were cancelled because their endpoint identities were retired.");
+            cancelJob.Parameters.AddWithValue("$job", jobId);
+            if (await cancelJob.ExecuteNonQueryAsync(cancellationToken) == 1)
+            {
+                await SqliteAuditTransactionWriter.InsertAsync(
+                    connection, transaction, "PatchBolt", "Manual job cancelled",
+                    $"Job {jobId}; previous state Queued; new state Cancelled. All queued targets were cancelled because their endpoint identities were retired.",
+                    DateTimeOffset.UtcNow, cancellationToken);
+            }
+        }
+
         await using (var history = connection.CreateCommand())
         {
             history.Transaction = transaction;
