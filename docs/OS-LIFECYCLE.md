@@ -55,3 +55,14 @@ Do not add disconnected scan-result columns or claim scan-based lifecycle report
 Inventory API responses currently include an advisory lifecycle assessment, and the inventory table and CSV export display its status, support-end date (when known), explanation, and evidence note. The current assessment uses the OS product string and numeric build recorded during AD discovery. Windows client build extraction accepts the AD version forms `10.0 (26100)` and a plain five-digit build; unrecognized values remain Unknown. Server rules currently classify by recorded server product family.
 
 The evidence note explicitly states that the result is based on AD-reported data and is not live endpoint verification. This field is not a compliance result, patch scan result, or proof of ESU entitlement. Do not use it alone to authorize deployment.
+
+
+## Uploaded Microsoft export sample inspection (2027-01-01)
+
+The user-provided `product-lifecycle-data-new.xlsx` was inspected to validate the real workbook layout. It contains one worksheet named `Export`, 2,942 non-empty data rows and the 13 documented columns. The workbook metadata reports a modified timestamp of 2026-07-10; treat this as workbook metadata, not a guaranteed Microsoft publication timestamp. It is approximately 175 days old as of this review date and must not be labelled live/current solely because it was recently downloaded by an operator.
+
+The sample contains Windows 10 client releases through 22H2, Windows 11 client releases only through 24H2, and Windows Server product rows including 2012, 2012 R2, 2016, 2019, 2022 and 2025. It does not contain Windows 11 25H2 or later client release rows, so it is not sufficient to activate as the complete current Windows client reference dataset. Retain this as a parser/schema validation sample only; do not seed or activate it as the last-known-good production snapshot.
+
+The export's `End of Support` column contains display values such as relative month counts and `Out of Support`; it is not a stable date field. Persist the explicit date columns and policy/release context instead. In particular, distinguish original-release rows from separate Extended Security Update Year rows. An ESU release row or program date does not prove a particular endpoint is enrolled or entitled.
+
+Some non-Windows/Azure rows legitimately omit edition, release or lifecycle dates, and some product/edition/release triples are repeated for Azure feature variants. Validation must therefore be scoped to the Windows product families and supported editions required by PatchBolt; do not impose a simplistic global non-null rule or a uniqueness key that ignores Azure Feature. The workbook has no OS build-number field; build-to-release mapping remains a separate source and validation concern.
