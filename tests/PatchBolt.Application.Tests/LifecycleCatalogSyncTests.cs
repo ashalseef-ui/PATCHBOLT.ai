@@ -1,0 +1,90 @@
+using Microsoft.Data.Sqlite;
+using PatchBolt.Infrastructure;
+using Xunit;
+
+namespace PatchBolt.Application.Tests;
+
+public sealed class LifecycleCatalogSyncTests
+{
+    [Fact]
+    public async Task Failed_refresh_keeps_last_known_good_snapshot_active()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-lifecycle-{Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new SqliteLifecycleCatalogStore(path);
+            var firstRun = await store.StartRunAsync(MicrosoftLifecycleCatalogSyncService.SourcePageUrl, CancellationToken.None);
+            var workbook = CompleteWindowsWorkbook();
+            await store.ActivateSnapshotAsync(firstRun, "https://download.microsoft.com/first.xlsx",
+                new string('a', 64), workbook, CancellationToken.None);
+
+            var failedRun = await store.StartRunAsync(MicrosoftLifecycleCatalogSyncService.SourcePageUrl, CancellationToken.None);
+            await store.MarkFailedAsync(failedRun, "Failed", "The source workbook was incomplete.");
+
+            var status = await store.GetStatusAsync(CancellationToken.None);
+            Assert.True(status.HasActiveSnapshot);
+            Assert.Equal("https://download.microsoft.com/first.xlsx", status.SourceUrl);
+            Assert.Equal(new string('a', 64), status.Sha256);
+            Assert.Equal(3, status.RecordCount);
+            Assert.Equal(3, status.WindowsRecordCount);
+            Assert.Equal("Failed", status.LastSyncOutcome);
+            Assert.Equal("The source workbook was incomplete.", status.LastSyncMessage);
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                Cache = SqliteCacheMode.Shared,
+                DefaultTimeout = 10
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public void Coverage_validation_requires_windows_10_windows_11_and_server()
+    {
+        var workbook = new MicrosoftLifecycleWorkbook(
+            [Record(1, "Windows 10"), Record(2, "Windows Server 2025")],
+            WindowsRecordCount: 2,
+            Windows10RecordCount: 1,
+            Windows11RecordCount: 0,
+            WindowsServerRecordCount: 1);
+
+        Assert.Throws<InvalidDataException>(() => MicrosoftLifecycleExportReader.ValidateCoverage(workbook));
+    }
+
+    [Fact]
+    public void Coverage_validation_rejects_windows_rows_without_lifecycle_dates()
+    {
+        var workbook = new MicrosoftLifecycleWorkbook(
+            [Record(1, "Windows 10"), Record(2, "Windows 11"), Record(3, "Windows Server 2025")],
+            WindowsRecordCount: 3,
+            Windows10RecordCount: 1,
+            Windows11RecordCount: 1,
+            WindowsServerRecordCount: 1);
+
+        Assert.Throws<InvalidDataException>(() => MicrosoftLifecycleExportReader.ValidateCoverage(workbook));
+    }
+
+    private static MicrosoftLifecycleWorkbook CompleteWindowsWorkbook() =>
+        new(
+            [
+                Record(2, "Windows 10", new DateOnly(2025, 10, 14)),
+                Record(3, "Windows 11", new DateOnly(2026, 10, 13)),
+                Record(4, "Windows Server 2025", new DateOnly(2034, 11, 14))
+            ],
+            WindowsRecordCount: 3,
+            Windows10RecordCount: 1,
+            Windows11RecordCount: 1,
+            WindowsServerRecordCount: 1);
+
+    private static MicrosoftLifecycleRecord Record(int row, string product, DateOnly? endDate = null) =>
+        new(row, product, "Enterprise", "Test release", string.Empty, "Fixed",
+            new DateOnly(2020, 1, 1), endDate, null, null, null, null,
+            "https://learn.microsoft.com/lifecycle");
+}
