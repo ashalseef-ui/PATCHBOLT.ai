@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
 using Xunit;
@@ -214,6 +215,33 @@ public sealed class ManualJobRepositoryTests
             var history = await jobs.GetRecentAsync(10, null, CancellationToken.None);
             Assert.Single(history);
             Assert.Equal(currentGuid, Assert.Single(history[0].Targets).AdObjectGuid);
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
+    public async Task Job_creation_rolls_back_when_audit_insert_fails()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWrite, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var dropAudit = connection.CreateCommand();
+                dropAudit.CommandText = "DROP TABLE audit_events;";
+                await dropAudit.ExecuteNonQueryAsync();
+            }
+
+            await Assert.ThrowsAsync<SqliteException>(() => repository.CreateAsync(
+                ManualJobType.OnlineScan, @"DOMAIN\operator",
+                [("PC-AUDIT-FAIL", Guid.NewGuid().ToString("D"))], CancellationToken.None));
+
+            Assert.Empty(await repository.GetRecentAsync(10, null, CancellationToken.None));
         }
         finally { TryDelete(path); }
     }
