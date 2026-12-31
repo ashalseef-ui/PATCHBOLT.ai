@@ -150,3 +150,22 @@ References:
 Schema migration 10 adds explicit evidence flags for operating-system trust, unchanged artifact bytes, and publisher-policy acceptance. SQLite insert/update triggers reject any transition to `Verified` unless all three flags are true, a verification timestamp is present, and a syntactically valid 40- or 64-character hexadecimal signer thumbprint is recorded. Existing artifacts migrate with all evidence flags false and remain `Pending`. This is a fail-closed consistency guard, not a trust oracle: only a future server-side verification workflow may populate these fields, and it must bind the signer to the exact signature accepted by Windows before applying publisher policy. The current verifier still withholds signer identity, so no package can legitimately pass this guard yet.
 
 Schema migration 11 makes a row immutable once its status is `Verified`: SQLite rejects every subsequent update and deletion of that artifact. This protects the recorded file identity, content digest, storage path, size, signer evidence and verification status from ordinary application-level mutation. A future signer revocation or artifact retirement workflow will require an explicit, audited design rather than silently editing a verified row. These triggers are database consistency controls, not tamper-proof storage; a privileged administrator able to alter the SQLite schema or database files remains outside this protection boundary.
+
+
+## Signer-binding research follow-up (2026-12-31)
+
+A potentially supportable alternative to the WinTrust provider-state helper APIs is now identified for a controlled prototype:
+
+- Windows documents `CryptSIPGetSignedDataMsg` as retrieving an Authenticode signature from a file. Its `dwIndex` parameter is explicitly reserved and must be zero, so it is not a general secondary-signature extractor.
+- Windows documents the CryptoAPI signed-message flow: decode the returned PKCS#7/CMS message with `CryptMsgOpenToDecode` / `CryptMsgUpdate`, then use `CryptMsgGetAndVerifySigner` to obtain the certificate whose key verifies a signer in that message. This proves the message-level signer association; it does not itself establish Authenticode chain/revocation trust.
+- A narrow candidate is therefore to support only a single embedded signature initially: reject any artifact for which WinTrust reports secondary signatures; retrieve the primary SIP signature (index zero); resolve and cryptographically verify its CMS signer; then require the existing `WinVerifyTrust` primary-signature check to succeed over the same unchanged file handle and hash. The signer thumbprint must come from that exact decoded SIP message, never from an unrelated certificate search or a convenience API that may select a different signature.
+- CAB/MSU require a separate catalog-specific prototype. The verifier must retain the exact catalog path whose member trust check succeeded, extract the signer from that catalog's signed message, and prove the extracted message is the same catalog signature accepted by the catalog trust call. Multiple signatures or ambiguous signer associations must reject. Do not reuse the embedded-file shortcut.
+
+This is a research direction, **not an implemented or accepted trust mechanism**. Microsoft documents the component APIs, but does not state that this combined procedure alone establishes the required end-to-end binding for every supported package format. Before code can return signer identity, a Windows-only prototype must demonstrate exact primary-signature correspondence with controlled single-signed and dual-signed EXE/MSI/MSP fixtures, plus catalog fixtures for CAB/MSU. It must also test malformed CMS, multiple signers, missing signer certificates, file mutation, revocation and cleanup failures. Until those tests run on a real Windows host, signer identity remains null and every uploaded package remains Pending.
+
+References:
+- [CryptSIPGetSignedDataMsg](https://learn.microsoft.com/en-us/windows/win32/api/mssip/nf-mssip-cryptsipgetsigneddatamsg)
+- [CryptMsgGetAndVerifySigner](https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-cryptmsggetandverifysigner)
+- [CryptMsgGetParam](https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-cryptmsggetparam)
+- [Decoding Signed Data](https://learn.microsoft.com/en-us/windows/win32/SecCrypto/decoding-signed-data)
+- [WinVerifyTrust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust)
