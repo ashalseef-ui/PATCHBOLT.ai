@@ -39,9 +39,14 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT id, sha256, size_bytes, stored_relative_path FROM package_artifacts;";
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            var metadataRowsInspected = 0;
             while (await reader.ReadAsync(cancellationToken))
             {
-                if (records.Count >= MaximumInspectedFiles)
+                // Bound rows read, not only unique digests retained. Otherwise a
+                // malformed/legacy database with repeated hashes could evade the
+                // metadata workload limit while growing the findings collection.
+                metadataRowsInspected++;
+                if (metadataRowsInspected > MaximumInspectedFiles)
                 {
                     metadataBoundReached = true;
                     break;
