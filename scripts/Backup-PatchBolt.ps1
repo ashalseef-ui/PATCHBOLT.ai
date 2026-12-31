@@ -39,6 +39,27 @@ function Test-PathOverlap {
     )
 }
 
+function Assert-NoReparsePointPath {
+    param([Parameter(Mandatory)][string] $Path)
+
+    $current = [IO.Path]::GetFullPath($Path)
+    while (-not [string]::IsNullOrWhiteSpace($current)) {
+        if (Test-Path -LiteralPath $current) {
+            $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "Backup path or an ancestor is a reparse point: $($item.FullName)"
+            }
+        }
+
+        $parent = Split-Path -Path $current -Parent
+        if ([string]::IsNullOrWhiteSpace($parent) -or
+            [string]::Equals($parent, $current, [StringComparison]::OrdinalIgnoreCase)) {
+            break
+        }
+        $current = $parent
+    }
+}
+
 function Assert-NoReparsePoints {
     param([Parameter(Mandatory)][string] $Directory)
 
@@ -63,9 +84,12 @@ if (-not (Test-Path -LiteralPath $data -PathType Container)) {
 if (Test-PathOverlap -First $root -Second $data) {
     throw 'Backup root and live data directory must not contain one another.'
 }
+Assert-NoReparsePointPath -Path $data
+Assert-NoReparsePointPath -Path $root
 Assert-NoReparsePoints -Directory $data
 
 New-Item -ItemType Directory -Path $root -Force | Out-Null
+Assert-NoReparsePointPath -Path $root
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $destination = Join-Path $root "PatchBolt-$stamp"
 if (Test-Path -LiteralPath $destination) {
