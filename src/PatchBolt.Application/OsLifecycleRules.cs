@@ -85,7 +85,17 @@ public static class OsLifecycleRules
                 : ByDate(esuEnd, asOf, $"{os} ESU");
         }
         if (Has(os, "2016"))
-            return ByDate(new DateOnly(2027, 1, 12), asOf, $"{os} Extended Support");
+        {
+            var extendedSupportEnd = new DateOnly(2027, 1, 12);
+            var esuEnd = new DateOnly(2030, 1, 8);
+            if (asOf < extendedSupportEnd)
+                return ByDate(extendedSupportEnd, asOf, $"{os} Extended Support");
+            if (asOf >= esuEnd)
+                return new OsLifecycleAssessment(OsLifecycleStatus.EndOfSupport, esuEnd,
+                    $"{os} ESU ended 2030-01-08; security updates are no longer available through that program.");
+            return new OsLifecycleAssessment(OsLifecycleStatus.ExtendedSecurityUpdatesUnverified, esuEnd,
+                $"{os} Extended Support ended 2027-01-12. ESU may provide security updates through 2030-01-08, but enrollment and entitlement are not verified.");
+        }
         if (Has(os, "2019"))
             return ByDate(new DateOnly(2029, 1, 9), asOf, $"{os} Extended Support");
         if (Has(os, "2022"))
