@@ -23,6 +23,13 @@ $manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
 Assert-NoReparsePointPath -Path $backup
 Assert-NoReparsePointPath -Path $data
 Assert-NoReparsePointPath -Path $rollbackRoot
+# Validate the complete backup tree before opening its manifest; the manifest itself
+# must not be a link, and no nested link may redirect a later read or restore copy.
+Assert-NoReparsePoints -Directory $backup
+if (Test-Path -LiteralPath $data -PathType Container) {
+    # Robocopy /MIR must not operate through pre-existing destination junctions.
+    Assert-NoReparsePoints -Directory $data
+}
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw 'Backup manifest is missing.'
