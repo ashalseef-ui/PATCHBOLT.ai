@@ -44,6 +44,20 @@ The authoritative endpoint lifecycle record must be produced by a successful end
 
 Keep endpoint facts separate from the lifecycle interpretation. A lifecycle-rule update may change the assessment without changing what the endpoint reported. A new scan may change the endpoint facts and therefore the assessment. ESU entitlement/enrollment remains unverified unless separately established by a trustworthy source.
 
+
+## Live Microsoft lifecycle sync (initial implementation)
+
+PatchBolt now provides an administrator-only manual sync against the official Microsoft Lifecycle Export page. It discovers the current "Export All Products" download link from Microsoft's published page rather than hardcoding the workbook download URL or depending on undocumented internal endpoints. The download is restricted to HTTPS on `download.microsoft.com`, with bounded page/workbook sizes and a request timeout.
+
+The XLSX reader validates the documented product/edition/release columns, supported lifecycle policy values, date cells, and minimum Windows 10, Windows 11 and Windows Server coverage. It preserves the source rows and Azure Feature values rather than assuming product/edition/release is globally unique. The display-only `End of Support` text is not imported as a date.
+
+A successful refresh is stored as an immutable snapshot with source URL, retrieval time, SHA-256, total row count and Windows row count. The active snapshot pointer and successful sync result are committed in one SQLite transaction. A failed or cancelled download, parse or validation leaves the previous active snapshot untouched. Sync attempts and outcomes are recorded, and the administrator console exposes last-sync status and the active snapshot fingerprint.
+
+The sync is manual only; no scheduler or background polling is enabled. Microsoft does not document a complete lifecycle-data REST API, webhook or freshness SLA for this export. Microsoft describes the export columns and row structure in its guidance:
+https://learn.microsoft.com/en-us/lifecycle/products/export/guidance
+
+**Important implementation boundary:** the newly synchronized catalogue is persisted and visible to administrators, but the current inventory lifecycle assessment still uses the provisional application rules and AD-reported OS values. The catalogue is not yet wired into endpoint-fact matching or persisted scan-based assessments. Do not describe the inventory lifecycle result as live-source-backed until that follow-on integration is implemented and tested. The existing manual scan workflow still queues jobs only; it does not contact endpoints.
+
 ## Current implementation boundary
 
 The current inventory lifecycle display is a provisional assessment based on AD-reported OS product/version fields. It is explicitly labelled AD-reported and is not evidence of a completed endpoint scan. The manual scan API currently records queued requests only; no endpoint is contacted and no scan result is produced or persisted yet.
