@@ -68,10 +68,11 @@ public static partial class RemoteJobOwnershipRules
     }
 
     public static bool IsOwnedTaskIdentity(
-        string? taskFolderPath, string? taskName, string? registrationMarker) =>
+        string? taskFolderPath, string? taskName, string? registrationMarker, string? expectedTaskName) =>
         string.Equals(taskFolderPath, @"\PatchBolt", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(registrationMarker, TaskRegistrationMarker, StringComparison.Ordinal) &&
-        taskName is not null && TaskNamePattern().IsMatch(taskName);
+        expectedTaskName is not null && TaskNamePattern().IsMatch(expectedTaskName) &&
+        string.Equals(taskName, expectedTaskName, StringComparison.Ordinal);
 
     public static bool IsOwnedJobDirectory(string? directoryName, string? markerContent)
     {
