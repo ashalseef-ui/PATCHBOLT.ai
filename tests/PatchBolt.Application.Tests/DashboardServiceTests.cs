@@ -53,6 +53,29 @@ public sealed class DashboardServiceTests
     }
 
     [Fact]
+    public async Task Inventory_includes_lifecycle_assessment_and_marks_ad_evidence_unverified()
+    {
+        var service = new DashboardService(new FakeDeviceRepository(
+            new Device("PC-PRO", "Windows 11 Pro", "", "", "Unknown", null,
+                OperatingSystemVersion: "10.0 (26100)"),
+            new Device("PC-ENT", "Windows 11 Enterprise", "", "", "Unknown", null,
+                OperatingSystemVersion: "10.0 (26100)"),
+            new Device("PC-UNKNOWN", "Windows 11 Enterprise", "", "", "Unknown", null,
+                OperatingSystemVersion: "unrecognized")));
+
+        var result = await service.GetDevicesAsync(new DeviceFilter(), CancellationToken.None);
+        var pro = Assert.Single(result, x => x.Hostname == "PC-PRO");
+        var enterprise = Assert.Single(result, x => x.Hostname == "PC-ENT");
+        var unknown = Assert.Single(result, x => x.Hostname == "PC-UNKNOWN");
+
+        Assert.Equal("EndOfSupport", pro.LifecycleStatus);
+        Assert.Equal("Supported", enterprise.LifecycleStatus);
+        Assert.Equal("Unknown", unknown.LifecycleStatus);
+        Assert.Contains("AD-reported", pro.LifecycleEvidence);
+        Assert.Contains("live endpoint verification is pending", pro.LifecycleEvidence);
+    }
+
+    [Fact]
     public async Task Device_filter_is_forwarded_to_repository()
     {
         var repository = new FakeDeviceRepository();
