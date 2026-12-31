@@ -96,6 +96,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                           subnet = '',
                           status = 'Discovered',
                           last_scan_utc = NULL,
+                          role = $role,
                           object_guid = $guid,
                           distinguished_name = $dn,
                           last_discovered_utc = $discovered,
@@ -104,13 +105,14 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                       """
                     : """
                       INSERT INTO devices
-                          (hostname, operating_system, operating_system_version, status, object_guid, distinguished_name,
+                          (hostname, operating_system, operating_system_version, role, status, object_guid, distinguished_name,
                            last_discovered_utc, identity_status)
                       VALUES
-                          ($name, $os, $osVersion, 'Discovered', $guid, $dn, $discovered, 'AD identity matched')
+                          ($name, $os, $osVersion, $role, 'Discovered', $guid, $dn, $discovered, 'AD identity matched')
                       ON CONFLICT(hostname) DO UPDATE SET
                           operating_system = excluded.operating_system,
                           operating_system_version = excluded.operating_system_version,
+                          role = excluded.role,
                           object_guid = excluded.object_guid,
                           distinguished_name = excluded.distinguished_name,
                           last_discovered_utc = excluded.last_discovered_utc,
@@ -119,6 +121,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                 command.Parameters.AddWithValue("$name", computer.Name);
                 command.Parameters.AddWithValue("$os", computer.OperatingSystem ?? "");
                 command.Parameters.AddWithValue("$osVersion", computer.OperatingSystemVersion ?? "");
+                command.Parameters.AddWithValue("$role", string.IsNullOrWhiteSpace(computer.Role) ? "Unknown" : computer.Role.Trim());
                 command.Parameters.AddWithValue("$guid", guid);
                 command.Parameters.AddWithValue("$dn", computer.DistinguishedName ?? "");
                 command.Parameters.AddWithValue("$discovered", discoveredUtc);
