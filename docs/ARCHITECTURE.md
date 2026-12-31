@@ -22,7 +22,7 @@ Managed Windows endpoints (agentless; only approved protocols)
 2. Application services own workflows. Controllers/endpoints only validate transport input, authorize, invoke a use case, and return a result.
 3. Core types do not depend on ASP.NET Core, WinForms, SQLite, Active Directory, or PowerShell.
 4. Infrastructure implements interfaces defined by the application layer.
-5. Each administrator is identified independently by Windows Authentication. No shared admin login or shared browser credential is introduced.
+5. Each authorized user is identified independently by Windows Authentication. No shared login or shared browser credential is introduced. There is no four-administrator or fixed-user cap: access is governed by configured Active Directory group-to-role mappings and the role policies below. The initial four-admin group is an operational acceptance cohort, not a product limit.
 6. Scan and deployment are separate operator-triggered workflows. No background schedule is assumed.
 7. Endpoint operations must be explicit, cancellable, recorded in an audit trail, and safe against duplicate concurrent jobs.
 8. Server/DC protection, endpoint identity verification, least privilege, and cleanup verification remain mandatory guardrails.
