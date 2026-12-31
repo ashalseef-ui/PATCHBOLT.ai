@@ -190,12 +190,16 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
         finally
         {
-            if (previousCatalogContext != IntPtr.Zero && admin != IntPtr.Zero)
-                CryptCATAdminReleaseCatalogContext(admin, previousCatalogContext, 0);
-            if (admin != IntPtr.Zero)
-                CryptCATAdminReleaseContext(admin, 0);
+            var cleanupFailed = false;
+            if (previousCatalogContext != IntPtr.Zero && admin != IntPtr.Zero &&
+                !CryptCATAdminReleaseCatalogContext(admin, previousCatalogContext, 0))
+                cleanupFailed = true;
+            if (admin != IntPtr.Zero && !CryptCATAdminReleaseContext(admin, 0))
+                cleanupFailed = true;
             if (hashPointer != IntPtr.Zero)
                 Marshal.FreeHGlobal(hashPointer);
+            if (cleanupFailed)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows catalog context cleanup failed.");
         }
     }
 
@@ -435,8 +439,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     private static extern bool CryptCATCatalogInfoFromContext(
         IntPtr catalogContext, ref CatalogFileInfo catalogInfo, uint flags);
 
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern void CryptCATAdminReleaseCatalogContext(
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATAdminReleaseCatalogContext(
         IntPtr catalogAdmin, IntPtr catalogContext, uint flags);
 
     [DllImport("wintrust.dll", ExactSpelling = true)]
