@@ -11,7 +11,7 @@ public sealed record Device(
     string DistinguishedName = "",
     DateTimeOffset? LastDiscoveredUtc = null,
     string IdentityStatus = "Unverified",
-    string OperatingSystemVersion = "");
+    string OperatingSystemVersion = "", string Role = "Unknown");
 
 public sealed record DashboardSummary(
     int TotalDevices,
