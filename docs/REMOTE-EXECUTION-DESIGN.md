@@ -11,6 +11,13 @@ This is a design and acceptance boundary, not evidence that remote execution is 
 - Validate gMSA scope, local rights assignment, Kerberos/SPN requirements, SMB access and Task Scheduler RPC access in the target domain. A successful local build is not deployment evidence.
 
 ## 2. Transport and staging design
+## 2.1 Transfer and concurrency safeguards
+
+- The PatchBolt server hosts the central package repository and remains the authoritative source of stored, integrity-checked packages. Endpoints must not download vendor packages independently.
+- When package transfer and endpoint execution are implemented, provide configurable bandwidth caps and concurrency limits. Use conservative safe defaults and make active transfers, queued targets, and applied limits visible to operators.
+- Concurrency controls should support a global ceiling and, where useful for multi-VLAN environments, per-subnet ceilings. Enforce limits server-side; do not rely on browser-side controls.
+- These safeguards are approved future implementation requirements, not capabilities of the current queued-job foundation. Do not introduce scheduling or unattended deployment as part of this work.
+
 
 - No persistent endpoint agent or service. Each operation uses a generated job ID, isolated short-lived directory and uniquely named one-shot scheduled task.
 - **Provisional web staging path:** `C:\\ProgramData\\PatchBolt\\Jobs\\pk-{jobId}`, staged through the administrative share for the C: volume. The task action must reference only the exact generated script under this directory.
