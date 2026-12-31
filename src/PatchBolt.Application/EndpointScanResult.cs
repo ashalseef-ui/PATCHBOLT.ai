@@ -75,6 +75,8 @@ public static class EndpointScanResultParser
                 !scanMode.Equals("Offline", StringComparison.OrdinalIgnoreCase))
                 throw new FormatException("Endpoint scan mode must be Online or Offline.");
 
+            scanMode = scanMode.Equals("Online", StringComparison.OrdinalIgnoreCase) ? "Online" : "Offline";
+
             var collectedText = RequiredString(root, "collectedUtc", 64);
             if (!HasExplicitUtcOffset(collectedText) ||
                 !DateTimeOffset.TryParse(collectedText, System.Globalization.CultureInfo.InvariantCulture,
