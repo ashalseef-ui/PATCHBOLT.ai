@@ -22,7 +22,7 @@ Example:
 ```
 
 The script:
-1. Validates that the live data and backup paths do not contain one another, and rejects reparse-point roots and descendants in both the source and completed backup tree so junctions or symbolic links at the configured directory or below it cannot redirect the copy outside the intended data tree.
+1. Validates that the live data and backup paths do not contain one another, and rejects reparse-point roots, existing ancestors and descendants in both the source and completed backup tree so junctions or symbolic links at the configured directory or below it cannot redirect the copy outside the intended data tree.
 2. Stops the named application pool if it was running and waits for it to stop.
 3. Copies the data directory with Robocopy.
 4. Creates `.patchbolt-backup-manifest.json` with each relative file path, byte length and SHA-256.
@@ -43,7 +43,7 @@ Restore is destructive and requires the explicit `-ConfirmRestore` switch. Revie
   -ConfirmRestore
 ```
 
-The restore script validates every backup file against the manifest before stopping IIS. It then makes a pre-restore copy of the current data, mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore and verification succeeds. If restore or verification fails, the pool is intentionally left stopped; preserve both the backup and pre-restore copy and review the failure before recovery. After restore, independently verify the expected NTFS ACLs because the data copy does not restore security descriptors.
+The restore script validates every backup file against the manifest before stopping IIS. It then makes a pre-restore copy of the current data, mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore and verification succeeds. If restore or verification fails, the pool is intentionally left stopped; preserve both the backup and pre-restore copy and review the failure before recovery. The script also rejects reparse-point ancestors for the backup, live data and rollback paths, including existing path components above the configured directory. After restore, independently verify the expected NTFS ACLs because the data copy does not restore security descriptors.
 
 ## Required restore drill
 
