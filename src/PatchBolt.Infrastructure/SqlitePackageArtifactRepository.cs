@@ -133,7 +133,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
                 insert.Parameters.AddWithValue("$path", artifact.StoredRelativePath);
                 insert.Parameters.AddWithValue("$actor", artifact.ImportedBy);
                 insert.Parameters.AddWithValue("$imported", artifact.ImportedUtc.ToString("O"));
-                await insert.ExecuteNonQueryAsync(cancellationToken);
+                var inserted = await insert.ExecuteNonQueryAsync(cancellationToken) == 1;
             }
 
             await using var select = connection.CreateCommand();
@@ -150,8 +150,9 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
             var saved = ReadArtifact(reader);
             await reader.CloseAsync();
             await SqliteAuditTransactionWriter.InsertAsync(
-                connection, transaction, importedBy, "Package artifact stored",
-                $"SHA-256 {saved.Sha256}; bytes {saved.SizeBytes}; signature status Pending. Not approved for deployment.",
+                connection, transaction, importedBy,
+                inserted ? "Package artifact stored" : "Package artifact deduplicated",
+                $"SHA-256 {saved.Sha256}; bytes {saved.SizeBytes}; existing content reused {(!inserted)}. Signature status Pending; not approved for deployment.",
                 now, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return saved;
