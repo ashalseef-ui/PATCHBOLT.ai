@@ -57,6 +57,28 @@ public sealed class WebSecurityIntegrationTests
         Assert.Equal(HttpStatusCode.NotFound, accepted.StatusCode);
     }
 
+    [Fact]
+    public async Task Manual_scan_rejects_null_target_collection_after_antiforgery_validation()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+
+        using var tokenResponse = await client.GetAsync("/api/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs/manual-scan")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new { type = "OnlineScan", targets = (object?)null })
+        };
+        request.Headers.Add("RequestVerificationToken", requestToken);
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("/api/jobs/missing-job/cancel")]
     [InlineData("/api/packages")]
