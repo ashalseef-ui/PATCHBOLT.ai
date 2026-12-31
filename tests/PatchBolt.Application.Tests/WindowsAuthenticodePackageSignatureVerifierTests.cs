@@ -168,6 +168,13 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
             Assert.Null(dualResult.SignerSubject);
             Assert.Null(dualResult.SignerThumbprintSha1);
             Assert.Null(dualResult.SignerThumbprintSha256);
+
+            var tamperedBytes = await File.ReadAllBytesAsync(fixturePath);
+            tamperedBytes[^1] ^= 0x01;
+            await File.WriteAllBytesAsync(fixturePath, tamperedBytes);
+            var tamperedResult = await VerifyFixture(fixturePath);
+            Assert.False(tamperedResult.OperatingSystemTrustValid);
+            Assert.Equal("AuthenticodeTrustFailed", tamperedResult.Code);
         }
         finally
         {
