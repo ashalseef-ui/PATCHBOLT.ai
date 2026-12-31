@@ -14,15 +14,33 @@ async function getAntiforgeryToken() {
   if (!antiforgeryToken) throw new Error('The server did not issue an antiforgery token.');
   return antiforgeryToken;
 }
-async function json(url, options) {
+async function fetchWithAntiforgery(url, options) {
   const requestOptions = { ...(options || {}) };
   const method = (requestOptions.method || 'GET').toUpperCase();
-  if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+  if (['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) return fetch(url, requestOptions);
+
+  const send = async () => {
     const headers = new Headers(requestOptions.headers || {});
     headers.set('RequestVerificationToken', await getAntiforgeryToken());
-    requestOptions.headers = headers;
+    return fetch(url, { ...requestOptions, headers });
+  };
+
+  let response = await send();
+  if (response.status === 400) {
+    let antiforgeryRejected = false;
+    try {
+      antiforgeryRejected = (await response.clone().json()).error ===
+        'A valid same-origin antiforgery token is required.';
+    } catch { }
+    if (antiforgeryRejected) {
+      antiforgeryToken = null;
+      response = await send();
+    }
   }
-  const response = await fetch(url, requestOptions);
+  return response;
+}
+async function json(url, options) {
+  const response = await fetchWithAntiforgery(url, options);
   if (!response.ok) {
     let detail = '';
     try { detail = (await response.json()).error || ''; } catch { }
@@ -114,11 +132,11 @@ async function loadIdentityHistory(hostname) {
       for (const value of values) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
-      const actionCell = document.createElement('td');
+      const integrityCell = document.createElement('td');
       const verify = document.createElement('button');
       verify.type = 'button'; verify.className = 'history-button'; verify.textContent = 'Recheck hash';
       verify.addEventListener('click', () => verifyPackageIntegrity(artifact.id, verify));
-      actionCell.append(verify); row.append(actionCell);
+      integrityCell.append(verify); row.append(integrityCell);
       body.append(row);
     }
     if (!events.length) {
@@ -279,9 +297,8 @@ async function verifyPackageIntegrity(id, button) {
   button.disabled = true; button.textContent = 'Checking…';
   const message = byId('package-message');
   try {
-    const response = await fetch('/api/packages/' + encodeURIComponent(id) + '/verify-integrity', {
-      method: 'POST',
-      headers: { 'RequestVerificationToken': await getAntiforgeryToken() }
+    const response = await fetchWithAntiforgery('/api/packages/' + encodeURIComponent(id) + '/verify-integrity', {
+      method: 'POST'
     });
     const result = await response.json();
     if (!response.ok || !result.isIntact) {
