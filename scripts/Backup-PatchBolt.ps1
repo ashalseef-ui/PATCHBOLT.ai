@@ -22,7 +22,10 @@ if ([string]::Equals($root.TrimEnd('\'), $data.TrimEnd('\'), [StringComparison]:
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $destination = Join-Path $root "PatchBolt-$stamp"
-New-Item -ItemType Directory -Path $destination -Force | Out-Null
+if (Test-Path -LiteralPath $destination) {
+    throw "Backup destination already exists; choose a new backup root or retry after the current backup completes: $destination"
+}
+New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
 
 $poolStarted = $false
 try {
@@ -55,8 +58,10 @@ try {
         SourceDirectory = $data
         Files = @($files)
     }
-    $manifest | ConvertTo-Json -Depth 5 |
-        Set-Content -LiteralPath (Join-Path $destination '.patchbolt-backup-manifest.json') -Encoding UTF8
+    $manifestTemp = Join-Path $destination '.patchbolt-backup-manifest.json.tmp'
+    $manifestPath = Join-Path $destination '.patchbolt-backup-manifest.json'
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestTemp -Encoding UTF8
+    Move-Item -LiteralPath $manifestTemp -Destination $manifestPath -ErrorAction Stop
     Write-Output "Backup completed and hashed: $destination"
 }
 finally {
