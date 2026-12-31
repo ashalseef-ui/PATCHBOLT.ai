@@ -29,8 +29,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!OperatingSystem.IsWindows())
-            return Task.FromResult(Reject("WindowsRequired", "Authenticode verification requires Windows."));
+        // Reject malformed requests and unsupported formats consistently on every host.
+        // Platform availability is checked only after the request itself is validated.
         if (string.IsNullOrWhiteSpace(request.PackageExtension) ||
             !(request.PackageExtension.Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
               request.PackageExtension.Equals(".msi", StringComparison.OrdinalIgnoreCase) ||
@@ -41,6 +41,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             return Task.FromResult(Reject("ArtifactMetadataInvalid", "Expected package hash or size is invalid."));
         if (string.IsNullOrWhiteSpace(request.FilePath))
             return Task.FromResult(Reject("ArtifactPathInvalid", "Package path is missing."));
+        if (!OperatingSystem.IsWindows())
+            return Task.FromResult(Reject("WindowsRequired", "Authenticode verification requires Windows."));
 
         try
         {
