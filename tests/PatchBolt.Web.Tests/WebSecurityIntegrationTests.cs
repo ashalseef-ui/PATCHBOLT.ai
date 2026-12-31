@@ -153,6 +153,31 @@ public sealed class WebSecurityIntegrationTests
         using var duplicate = await client.SendAsync(duplicateRequest);
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
     }
+
+    [Fact]
+    public async Task Operator_cannot_cancel_another_operators_queued_job_through_http()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        var created = await jobs.CreateAsync(ManualJobType.OnlineScan, "another-operator",
+            [("PC-OWNERSHIP", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+        using var tokenResponse = await client.GetAsync("/api/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
+
+        using var cancelRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
+        cancelRequest.Headers.Add("RequestVerificationToken", requestToken);
+        using var response = await client.SendAsync(cancelRequest);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var persisted = await jobs.GetAsync(created.Id, CancellationToken.None);
+        Assert.NotNull(persisted);
+        Assert.Equal(ManualJobState.Queued, persisted.State);
+        Assert.Equal(ManualJobState.Queued, Assert.Single(persisted.Targets).State);
+    }
 }
 
 internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Program>
