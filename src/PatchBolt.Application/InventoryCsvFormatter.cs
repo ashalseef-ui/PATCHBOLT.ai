@@ -9,13 +9,17 @@ public static class InventoryCsvFormatter
     {
         ArgumentNullException.ThrowIfNull(devices);
         var builder = new StringBuilder();
-        builder.AppendLine("Hostname,OperatingSystem,OperatingSystemVersion,Role,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus");
+        builder.AppendLine("Hostname,OperatingSystem,OperatingSystemVersion,Role,LifecycleStatus,LifecycleSupportEndDate,LifecycleMessage,LifecycleEvidence,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus");
         foreach (var device in devices)
         {
             AppendCell(builder, device.Hostname); builder.Append(',');
             AppendCell(builder, device.OperatingSystem); builder.Append(',');
             AppendCell(builder, device.OperatingSystemVersion); builder.Append(',');
             AppendCell(builder, device.Role); builder.Append(',');
+            AppendCell(builder, device.LifecycleStatus); builder.Append(',');
+            AppendCell(builder, device.LifecycleSupportEndDate?.ToString("yyyy-MM-dd") ?? ""); builder.Append(',');
+            AppendCell(builder, device.LifecycleMessage); builder.Append(',');
+            AppendCell(builder, device.LifecycleEvidence); builder.Append(',');
             AppendCell(builder, device.IpAddress); builder.Append(',');
             AppendCell(builder, device.Subnet); builder.Append(',');
             AppendCell(builder, device.Status); builder.Append(',');
