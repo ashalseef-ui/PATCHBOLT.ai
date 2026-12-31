@@ -18,6 +18,7 @@
     <a class="nav" href="#inventory" id="inventory-nav">◫ <span>Endpoints</span></a>
     <a class="nav" href="#jobs" id="jobs-nav" hidden>◷ <span>Job history</span></a>
     <a class="nav" href="#packages" id="packages-nav" hidden>▤ <span>Package library</span></a>
+    <a class="nav" href="#lifecycle" id="lifecycle-nav" hidden>◴ <span>Lifecycle data</span></a>
     <a class="nav disabled" aria-disabled="true">⌁ <span>Scan center</span><small>In build</small></a>
     <a class="nav disabled" aria-disabled="true">⇧ <span>Deployment</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">☷ <span>Reports</span><small>Later</small></a>
@@ -56,7 +57,12 @@
       <div id="package-message" class="discovery-message">Uploads are stored centrally and remain Pending until Authenticode publisher verification is implemented. Pending packages cannot be deployed.</div>
       <div class="table-wrap"><table><thead><tr><th>FILE</th><th>SIZE</th><th>SHA-256</th><th>IMPORTED BY</th><th>IMPORTED (UTC)</th><th>SIGNATURE</th><th>INTEGRITY</th></tr></thead><tbody id="package-events"><tr><td colspan="8" class="empty">No packages loaded.</td></tr></tbody></table></div>
     </section>
-<section class="discovery" id="audit" hidden>
+<section class="discovery" id="lifecycle" hidden>
+      <div class="section-head"><div><h2>Microsoft lifecycle data</h2><p>Official Microsoft Product Lifecycle Export · validated snapshots · manual refresh</p></div><div class="section-actions"><button id="sync-lifecycle">↻ Sync from Microsoft</button></div></div>
+      <div id="lifecycle-message" class="discovery-message">No Microsoft lifecycle snapshot has been activated yet. The existing lifecycle display remains provisional until endpoint scan facts and catalogue matching are wired.</div>
+      <div class="table-wrap"><table><thead><tr><th>ACTIVE SNAPSHOT</th><th>PRODUCT ROWS</th><th>WINDOWS ROWS</th><th>LAST SYNC</th><th>RESULT</th><th>SHA-256</th></tr></thead><tbody id="lifecycle-status"><tr><td colspan="6" class="empty">Lifecycle sync status not loaded.</td></tr></tbody></table></div>
+    </section>
+    <section class="discovery" id="audit" hidden>
       <div class="section-head"><div><h2>Audit history</h2><p>Recent administrative and operator actions · newest first</p></div><div class="section-actions"><a id="export-audit" href="/api/audit/export?take=1000">Export CSV</a><button id="refresh-audit">↻ Refresh history</button></div></div>
       <div class="audit-filters"><input id="audit-actor" type="search" maxlength="256" placeholder="Filter by account"><input id="audit-action" type="search" maxlength="128" placeholder="Filter by action"><button id="apply-audit-filter">Apply filters</button></div>
       <div id="audit-message" class="discovery-message">Audit history is available to PatchBolt administrators.</div>
