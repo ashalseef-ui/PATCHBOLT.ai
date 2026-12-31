@@ -606,6 +606,44 @@ public sealed class ManualJobRepositoryTests
         finally { TryDelete(path); }
     }
 
+    [Fact]
+    public async Task Parent_cannot_be_marked_cancelled_while_any_started_target_is_active()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [("PC-STOP-GUARD-01", Guid.NewGuid().ToString("D")),
+                 ("PC-STOP-GUARD-02", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Running, "DOMAIN\\operator", "Worker started.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-STOP-GUARD-01",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\worker",
+                "Target started.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Running,
+                ManualJobState.StopRequested, "DOMAIN\\operator", "Stop requested.", CancellationToken.None));
+
+            Assert.False(await repository.TryTransitionAsync(job.Id, ManualJobState.StopRequested,
+                ManualJobState.Cancelled, "DOMAIN\\operator",
+                "Must wait for target-level safe cancellation.", CancellationToken.None));
+
+            var persisted = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(persisted);
+            Assert.Equal(ManualJobState.StopRequested, persisted.State);
+            Assert.Equal(ManualJobState.Running,
+                persisted.Targets.Single(target => target.Hostname == "PC-STOP-GUARD-01").State);
+            Assert.Equal(ManualJobState.Queued,
+                persisted.Targets.Single(target => target.Hostname == "PC-STOP-GUARD-02").State);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => repository.CreateAsync(
+                ManualJobType.OfflineScan, "DOMAIN\\operator",
+                [("PC-STOP-GUARD-01", Guid.NewGuid().ToString("D"))], CancellationToken.None));
+        }
+        finally { TryDelete(path); }
+    }
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
 
