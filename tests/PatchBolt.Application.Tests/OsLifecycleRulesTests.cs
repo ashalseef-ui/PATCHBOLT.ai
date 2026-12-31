@@ -31,6 +31,20 @@ public sealed class OsLifecycleRulesTests
         Assert.Equal(expected, OsLifecycleRules.Assess(os, "", CurrentDate).Status);
 
     [Fact]
+    public void Windows_server_2016_transitions_from_extended_support_to_unverified_esu_then_end_of_support()
+    {
+        var beforeEsu = OsLifecycleRules.Assess("Windows Server 2016", "", new DateOnly(2027, 1, 11));
+        var duringEsu = OsLifecycleRules.Assess("Windows Server 2016", "", new DateOnly(2027, 1, 12));
+        var afterEsu = OsLifecycleRules.Assess("Windows Server 2016", "", new DateOnly(2030, 1, 8));
+
+        Assert.Equal(OsLifecycleStatus.Supported, beforeEsu.Status);
+        Assert.Equal(OsLifecycleStatus.ExtendedSecurityUpdatesUnverified, duringEsu.Status);
+        Assert.Equal(new DateOnly(2030, 1, 8), duringEsu.SupportEndDate);
+        Assert.Contains("enrollment and entitlement are not verified", duringEsu.Message);
+        Assert.Equal(OsLifecycleStatus.EndOfSupport, afterEsu.Status);
+    }
+
+    [Fact]
     public void Windows_10_base_support_end_does_not_assume_esu_enrollment()
     {
         var result = OsLifecycleRules.Assess("Windows 10 Enterprise", "19045", CurrentDate);
