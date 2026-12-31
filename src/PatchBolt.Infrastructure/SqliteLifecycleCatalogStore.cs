@@ -14,7 +14,7 @@ public sealed record LifecycleCatalogStatus(
     string? LastSyncCompletedUtc,
     string? LastSyncMessage);
 
-public sealed class SqliteLifecycleCatalogStore
+public sealed class SqliteLifecycleCatalogStore : PatchBolt.Application.ILifecycleCatalogReader
 {
     private readonly string _connectionString;
 
@@ -210,6 +210,39 @@ public sealed class SqliteLifecycleCatalogStore
             NullableString(reader, 8),
             NullableString(reader, 9));
     }
+
+
+    public async Task<IReadOnlyList<PatchBolt.Application.LifecycleCatalogEntry>?> GetActiveRecordsAsync(
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT record.product_name, record.edition, record.release, record.support_policy,
+                   record.mainstream_end_date, record.extended_end_date,
+                   record.retirement_date, record.release_end_date
+            FROM lifecycle_catalog_state state
+            JOIN lifecycle_catalog_records record ON record.snapshot_id = state.active_snapshot_id
+            WHERE state.id = 1
+            ORDER BY record.source_row;
+            """;
+        var records = new List<PatchBolt.Application.LifecycleCatalogEntry>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            records.Add(new PatchBolt.Application.LifecycleCatalogEntry(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                NullableDate(reader, 4), NullableDate(reader, 5),
+                NullableDate(reader, 6), NullableDate(reader, 7)));
+        }
+        return records.Count == 0 ? null : records;
+    }
+
+    private static DateOnly? NullableDate(SqliteDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null :
+            DateOnly.ParseExact(reader.GetString(ordinal), "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture);
 
     private static object DateValue(DateOnly? value) => value.HasValue
         ? value.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
