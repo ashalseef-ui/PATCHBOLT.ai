@@ -15,6 +15,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         var fileInfo = GetNativeType("WinTrustFileInfo");
         var trustData = GetNativeType("WinTrustData");
         var signatureSettings = GetNativeType("WinTrustSignatureSettings");
+        var catalogInfo = GetNativeType("WinTrustCatalogInfo");
+        var catalogFileInfo = GetNativeType("CatalogFileInfo");
         var pointerSize = IntPtr.Size;
 
         Assert.Equal(pointerSize == 8 ? 32 : 16, Marshal.SizeOf(fileInfo));
@@ -23,6 +25,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         Assert.Equal(pointerSize == 8 ? 80 : 48, Marshal.OffsetOf(trustData, "SignatureSettings").ToInt32());
         Assert.Equal(pointerSize == 8 ? 16 : 16, Marshal.OffsetOf(signatureSettings, "VerifiedSignatureIndex").ToInt32());
         Assert.Equal(pointerSize == 8 ? 24 : 20, Marshal.OffsetOf(signatureSettings, "CryptoPolicy").ToInt32());
+        Assert.Equal(pointerSize == 8 ? 72 : 40, Marshal.SizeOf(catalogInfo));
+        Assert.Equal(524, Marshal.SizeOf(catalogFileInfo));
     }
 
     private static Type GetNativeType(string name) =>
@@ -30,14 +34,14 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         ?? throw new InvalidOperationException($"Native structure {name} was not found.");
 
     [Fact]
-    public async Task CatalogFormatsAreRejectedWithoutTryingEmbeddedVerification()
+    public async Task CatalogFormatsValidateArtifactMetadataBeforeNativeVerification()
     {
         var result = await _verifier.VerifyAsync(
-            new PackageSignatureVerificationRequest("not-opened.cab", ".cab", new string('A', 64), 12),
+            new PackageSignatureVerificationRequest("not-opened.cab", ".cab", "bad-hash", 12),
             CancellationToken.None);
 
         Assert.False(result.OperatingSystemTrustValid);
-        Assert.Equal("CatalogVerificationRequired", result.Code);
+        Assert.Equal("ArtifactMetadataInvalid", result.Code);
         Assert.Null(result.SignerSubject);
         Assert.Null(result.SignerThumbprintSha1);
         Assert.Null(result.SignerThumbprintSha256);
