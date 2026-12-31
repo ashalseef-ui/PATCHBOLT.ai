@@ -21,6 +21,9 @@ builder.Services.AddSingleton<IAuditReadRepository>(_ => new SqliteAuditReadRepo
 builder.Services.AddSingleton<IDeviceIdentityHistoryReadRepository>(_ => new SqliteDeviceIdentityHistoryReadRepository(databasePath));
 builder.Services.AddSingleton<ISavedInventoryViewRepository>(_ => new SqliteSavedInventoryViewRepository(databasePath));
 builder.Services.AddSingleton<IManualJobRepository>(_ => new SqliteManualJobRepository(databasePath));
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton(_ => new SqliteLifecycleCatalogStore(databasePath));
+builder.Services.AddSingleton<MicrosoftLifecycleCatalogSyncService>();
 var packageDirectory = builder.Configuration["PatchBolt:PackageDirectory"]
     ?? Path.Combine(dataDirectory, "packages");
 builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
@@ -123,6 +126,7 @@ app.MapAuditEndpoints();
 app.MapManualJobEndpoints();
 app.MapPackageArtifactEndpoints();
 app.MapPackageReconciliationEndpoints();
+app.MapLifecycleCatalogEndpoints();
 
 app.Run();
 
