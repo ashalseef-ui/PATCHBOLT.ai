@@ -15,6 +15,7 @@ public sealed class EndpointScanResultParserTests
           "edition": "Enterprise",
           "version": "10.0.26100",
           "build": "26100",
+          "scanMode": "Online",
           "collectedUtc": "2027-01-01T10:00:00Z",
           "pending": false,
           "ip": "10.20.1.15",
@@ -47,6 +48,7 @@ public sealed class EndpointScanResultParserTests
         Assert.Equal("Enterprise", result.Edition);
         Assert.Equal("10.0.26100", result.Version);
         Assert.Equal("26100", result.Build);
+        Assert.Equal("Online", result.ScanMode);
         Assert.Equal(DateTimeOffset.Parse("2027-01-01T10:00:00Z"), result.CollectedUtc);
         Assert.False(result.PendingReboot);
         Assert.Equal(2, result.Updates.Count);
@@ -72,6 +74,8 @@ public sealed class EndpointScanResultParserTests
             ValidPayload.Replace("\"build\": \"26100\"", "\"build\": \"unknown\"", StringComparison.Ordinal)));
         Assert.Throws<FormatException>(() => EndpointScanResultParser.Parse(
             ValidPayload.Replace("\"collectedUtc\": \"2027-01-01T10:00:00Z\"", "\"collectedUtc\": \"2027-01-01T10:00:00\"", StringComparison.Ordinal)));
+        Assert.Throws<FormatException>(() => EndpointScanResultParser.Parse(
+            ValidPayload.Replace("\"scanMode\": \"Online\"", "\"scanMode\": \"Unknown\"", StringComparison.Ordinal)));
     }
 
     [Fact]

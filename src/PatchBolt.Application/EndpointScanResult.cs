@@ -25,6 +25,7 @@ public sealed record EndpointScanResult(
     string Edition,
     string Version,
     string Build,
+    string ScanMode,
     DateTimeOffset CollectedUtc,
     bool PendingReboot,
     string IpAddress,
@@ -69,6 +70,11 @@ public static class EndpointScanResultParser
             if (build.Length == 0 || build.Any(character => !char.IsAsciiDigit(character)))
                 throw new FormatException("Endpoint scan build must contain only decimal digits.");
 
+            var scanMode = RequiredString(root, "scanMode", 16);
+            if (!scanMode.Equals("Online", StringComparison.OrdinalIgnoreCase) &&
+                !scanMode.Equals("Offline", StringComparison.OrdinalIgnoreCase))
+                throw new FormatException("Endpoint scan mode must be Online or Offline.");
+
             var collectedText = RequiredString(root, "collectedUtc", 64);
             if (!HasExplicitUtcOffset(collectedText) ||
                 !DateTimeOffset.TryParse(collectedText, System.Globalization.CultureInfo.InvariantCulture,
@@ -103,6 +109,7 @@ public static class EndpointScanResultParser
                 edition,
                 version,
                 build,
+                scanMode,
                 collectedUtc.ToUniversalTime(),
                 pending.GetBoolean(),
                 OptionalString(root, "ip", 512) ?? "",
