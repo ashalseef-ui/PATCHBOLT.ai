@@ -414,6 +414,18 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             return false;
         }
 
+        // After a parent stop request, never start a target that was still queued.
+        // Queued targets may be safely cancelled; started targets must acknowledge
+        // the stop request before reporting a terminal outcome.
+        if (jobState == "StopRequested" &&
+            !(expectedState == ManualJobState.Queued && nextState == ManualJobState.Cancelled) &&
+            !(expectedState == ManualJobState.Running && nextState == ManualJobState.StopRequested) &&
+            !(expectedState == ManualJobState.StopRequested && ManualJobStateRules.IsTerminal(nextState)))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
         var now = DateTimeOffset.UtcNow;
         await using (var update = connection.CreateCommand())
         {
