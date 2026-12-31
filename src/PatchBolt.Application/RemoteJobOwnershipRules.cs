@@ -11,6 +11,7 @@ public static partial class RemoteJobOwnershipRules
     public const string TaskFolderName = "PatchBolt";
     public const string TaskRegistrationMarker = "PatchBolt managed remote job v1";
     public const string DirectoryMarkerHeader = "PatchBolt managed remote job directory v1";
+    public const string JobStagingRoot = @"C:\ProgramData\PatchBolt\Jobs";
 
     [GeneratedRegex(@"^[0-9a-f]{12}$", RegexOptions.CultureInvariant)]
     private static partial Regex JobIdPattern();
@@ -48,6 +49,15 @@ public static partial class RemoteJobOwnershipRules
         if (!IsValidJobId(jobId))
             throw new ArgumentException("Invalid remote job identifier.", nameof(jobId));
         return $"pk-{jobId}";
+    }
+
+    public static string CreateJobDirectoryPath(string jobId) =>
+        $@"{JobStagingRoot}\{CreateJobDirectoryName(jobId)}";
+
+    public static string CreateJobScriptPath(string operation, string jobId)
+    {
+        _ = CreateTaskName(operation, jobId); // Reuse the strict operation and job-ID allowlists.
+        return $@"{CreateJobDirectoryPath(jobId)}\{operation}.ps1";
     }
 
     public static string CreateDirectoryMarker(string jobId)
