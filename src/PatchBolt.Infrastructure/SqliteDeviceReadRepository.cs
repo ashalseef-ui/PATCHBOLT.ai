@@ -42,6 +42,9 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 AND ($subnet IS NULL OR subnet LIKE $subnet ESCAPE '\')
                 AND ($status IS NULL OR status LIKE $status ESCAPE '\')
                 AND ($identityStatus IS NULL OR identity_status LIKE $identityStatus ESCAPE '\')
+                AND ($scanState IS NULL
+                    OR (lower($scanState) = 'scanned' AND last_scan_utc IS NOT NULL)
+                    OR (lower($scanState) = 'never scanned' AND last_scan_utc IS NULL))
             ORDER BY hostname COLLATE NOCASE;
             """;
         AddContainsParameter(command, "$search", filter?.Search);
@@ -49,6 +52,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         AddContainsParameter(command, "$subnet", filter?.Subnet);
         AddContainsParameter(command, "$status", filter?.Status);
         AddContainsParameter(command, "$identityStatus", filter?.IdentityStatus);
+        command.Parameters.AddWithValue("$scanState", (object?)(string.IsNullOrWhiteSpace(filter?.ScanState) ? null : filter.ScanState.Trim()) ?? DBNull.Value);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))

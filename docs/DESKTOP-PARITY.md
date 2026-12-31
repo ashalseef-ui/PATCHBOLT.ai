@@ -35,7 +35,7 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Preserve hardware UUID collection and reject known dummy OEM UUID values.
 - [ ] Detect hostname reuse by a different machine; require explicit administrator retirement before re-import, preserve prior per-host repository/report history, and never mix identities.
 - [ ] Search/filter/group inventory by hostname, OS/build/edition, role, subnet, status, last scan, EOL and identity state.
-- [x] Web foundation: filter/group by hostname/IP, OS, subnet, patch status and identity status; administrator-shared saved views and filtered CSV export are implemented. Build/edition, role, last-scan and EOL filters remain open.
+- [x] Web foundation: filter/group by hostname/IP, OS, subnet, patch status and identity status; administrator-shared saved views and filtered CSV export are implemented. Last-scan state (scanned/never scanned) is now filterable and saved. Build/edition, role, scan recency and EOL filters remain open.
 - [ ] Keep unknown devices and unknown OS/role protected; do not infer workstation safety from missing metadata.
 - [ ] Maintain multi-VLAN/subnet inventory and endpoint reachability as separate facts.
 

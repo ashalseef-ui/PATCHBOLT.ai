@@ -26,7 +26,7 @@ public sealed class SqliteSavedInventoryViewRepository : ISavedInventoryViewRepo
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, name, owner, search, operating_system, subnet, status, identity_status,
+            SELECT id, name, owner, search, operating_system, subnet, status, identity_status, scan_state,
                    created_utc, updated_utc
             FROM saved_inventory_views
             ORDER BY name COLLATE NOCASE, created_utc DESC
@@ -40,9 +40,9 @@ public sealed class SqliteSavedInventoryViewRepository : ISavedInventoryViewRepo
                 reader.GetString(1),
                 reader.GetString(2),
                 new DeviceFilter(reader.GetString(3), reader.GetString(4), reader.GetString(5),
-                    reader.GetString(6), reader.GetString(7)),
-                DateTimeOffset.Parse(reader.GetString(8), System.Globalization.CultureInfo.InvariantCulture),
-                DateTimeOffset.Parse(reader.GetString(9), System.Globalization.CultureInfo.InvariantCulture)));
+                    reader.GetString(6), reader.GetString(7), reader.GetString(8)),
+                DateTimeOffset.Parse(reader.GetString(9), System.Globalization.CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(reader.GetString(10), System.Globalization.CultureInfo.InvariantCulture)));
         }
         return views;
     }
@@ -63,9 +63,9 @@ public sealed class SqliteSavedInventoryViewRepository : ISavedInventoryViewRepo
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO saved_inventory_views
-                (id, name, owner, search, operating_system, subnet, status, identity_status, created_utc, updated_utc)
+                (id, name, owner, search, operating_system, subnet, status, identity_status, scan_state, created_utc, updated_utc)
             VALUES
-                ($id, $name, $owner, $search, $os, $subnet, $status, $identity, $created, $updated);
+                ($id, $name, $owner, $search, $os, $subnet, $status, $identity, $scanState, $created, $updated);
             """;
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$name", name.Trim());
@@ -75,6 +75,7 @@ public sealed class SqliteSavedInventoryViewRepository : ISavedInventoryViewRepo
         command.Parameters.AddWithValue("$subnet", filter.Subnet?.Trim() ?? "");
         command.Parameters.AddWithValue("$status", filter.Status?.Trim() ?? "");
         command.Parameters.AddWithValue("$identity", filter.IdentityStatus?.Trim() ?? "");
+        command.Parameters.AddWithValue("$scanState", filter.ScanState?.Trim() ?? "");
         command.Parameters.AddWithValue("$created", now.ToString("O"));
         command.Parameters.AddWithValue("$updated", now.ToString("O"));
         await command.ExecuteNonQueryAsync(cancellationToken);

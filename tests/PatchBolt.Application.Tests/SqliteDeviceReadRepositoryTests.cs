@@ -39,7 +39,10 @@ public sealed class SqliteDeviceReadRepositoryTests
                         status = CASE hostname
                             WHEN 'PC-01' THEN 'Unknown'
                             WHEN 'PC-02' THEN 'Failed'
-                            ELSE 'Unknown' END;
+                            ELSE 'Unknown' END,
+                        last_scan_utc = CASE hostname
+                            WHEN 'PC-01' THEN '2026-12-31T10:00:00Z'
+                            ELSE NULL END;
                     """;
                 await command.ExecuteNonQueryAsync();
             }
@@ -54,6 +57,12 @@ public sealed class SqliteDeviceReadRepositoryTests
                 new DeviceFilter(OperatingSystem: "26100"), CancellationToken.None);
             var buildDevice = Assert.Single(buildFiltered);
             Assert.Equal("10.0 (26100)", buildDevice.OperatingSystemVersion);
+
+            var scanned = await repository.GetDevicesAsync(new DeviceFilter(ScanState: "Scanned"), CancellationToken.None);
+            Assert.Equal("PC-01", Assert.Single(scanned).Hostname);
+
+            var neverScanned = await repository.GetDevicesAsync(new DeviceFilter(ScanState: "Never scanned"), CancellationToken.None);
+            Assert.Equal(new[] { "PC-02", "SRV-01" }, neverScanned.Select(device => device.Hostname).OrderBy(name => name));
         }
         finally
         {

@@ -53,17 +53,18 @@ public sealed class SqliteSchemaInitializerTests
                     (SELECT COUNT(*) FROM pragma_table_info('manual_job_targets') WHERE name = 'progress_message'),
                     (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts'),
                     (SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name = 'operating_system_version'),
-                    (SELECT MAX(version) FROM schema_migrations);
+                    (SELECT MAX(version) FROM schema_migrations),
+                    (SELECT COUNT(*) FROM pragma_table_info('saved_inventory_views') WHERE name = 'scan_state');
                 """;
             using var reader = verify.ExecuteReader();
             Assert.True(reader.Read());
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal(1, reader.GetInt32(1));
             Assert.Equal(1, reader.GetInt32(2));
-            Assert.Equal(11, reader.GetInt32(3));
+            Assert.Equal(12, reader.GetInt32(3));
             Assert.Equal(1, reader.GetInt32(4));
             Assert.Equal(1, reader.GetInt32(5));
-            Assert.Equal(11, reader.GetInt32(6));
+            Assert.Equal(12, reader.GetInt32(6));
             Assert.Equal(1, reader.GetInt32(7));
             Assert.Equal(1, reader.GetInt32(8));
             Assert.Equal(1, reader.GetInt32(9));
@@ -72,7 +73,8 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(12));
             Assert.Equal(1, reader.GetInt32(13));
             Assert.Equal(1, reader.GetInt32(14));
-            Assert.Equal(11, reader.GetInt32(15));
+            Assert.Equal(12, reader.GetInt32(15));
+            Assert.Equal(1, reader.GetInt32(16));
         }
         finally
         {
@@ -192,7 +194,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.True(reader.Read());
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal("recorded", reader.GetString(1));
-            Assert.Equal(11, reader.GetInt32(2));
+            Assert.Equal(12, reader.GetInt32(2));
         }
         finally
         {

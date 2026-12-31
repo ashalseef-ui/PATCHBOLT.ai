@@ -13,7 +13,7 @@ public sealed class SavedInventoryViewTests
         try
         {
             var repository = new SqliteSavedInventoryViewRepository(path);
-            var filter = new DeviceFilter("pc-", "Windows 11", "10.20.0.0/24", "Unknown", "AD identity matched");
+            var filter = new DeviceFilter("pc-", "Windows 11", "10.20.0.0/24", "Unknown", "AD identity matched", "Never scanned");
             var saved = await repository.CreateAsync("Windows 11 VLAN 20", "DOMAIN\\admin1", filter, CancellationToken.None);
 
             await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>

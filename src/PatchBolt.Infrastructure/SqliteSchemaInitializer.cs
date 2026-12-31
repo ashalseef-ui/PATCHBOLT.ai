@@ -403,6 +403,21 @@ public static class SqliteSchemaInitializer
                 packageImmutability.ExecuteNonQuery();
             }
 
+            if (currentVersion < 12)
+            {
+                using var savedViewScanState = connection.CreateCommand();
+                savedViewScanState.Transaction = transaction;
+                savedViewScanState.CommandText = """
+                    ALTER TABLE saved_inventory_views
+                    ADD COLUMN scan_state TEXT NOT NULL DEFAULT '';
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (12, $applied);
+                    """;
+                savedViewScanState.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                savedViewScanState.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
