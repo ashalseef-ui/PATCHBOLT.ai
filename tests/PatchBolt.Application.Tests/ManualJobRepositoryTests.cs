@@ -476,6 +476,53 @@ public sealed class ManualJobRepositoryTests
         finally { TryDelete(path); }
     }
 
+    [Fact]
+    public async Task Final_target_failure_marks_parent_failed_and_releases_all_endpoint_locks()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var firstGuid = Guid.NewGuid().ToString("D");
+            var secondGuid = Guid.NewGuid().ToString("D");
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\\\operator",
+                [("PC-RESULT-01", firstGuid), ("PC-RESULT-02", secondGuid)], CancellationToken.None);
+
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Running, "DOMAIN\\\\operator", "Worker started.", CancellationToken.None));
+
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-RESULT-01",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\\\worker", "Target started.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-RESULT-01",
+                ManualJobState.Running, ManualJobState.Done, "DOMAIN\\\\worker", "Scan completed.", CancellationToken.None));
+
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-RESULT-02",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\\\worker", "Target started.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-RESULT-02",
+                ManualJobState.Running, ManualJobState.Failed, "DOMAIN\\\\worker", "Scan failed.", CancellationToken.None));
+
+            var completed = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(completed);
+            Assert.Equal(ManualJobState.Failed, completed.State);
+            Assert.NotNull(completed.FinishedUtc);
+            Assert.Equal(ManualJobState.Done, completed.Targets.Single(x => x.Hostname == "PC-RESULT-01").State);
+            Assert.Equal(ManualJobState.Failed, completed.Targets.Single(x => x.Hostname == "PC-RESULT-02").State);
+
+            var audit = await new SqliteAuditReadRepository(path).GetRecentAsync(
+                20, "DOMAIN\\\\worker", "Manual job failed", CancellationToken.None);
+            Assert.Contains(audit, entry =>
+                entry.Outcome.Contains(job.Id) &&
+                entry.Outcome.Contains("previous state Running") &&
+                entry.Outcome.Contains("new state Failed"));
+
+            var reusable = await repository.CreateAsync(ManualJobType.OfflineScan, "DOMAIN\\\\operator",
+                [("PC-RESULT-01", Guid.NewGuid().ToString("D")),
+                 ("PC-RESULT-02", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+            Assert.Equal(ManualJobState.Queued, reusable.State);
+        }
+        finally { TryDelete(path); }
+    }
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
 
