@@ -114,10 +114,10 @@ internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Pro
             services.AddAuthentication(options =>
             {
                 options.DefaultAuthenticateScheme = TestAuthenticationHandler.SchemeName;
-                options.DefaultChallengeScheme = TestAuthenticationHandler.Scheme;
-                options.DefaultForbidScheme = TestAuthenticationHandler.Scheme;
+                options.DefaultChallengeScheme = TestAuthenticationHandler.SchemeName;
+                options.DefaultForbidScheme = TestAuthenticationHandler.SchemeName;
             }).AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(
-                TestAuthenticationHandler.Scheme, _ => { });
+                TestAuthenticationHandler.SchemeName, _ => { });
 
             services.AddAuthorization(options =>
             {
