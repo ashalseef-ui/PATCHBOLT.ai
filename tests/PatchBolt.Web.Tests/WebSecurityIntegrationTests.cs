@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
 using PatchBolt.Web;
 
@@ -40,6 +41,13 @@ public sealed class WebSecurityIntegrationTests
         using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
         var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
         Assert.False(string.IsNullOrWhiteSpace(requestToken));
+        Assert.True(tokenResponse.Headers.TryGetValues("Set-Cookie", out var setCookies));
+        var antiforgeryCookie = Assert.Single(setCookies!, value =>
+            value.StartsWith("__Host-PatchBolt.Antiforgery=", StringComparison.Ordinal));
+        Assert.Contains("path=/", antiforgeryCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", antiforgeryCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", antiforgeryCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", antiforgeryCookie, StringComparison.OrdinalIgnoreCase);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs/missing-job/cancel");
         request.Headers.Add("RequestVerificationToken", requestToken);
@@ -136,8 +144,12 @@ internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Pro
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing && Directory.Exists(_dataDirectory))
-            Directory.Delete(_dataDirectory, recursive: true);
+        if (disposing)
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(_dataDirectory))
+                Directory.Delete(_dataDirectory, recursive: true);
+        }
     }
 }
 
