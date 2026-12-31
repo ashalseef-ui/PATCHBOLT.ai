@@ -439,6 +439,43 @@ public sealed class ManualJobRepositoryTests
         finally { TryDelete(path); }
     }
 
+    [Fact]
+    public async Task Stop_requested_job_never_starts_queued_targets_and_finalizes_after_safe_cancellation()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\\\operator",
+                [
+                    ("PC-STOP-01", Guid.NewGuid().ToString("D")),
+                    ("PC-STOP-02", Guid.NewGuid().ToString("D"))
+                ], CancellationToken.None);
+
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Queued,
+                ManualJobState.Running, "DOMAIN\\\\operator", "Worker started.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-STOP-01",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\\\worker", "Target started.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionAsync(job.Id, ManualJobState.Running,
+                ManualJobState.StopRequested, "DOMAIN\\\\operator", "Stop requested.", CancellationToken.None));
+
+            Assert.False(await repository.TryTransitionTargetAsync(job.Id, "PC-STOP-02",
+                ManualJobState.Queued, ManualJobState.Running, "DOMAIN\\\\worker", "Must not start.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-STOP-02",
+                ManualJobState.Queued, ManualJobState.Cancelled, "DOMAIN\\\\worker", "Never started; safely cancelled.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-STOP-01",
+                ManualJobState.Running, ManualJobState.StopRequested, "DOMAIN\\\\worker", "Stop acknowledged.", CancellationToken.None));
+            Assert.True(await repository.TryTransitionTargetAsync(job.Id, "PC-STOP-01",
+                ManualJobState.StopRequested, ManualJobState.Cancelled, "DOMAIN\\\\worker", "Safe stop confirmed.", CancellationToken.None));
+
+            var completed = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(completed);
+            Assert.Equal(ManualJobState.Cancelled, completed.State);
+            Assert.All(completed.Targets, target => Assert.Equal(ManualJobState.Cancelled, target.State));
+        }
+        finally { TryDelete(path); }
+    }
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-jobs-{Guid.NewGuid():N}.db");
 
