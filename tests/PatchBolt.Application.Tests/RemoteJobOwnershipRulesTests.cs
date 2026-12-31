@@ -26,11 +26,11 @@ public sealed class RemoteJobOwnershipRulesTests
         var name = RemoteJobOwnershipRules.CreateJobDirectoryName(JobId);
         var marker = RemoteJobOwnershipRules.CreateDirectoryMarker(JobId);
 
-        Assert.Equal("pk-0123456789abcdef0123456789abcdef", name);
+        Assert.Equal("pk-0123456789abcdef0123456789abcdefcdef0123456789abcdef", name);
         Assert.True(RemoteJobOwnershipRules.IsOwnedJobDirectory(name, marker));
         Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory(name, marker + "\nextra"));
         Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-legacy", marker));
-        Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-0123456789abcdef0123456789abcdee", marker));
+        Assert.False(RemoteJobOwnershipRules.IsOwnedJobDirectory("pk-0123456789abcdef0123456789abcdefcdef0123456789abcdee", marker));
     }
 
     [Fact]
@@ -49,10 +49,10 @@ public sealed class RemoteJobOwnershipRulesTests
     public void Staging_paths_are_fixed_and_derived_only_from_validated_job_inputs()
     {
         Assert.Equal(
-            @"C:\ProgramData\PatchBolt\Jobs\pk-0123456789ab",
+            @"C:\ProgramData\PatchBolt\Jobs\pk-0123456789abcdef0123456789abcdef",
             RemoteJobOwnershipRules.CreateJobDirectoryPath(JobId));
         Assert.Equal(
-            @"C:\ProgramData\PatchBolt\Jobs\pk-0123456789ab\scan-online.ps1",
+            @"C:\ProgramData\PatchBolt\Jobs\pk-0123456789abcdef0123456789abcdef\scan-online.ps1",
             RemoteJobOwnershipRules.CreateJobScriptPath("scan-online", JobId));
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateJobDirectoryPath("../escape"));
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateJobScriptPath("scan;Remove-Item", JobId));
@@ -64,7 +64,8 @@ public sealed class RemoteJobOwnershipRulesTests
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateJobDirectoryName("../escape"));
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateTaskName("scan;Remove-Item", JobId));
         Assert.True(RemoteJobOwnershipRules.IsValidJobId(JobId));
-        Assert.False(RemoteJobOwnershipRules.IsValidJobId("0123456789AB"));
+        Assert.False(RemoteJobOwnershipRules.IsValidJobId("0123456789ABCDEF0123456789ABCDEF"));
         Assert.Throws<ArgumentException>(() => RemoteJobOwnershipRules.CreateJobId(Guid.Empty));
+        Assert.Equal("0123456789abcdef0123456789abcdef", RemoteJobOwnershipRules.CreateJobId(Guid.Parse("01234567-89ab-cdef-0123-456789abcdef")));
     }
 }
