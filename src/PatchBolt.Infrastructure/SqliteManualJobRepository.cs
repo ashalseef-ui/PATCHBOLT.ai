@@ -328,6 +328,81 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
+
+    public async Task<bool> TryTransitionTargetAsync(
+        string jobId, string hostname, ManualJobState expectedState, ManualJobState nextState,
+        string actor, string outcome, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(jobId, "N", out _) ||
+            !ActiveDirectoryComputerRules.IsValidComputerName(hostname) ||
+            string.IsNullOrWhiteSpace(actor) || actor.Length > 256 ||
+            !ManualJobStateRules.CanTransition(expectedState, nextState))
+            return false;
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+
+        string? jobState;
+        await using (var job = connection.CreateCommand())
+        {
+            job.Transaction = transaction;
+            job.CommandText = "SELECT state FROM manual_jobs WHERE id = $id;";
+            job.Parameters.AddWithValue("$id", jobId);
+            jobState = Convert.ToString(await job.ExecuteScalarAsync(cancellationToken));
+        }
+
+        if (jobState is not ("Running" or "StopRequested"))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        await using (var update = connection.CreateCommand())
+        {
+            update.Transaction = transaction;
+            update.CommandText = """
+                UPDATE manual_job_targets
+                SET state = $next,
+                    started_utc = CASE WHEN $next = 'Running' AND started_utc IS NULL THEN $now ELSE started_utc END,
+                    finished_utc = CASE WHEN $terminal = 1 THEN $now ELSE finished_utc END,
+                    outcome = $outcome
+                WHERE job_id = $job AND hostname = $hostname COLLATE NOCASE AND state = $expected;
+                """;
+            update.Parameters.AddWithValue("$next", nextState.ToString());
+            update.Parameters.AddWithValue("$now", now.ToString("O"));
+            update.Parameters.AddWithValue("$terminal", ManualJobStateRules.IsTerminal(nextState) ? 1 : 0);
+            update.Parameters.AddWithValue("$outcome", string.IsNullOrEmpty(outcome) ? "" : outcome.Length > 2000 ? outcome[..2000] : outcome);
+            update.Parameters.AddWithValue("$job", jobId);
+            update.Parameters.AddWithValue("$hostname", hostname);
+            update.Parameters.AddWithValue("$expected", expectedState.ToString());
+            if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+        }
+
+        var action = nextState switch
+        {
+            ManualJobState.Cancelled => "Manual job target cancelled",
+            ManualJobState.StopRequested => "Manual job target stop requested",
+            ManualJobState.Running => "Manual job target started",
+            ManualJobState.Done => "Manual job target completed",
+            ManualJobState.Incomplete => "Manual job target incomplete",
+            ManualJobState.Failed => "Manual job target failed",
+            _ => "Manual job target state changed"
+        };
+        await SqliteAuditTransactionWriter.InsertAsync(
+            connection, transaction, actor, action,
+            $"Job {jobId}; target {hostname}; previous state {expectedState}; new state {nextState}. {outcome}",
+            now, cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
     public async Task<bool> UpdateTargetProgressAsync(
         string jobId, string hostname, int progressPercent, string progressMessage,
         CancellationToken cancellationToken)
