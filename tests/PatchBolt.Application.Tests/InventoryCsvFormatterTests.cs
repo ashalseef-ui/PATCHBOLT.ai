@@ -15,11 +15,13 @@ public sealed class InventoryCsvFormatterTests
             "11111111-2222-3333-4444-555555555555", "", null, "AD identity matched", "10.0 (26100)", "Workstation");
         var csv = System.Text.Encoding.UTF8.GetString(InventoryCsvFormatter.Format(new[] { device }));
 
-        Assert.StartsWith("Hostname,OperatingSystem,OperatingSystemVersion,Role,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus", csv);
+        Assert.StartsWith("Hostname,OperatingSystem,OperatingSystemVersion,Role,LifecycleStatus,LifecycleSupportEndDate,LifecycleMessage,LifecycleEvidence,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus", csv);
         Assert.Contains("\"WS-01\"", csv);
         Assert.Contains("\"Windows 11 Enterprise\"", csv);
         Assert.Contains("\"10.0 (26100)\"", csv);
         Assert.Contains("\"Workstation\"", csv);
+        Assert.Contains("\"Unknown\"", csv);
+        Assert.Contains("AD-reported OS data", csv);
         Assert.Contains("\"11111111-2222-3333-4444-555555555555\"", csv);
         Assert.Contains("\"AD identity matched\"", csv);
     }
