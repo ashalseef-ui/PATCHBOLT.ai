@@ -41,7 +41,7 @@ The published IIS site's request-filtering configuration must allow the applicat
 
 Merge this setting into the ASP.NET Core publish-generated `web.config`; do not replace the generated `aspNetCore` process configuration. Verify that the IIS configuration section is unlocked and test a small upload before enabling larger files. Reverse proxies and network security appliances may impose a lower body-size limit.
 
-Set `PatchBolt:PackageDirectory` to a dedicated data volume where practical. Grant write access only to the PatchBolt application-pool identity and Administrators; grant read access only to identities that need backup or controlled inspection. Do not place package storage under the web root or a user-writable directory. Back up package files and SQLite metadata together, and verify hashes after restore.
+Set `PatchBolt:PackageDirectory` to a dedicated data volume where practical. Grant write access only to the PatchBolt application-pool identity and Administrators; grant read access only to identities that need backup or controlled inspection. Do not place package storage under the web root or a user-writable directory. Back up package files and SQLite metadata together, and verify hashes after restore. The repository checks the configured root, its existing ancestors, staging path, content path and verification path for Windows reparse points, and fails closed when it detects one. This is a defense-in-depth preflight, not a substitute for restrictive ACLs: an administrator must prevent untrusted principals from replacing repository directories between checks and file operations. The application does not attempt to repair or follow a detected junction.
 
 ## Publisher policy decision rules
 
