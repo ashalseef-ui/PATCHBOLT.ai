@@ -17,7 +17,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
 
         Assert.False(result.OperatingSystemTrustValid);
         Assert.Equal("CatalogVerificationRequired", result.Code);
+        Assert.Null(result.SignerSubject);
         Assert.Null(result.SignerThumbprintSha1);
+        Assert.Null(result.SignerThumbprintSha256);
     }
 
     [Fact]
