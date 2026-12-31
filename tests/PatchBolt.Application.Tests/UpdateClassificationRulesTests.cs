@@ -73,4 +73,32 @@ public sealed class UpdateClassificationRulesTests
             excluded);
     }
 
+    [Fact]
+    public void Scan_comparison_uses_title_for_reused_defender_definition_kb()
+    {
+        var missing = new[]
+        {
+            ("Microsoft Defender Antivirus Security Intelligence Update version 1", "KB2267602")
+        };
+
+        Assert.False(UpdateClassificationRules.IsReportedMissingByScan(
+            "Microsoft Defender Antivirus Security Intelligence Update version 2",
+            "KB2267602",
+            missing));
+        Assert.True(UpdateClassificationRules.IsReportedMissingByScan(
+            "Microsoft Defender Antivirus Security Intelligence Update version 1",
+            "KB2267602",
+            missing));
+    }
+
+    [Fact]
+    public void Scan_comparison_uses_kb_for_other_updates_even_when_title_changes()
+    {
+        var missing = new[] { ("2026-12 Cumulative Update", "KB5071234") };
+
+        Assert.True(UpdateClassificationRules.IsReportedMissingByScan(
+            "Cumulative Update for Windows 11", "KB5071234", missing));
+        Assert.False(UpdateClassificationRules.IsReportedMissingByScan(
+            "Cumulative Update for Windows 11", "KB5071235", missing));
+    }
 }
