@@ -106,7 +106,7 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
                 else if (sizeAfter != entry.Value.Size || !string.Equals(hash, entry.Key, StringComparison.OrdinalIgnoreCase))
                     findings.Add(new("IntegrityMismatch", stored, entry.Value.Id, "Stored bytes do not match recorded size and SHA-256.", sizeAfter));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 findings.Add(new("AccessOrPathError", stored, entry.Value.Id, "Content could not be safely inspected: " + ex.GetType().Name, null));
             }
