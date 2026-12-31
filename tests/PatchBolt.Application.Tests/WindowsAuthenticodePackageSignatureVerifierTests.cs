@@ -21,6 +21,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         Assert.Equal(pointerSize == 8 ? 88 : 52, Marshal.SizeOf(trustData));
         Assert.Equal(pointerSize == 8 ? 32 : 24, Marshal.SizeOf(signatureSettings));
         Assert.Equal(pointerSize == 8 ? 80 : 48, Marshal.OffsetOf(trustData, "SignatureSettings").ToInt32());
+        Assert.Equal(pointerSize == 8 ? 16 : 16, Marshal.OffsetOf(signatureSettings, "VerifiedSignatureIndex").ToInt32());
         Assert.Equal(pointerSize == 8 ? 24 : 20, Marshal.OffsetOf(signatureSettings, "CryptoPolicy").ToInt32());
     }
 

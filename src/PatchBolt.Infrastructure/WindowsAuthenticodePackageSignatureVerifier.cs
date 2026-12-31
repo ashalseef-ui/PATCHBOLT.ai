@@ -64,6 +64,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             if (nativeResult.TrustStatus != 0)
                 return Task.FromResult(Reject("AuthenticodeTrustFailed",
                     $"Windows Authenticode trust provider rejected an embedded signature (0x{nativeResult.TrustStatus:X8})."));
+            if (!nativeResult.SignatureIndexMatches)
+                return Task.FromResult(Reject("AuthenticodeSignatureIndexMismatch",
+                    "Windows did not confirm the requested embedded signature index; signer identity cannot be safely associated with the verification result."));
             if (!nativeResult.SignatureCountWithinLimit)
                 return Task.FromResult(Reject("EmbeddedSignatureCountExceeded",
                     $"The package contains more than {MaxEmbeddedSignatures} embedded signatures; verification was stopped."));
@@ -92,7 +95,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
     }
 
-    private static (int TrustStatus, int CloseStatus, bool SignatureCountWithinLimit) VerifyNative(
+    private static (int TrustStatus, int CloseStatus, bool SignatureCountWithinLimit, bool SignatureIndexMatches) VerifyNative(
         string path, SafeFileHandle fileHandle)
     {
         var fileInfo = new WinTrustFileInfo
@@ -116,18 +119,23 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
             var initial = RunSignatureVerification(0, VerifySpecificSignature | GetSecondarySignatureCount);
             if (initial.CloseStatus != 0 || initial.TrustStatus != 0)
-                return (initial.TrustStatus, initial.CloseStatus, true);
+                return (initial.TrustStatus, initial.CloseStatus, true, initial.VerifiedSignatureIndex == 0);
+            if (initial.VerifiedSignatureIndex != 0)
+                return (0, 0, true, false);
             if (initial.SecondarySignatureCount >= MaxEmbeddedSignatures)
-                return (0, 0, false);
+                return (0, 0, false, true);
 
             for (uint signatureIndex = 1; signatureIndex <= initial.SecondarySignatureCount; signatureIndex++)
             {
                 var secondary = RunSignatureVerification(signatureIndex, VerifySpecificSignature);
                 if (secondary.CloseStatus != 0 || secondary.TrustStatus != 0)
-                    return (secondary.TrustStatus, secondary.CloseStatus, true);
+                    return (secondary.TrustStatus, secondary.CloseStatus, true,
+                        secondary.VerifiedSignatureIndex == signatureIndex);
+                if (secondary.VerifiedSignatureIndex != signatureIndex)
+                    return (0, 0, true, false);
             }
 
-            return (0, 0, true);
+            return (0, 0, true, true);
         }
         finally
         {
@@ -141,7 +149,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 Marshal.FreeHGlobal(fileInfoPointer);
         }
 
-        (int TrustStatus, int CloseStatus, uint SecondarySignatureCount) RunSignatureVerification(
+        (int TrustStatus, int CloseStatus, uint SecondarySignatureCount, uint VerifiedSignatureIndex) RunSignatureVerification(
             uint signatureIndex, uint signatureFlags)
         {
             var settings = new WinTrustSignatureSettings
@@ -174,7 +182,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             data.StateAction = StateActionClose;
             Marshal.StructureToPtr(data, dataPointer, false);
             var closeStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
-            return (status, closeStatus, settings.SecondarySignatures);
+            return (status, closeStatus, settings.SecondarySignatures, settings.VerifiedSignatureIndex);
         }
     }
 
