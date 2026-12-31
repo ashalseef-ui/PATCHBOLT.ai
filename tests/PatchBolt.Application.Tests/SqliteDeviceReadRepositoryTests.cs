@@ -59,6 +59,15 @@ public sealed class SqliteDeviceReadRepositoryTests
             var buildDevice = Assert.Single(buildFiltered);
             Assert.Equal("10.0 (26100)", buildDevice.OperatingSystemVersion);
 
+            var editionFiltered = await repository.GetDevicesAsync(
+                new DeviceFilter(Edition: "Enterprise"), CancellationToken.None);
+            Assert.Equal("PC-01", Assert.Single(editionFiltered).Hostname);
+
+            var dashboard = new DashboardService(repository);
+            var supportedLifecycle = await dashboard.GetDevicesAsync(
+                new DeviceFilter(LifecycleStatus: "Supported"), CancellationToken.None);
+            Assert.Contains(supportedLifecycle, device => device.Hostname == "PC-01");
+
             var servers = await repository.GetDevicesAsync(new DeviceFilter(Role: "Member server"), CancellationToken.None);
             Assert.Equal("SRV-01", Assert.Single(servers).Hostname);
 
