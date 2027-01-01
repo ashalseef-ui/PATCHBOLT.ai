@@ -95,7 +95,7 @@ public static class PackageApplicabilityRules
         if (maximumEvidenceAge <= TimeSpan.Zero)
             return Block("EvidenceAgePolicyInvalid", "The evidence freshness policy is invalid.");
         if (!PackageArtifactRules.IsValidSha256(evidence.PackageSha256) ||
-            !HasText(evidence.UpdateIdentity) || !HasText(evidence.WindowsProduct) ||
+            !HasText(evidence.UpdateIdentity) || !HasKnownText(evidence.WindowsProduct) ||
             !HasKnownText(evidence.Edition) || !IsSupportedArchitecture(evidence.Architecture) ||
             evidence.MinimumBuild < 0 || evidence.MaximumBuild < evidence.MinimumBuild ||
             !Uri.TryCreate(evidence.SourceReference, UriKind.Absolute, out var source) ||
