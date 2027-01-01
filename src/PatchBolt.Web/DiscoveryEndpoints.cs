@@ -17,18 +17,18 @@ public static class DiscoveryEndpoints
                 var staleDays = configuration.GetValue("Discovery:StaleDays", 90);
                 var result = await discovery.PreviewAsync(searchBase, staleDays, ct);
                 await audit.WriteAsync(actor, "Active Directory discovery preview",
-                    $"Success: {result.TotalWindowsComputers} computers, {result.SkippedStaleOrUnsupported} skipped.", ct);
+                    $"Success: {result.TotalWindowsComputers} computers, {result.SkippedStaleOrUnsupported} skipped.", ct, "active-directory");
                 return Results.Ok(result);
             }
             catch (OperationCanceledException)
             {
-                await audit.WriteAsync(actor, "Active Directory discovery preview", "Cancelled", CancellationToken.None);
+                await audit.WriteAsync(actor, "Active Directory discovery preview", "Cancelled", CancellationToken.None, "active-directory");
                 throw;
             }
             catch (Exception ex)
             {
                 await audit.WriteAsync(actor, "Active Directory discovery preview",
-                    $"Failed: {ex.GetType().Name}", CancellationToken.None);
+                    $"Failed: {ex.GetType().Name}", CancellationToken.None, "active-directory");
                 throw;
             }
         }).RequireAuthorization(PatchBoltRoles.Operator);
