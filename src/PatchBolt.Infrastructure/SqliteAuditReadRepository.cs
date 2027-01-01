@@ -33,7 +33,7 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
             FROM audit_events
             WHERE ($actor = '' OR actor LIKE $actor ESCAPE '\')
               AND ($action = '' OR action LIKE $action ESCAPE '\')
-              AND ($outcome = '' OR outcome LIKE $outcome ESCAPE '\\')
+              AND ($outcome = '' OR outcome LIKE $outcome ESCAPE '\')
               AND ($fromDate = '' OR date(occurred_utc) >= $fromDate)
               AND ($toDate = '' OR date(occurred_utc) <= $toDate)
             ORDER BY id DESC
