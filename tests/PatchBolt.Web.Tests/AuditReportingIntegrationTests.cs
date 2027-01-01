@@ -49,6 +49,7 @@ public sealed class AuditReportingIntegrationTests
     [InlineData("/api/audit?from=2027-01-02&to=2027-01-01")]
     [InlineData("/api/audit?beforeId=0")]
     [InlineData("/api/audit?outcome=%00")]
+    [InlineData("/api/audit?resource=%00")]
     [InlineData("/api/audit/export?take=5001")]
     [InlineData("/api/audit/export?to=not-a-date")]
     public async Task Invalid_audit_filters_return_bad_request(string path)
@@ -75,13 +76,13 @@ public sealed class AuditReportingIntegrationTests
     {
         using var factory = new PatchBoltWebApplicationFactory();
         var writer = factory.Services.GetRequiredService<IAuditWriter>();
-        await writer.WriteAsync("DOMAIN\\alice", "Inventory import", "Rejected: stale selection", CancellationToken.None);
+        await writer.WriteAsync("DOMAIN\\alice", "Inventory import", "Rejected: stale selection", CancellationToken.None, "inventory:PC-01");
         await writer.WriteAsync("DOMAIN\\alice", "Inventory import", "Imported 2 computer(s)", CancellationToken.None);
         await writer.WriteAsync("DOMAIN\\bob", "Inventory import", "Rejected: conflict", CancellationToken.None);
-        await writer.WriteAsync("DOMAIN\\alice", "Inventory import", "Rejected: cancelled", CancellationToken.None);
+        await writer.WriteAsync("DOMAIN\\alice", "Inventory import", "Rejected: cancelled", CancellationToken.None, "inventory:PC-01");
         await writer.WriteAsync("DOMAIN\\alice", "Manual scan blocked", "Rejected: offline", CancellationToken.None);
         using var administrator = factory.CreateAdministratorClient();
-        const string filters = "actor=alice&action=import&outcome=rejected";
+        const string filters = "actor=alice&action=import&resource=PC-01&outcome=rejected";
 
         using var firstResponse = await administrator.GetAsync("/api/audit?take=1&" + filters);
         Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
@@ -107,6 +108,7 @@ public sealed class AuditReportingIntegrationTests
         Assert.Equal(3, lines.Length);
         Assert.Contains("Rejected: cancelled", lines[1]);
         Assert.Contains("Rejected: stale selection", lines[2]);
+        Assert.Contains("inventory:PC-01", lines[1]);
         Assert.DoesNotContain(lines, line => line.Contains("DOMAIN\\bob") || line.Contains("Imported") || line.Contains("Manual scan"));
     }
 

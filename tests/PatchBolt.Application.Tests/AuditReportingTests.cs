@@ -8,9 +8,9 @@ public sealed class AuditQueryRulesTests
 {
     private static bool Create(out AuditQuery query, out string error,
         int? take = null, string? actor = null, string? action = null, string? outcome = null,
-        string? from = null, string? to = null, long? beforeId = null, int maxTake = AuditQueryRules.MaxPageTake) =>
+        string? from = null, string? to = null, long? beforeId = null, string? resource = null, int maxTake = AuditQueryRules.MaxPageTake) =>
         AuditQueryRules.TryCreate(take, AuditQueryRules.DefaultPageTake, maxTake,
-            actor, action, outcome, from, to, beforeId, out query, out error);
+            actor, action, outcome, from, to, beforeId, resource, out query, out error);
 
     [Fact]
     public void Defaults_are_bounded_and_trimmed()
@@ -43,11 +43,13 @@ public sealed class AuditQueryRulesTests
         Assert.False(Create(out _, out _, actor: new string('a', 257)));
         Assert.False(Create(out _, out _, action: new string('a', 129)));
         Assert.False(Create(out _, out _, outcome: new string('a', 257)));
+        Assert.False(Create(out _, out _, resource: new string('a', 257)));
     }
 
     [Fact]
     public void Control_characters_in_filters_are_rejected() =>
         Assert.False(Create(out _, out _, action: "Inventory\u0000import"));
+        Assert.False(Create(out _, out _, resource: "endpoint\u0000name"));
 
     [Theory]
     [InlineData("not-a-date", null)]
@@ -103,15 +105,17 @@ public sealed class AuditReportingRepositoryTests
         using var database = new TemporaryAuditDatabase();
         var writer = new SqliteAuditWriter(database.Path);
         var reader = new SqliteAuditReadRepository(database.Path);
-        await writer.WriteAsync("DOMAIN\\alice", "Inventory import", "Rejected: stale selection", CancellationToken.None);
+        await writer.WriteAsync("DOMAIN\\alice", "Inventory import", "Rejected: stale selection", CancellationToken.None, "inventory:PC-01");
         await writer.WriteAsync("DOMAIN\\alice", "Inventory import", "Imported 2 computer(s)", CancellationToken.None);
         await writer.WriteAsync("DOMAIN\\bob", "Inventory import", "Rejected: stale selection", CancellationToken.None);
         await writer.WriteAsync("DOMAIN\\alice", "Manual scan blocked", "Rejected: 100% offline", CancellationToken.None);
 
-        var combined = await reader.QueryAsync(Query(actor: "ALICE", action: "import", outcome: "rejected"), CancellationToken.None);
+        var combined = await reader.QueryAsync(Query(actor: "ALICE", action: "import", outcome: "rejected", resource: "PC-01"), CancellationToken.None);
         var single = Assert.Single(combined.Events);
         Assert.Equal("DOMAIN\\alice", single.Actor);
         Assert.Equal("Rejected: stale selection", single.Outcome);
+        Assert.Equal("inventory:PC-01", single.Resource);
+        Assert.Empty((await reader.QueryAsync(Query(resource: "PC-02"), CancellationToken.None)).Events);
 
         var literalPercent = await reader.QueryAsync(Query(outcome: "100%"), CancellationToken.None);
         Assert.Single(literalPercent.Events);

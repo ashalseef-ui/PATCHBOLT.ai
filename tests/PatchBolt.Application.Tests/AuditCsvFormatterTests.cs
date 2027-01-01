@@ -31,7 +31,7 @@ public sealed class AuditCsvFormatterTests
     public void Export_includes_header_when_no_events_exist()
     {
         var csv = System.Text.Encoding.UTF8.GetString(AuditCsvFormatter.Format(Array.Empty<AuditEvent>()));
-        Assert.Contains("Id,OccurredUtc,Actor,Action,Outcome", csv);
+        Assert.Contains("Id,OccurredUtc,Actor,Action,Resource,Outcome", csv);
     }
 
     [Theory]
@@ -57,7 +57,7 @@ public sealed class AuditCsvFormatterTests
             new AuditEvent(1, DateTimeOffset.Parse("2027-01-01T00:00:00+03:00"), "DOMAIN\\alice", "Test", "ok")
         }));
         var lines = csv.TrimStart('\uFEFF').Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal("Id,OccurredUtc,Actor,Action,Outcome", lines[0]);
-        Assert.Equal("1,\"2026-12-31T21:00:00.0000000+00:00\",\"DOMAIN\\alice\",\"Test\",\"ok\"", lines[1]);
+        Assert.Equal("Id,OccurredUtc,Actor,Action,Resource,Outcome", lines[0]);
+        Assert.Equal("1,\"2026-12-31T21:00:00.0000000+00:00\",\"DOMAIN\\alice\",\"Test\",\"\",\"ok\"", lines[1]);
     }
 }

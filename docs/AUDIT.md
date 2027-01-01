@@ -14,6 +14,7 @@ The screen lists events newest first, 100 per page, with a **Load older events**
 | --- | --- |
 | Account | Case-insensitive substring match on the recorded actor (Windows identity). |
 | Action | Case-insensitive substring match on the action name. |
+| Resource / target | Case-insensitive substring match on the structured resource field. |
 | Result text | Case-insensitive substring match on the recorded outcome text (for example `Rejected`, `Cancelled`, `Conflict`). PatchBolt stores outcomes as bounded free text, not a fixed status code, so this is a text filter rather than a status picker. |
 | From / To (UTC) | Calendar dates in UTC. *From* starts at 00:00 UTC; *To* is inclusive of the whole UTC day. |
 
@@ -31,13 +32,14 @@ All routes are GET-only, administrator-only and read-only.
 | `actor` | ≤ 256 characters, no control characters. |
 | `action` | ≤ 128 characters, no control characters. |
 | `outcome` | ≤ 256 characters, no control characters. |
+| `resource` | ≤ 256 characters, no control characters. |
 | `from` | ISO-8601 date or instant, inclusive. No offset means UTC. |
 | `to` | ISO-8601 date or instant, exclusive. Must be later than `from`. Dates must fall between 2000-01-01 and 2100-01-01 UTC. |
 | `beforeId` | Positive event id: keyset cursor from `nextBeforeId` for the next older page. |
 
 Invalid values return 400 with `{ "error": "…" }`. Filters are bound as SQL parameters; `%`, `_` and `\` in filter text are escaped and matched literally. Stored timestamps are normalized to UTC by SQLite before range comparison, so events stored with any offset filter correctly. The query reads one row beyond the page size to determine `hasMore`; it never performs an unbounded read.
 
-`GET /api/audit/export` accepts the same `actor`, `action`, `outcome`, `from` and `to` parameters with identical validation (shared `AuditQueryRules`), plus `take` 1–5,000 (default 1,000; the console requests 5,000). It returns the newest matching events as UTF-8 CSV with columns `Id, OccurredUtc, Actor, Action, Outcome`. The page cursor is not accepted: an export covers the whole filtered set up to the limit, not only the rows currently on screen. Response headers `X-PatchBolt-Export-Rows` and `X-PatchBolt-Export-Truncated` report the row count and whether more matching events existed than the limit allowed.
+`GET /api/audit/export` accepts the same `actor`, `action`, `outcome`, `from` and `to` parameters with identical validation (shared `AuditQueryRules`), plus `take` 1–5,000 (default 1,000; the console requests 5,000). It returns the newest matching events as UTF-8 CSV with columns `Id, OccurredUtc, Actor, Action, Resource, Outcome`. The page cursor is not accepted: an export covers the whole filtered set up to the limit, not only the rows currently on screen. Response headers `X-PatchBolt-Export-Rows` and `X-PatchBolt-Export-Truncated` report the row count and whether more matching events existed than the limit allowed.
 
 The console builds the export link from the filters that produced the rows on screen, not from unsubmitted input values, so the CSV always matches the displayed result set.
 
@@ -49,7 +51,7 @@ Every cell is quoted and embedded quotes are doubled. Values whose first non-whi
 
 ### Target / resource field
 
-The current audit schema has no separate target or resource column. Where an event concerns a specific object (for example a job id, package or denied route), that detail is recorded in the outcome text and is exported in the `Outcome` column. No target column has been added because no reliable, structured source exists for every event type; see the hardening note below.
+Schema migration 22 adds a separate, bounded `resource` field. Existing events are preserved with an empty resource value. New audit writes can attach a stable resource identifier independently of outcome text; the field is indexed and included in listing and CSV export.
 
 ### Secrets
 
