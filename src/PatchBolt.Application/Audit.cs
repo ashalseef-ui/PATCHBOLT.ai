@@ -10,6 +10,5 @@ public sealed record AuditEvent(
 public interface IAuditReadRepository
 {
     Task<IReadOnlyList<AuditEvent>> GetRecentAsync(
-        int take, string? actor, string? action, CancellationToken cancellationToken,
-        DateOnly? fromDate = null, DateOnly? toDate = null, string? outcome = null);
+        int take, string? actor, string? action, CancellationToken cancellationToken);
 }
