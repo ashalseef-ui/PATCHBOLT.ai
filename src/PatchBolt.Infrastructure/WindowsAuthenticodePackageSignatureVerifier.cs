@@ -260,7 +260,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var action = AuthenticodePolicy;
             var trustStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
-            var signer = trustStatus == 0 ? ReadVerifiedSigner(data.StateData) : null;
+            var signer = trustStatus == 0 ? TryReadVerifiedSigner(data.StateData) : null;
 
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
             data.StateAction = StateActionClose;
@@ -376,6 +376,20 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
     // Read the end-entity signer certificate from the live WinTrust provider state.
     // The caller closes that state only after this method returns.
+    private static SignerIdentity? TryReadVerifiedSigner(IntPtr stateData)
+    {
+        try
+        {
+            return ReadVerifiedSigner(stateData);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
+        {
+            // Signer extraction is additional policy evidence. Failure to read it must
+            // not prevent the caller from closing the live WinTrust state.
+            return null;
+        }
+    }
+
     private static SignerIdentity? ReadVerifiedSigner(IntPtr stateData)
     {
         if (stateData == IntPtr.Zero)
