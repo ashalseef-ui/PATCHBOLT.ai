@@ -565,6 +565,36 @@ public static class SqliteSchemaInitializer
                 endpointScanResults.ExecuteNonQuery();
             }
 
+            if (currentVersion < 18)
+            {
+                using var publisherAllowlist = connection.CreateCommand();
+                publisherAllowlist.Transaction = transaction;
+                publisherAllowlist.CommandText = """
+                    CREATE TABLE IF NOT EXISTS publisher_allowlist (
+                        id TEXT PRIMARY KEY,
+                        thumbprint TEXT NOT NULL,
+                        allowed_extensions TEXT NOT NULL,
+                        added_by TEXT NOT NULL,
+                        added_utc TEXT NOT NULL,
+                        updated_by TEXT NOT NULL,
+                        updated_utc TEXT NOT NULL,
+                        revoked_utc TEXT NULL
+                    );
+
+                    CREATE UNIQUE INDEX IF NOT EXISTS ux_publisher_allowlist_active_thumbprint
+                    ON publisher_allowlist(thumbprint COLLATE NOCASE)
+                    WHERE revoked_utc IS NULL;
+
+                    CREATE INDEX IF NOT EXISTS ix_publisher_allowlist_updated
+                    ON publisher_allowlist(updated_utc DESC);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (18, $applied);
+                    """;
+                publisherAllowlist.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                publisherAllowlist.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }

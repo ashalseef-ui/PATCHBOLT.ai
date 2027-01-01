@@ -610,6 +610,8 @@ async function load() {
     byId('scan-center-nav').hidden = !currentSession.canOperate;
     byId('scan-center').hidden = !currentSession.canOperate;
     byId('packages-nav').hidden = !currentSession.canOperate;
+    byId('publisher-allowlist-nav').hidden = !currentSession.isAdministrator;
+    byId('publisher-allowlist').hidden = !currentSession.isAdministrator;
     byId('lifecycle-nav').hidden = !currentSession.isAdministrator;
     byId('lifecycle').hidden = !currentSession.isAdministrator;
     byId('packages').hidden = !currentSession.canOperate;
@@ -619,6 +621,7 @@ async function load() {
     if (currentSession.isAdministrator) await loadAudit();
     if (currentSession.canOperate) await loadJobs();
     if (currentSession.canOperate) await loadPackages();
+    if (currentSession.isAdministrator) await loadPublisherAllowlist();
     if (currentSession.isAdministrator) await loadLifecycleCatalog();
     if (!currentSession.canView) {
       byId('discovery-message').textContent = 'Your account is authenticated but has no Viewer role. Ask a PatchBolt administrator for access.';
@@ -696,6 +699,88 @@ async function importSelected() {
     button.textContent = 'Import selected to inventory';
     updateSelection();
   }
+}
+async function loadPublisherAllowlist() {
+  if (!currentSession?.isAdministrator) return;
+  const message = byId('publisher-allowlist-message');
+  message.textContent = 'Loading publisher allowlist…';
+  try {
+    const entries = await json('/api/publisher-allowlist');
+    const body = byId('publisher-allowlist-events'); body.replaceChildren();
+    for (const entry of entries) {
+      const row = document.createElement('tr');
+      const thumbCell = document.createElement('td');
+      const thumb = document.createElement('input');
+      thumb.type = 'text'; thumb.maxLength = 128; thumb.value = entry.thumbprint;
+      thumb.setAttribute('aria-label', 'Certificate thumbprint'); thumb.disabled = !!entry.revokedUtc;
+      thumbCell.append(thumb); row.append(thumbCell);
+      const extCell = document.createElement('td');
+      const ext = document.createElement('select'); ext.multiple = true; ext.size = 5;
+      for (const value of ['.exe','.msi','.msp','.cab','.msu']) {
+        const option = document.createElement('option'); option.value = value; option.textContent = value.toUpperCase();
+        option.selected = entry.allowedExtensions.includes(value); ext.append(option);
+      }
+      ext.disabled = !!entry.revokedUtc; extCell.append(ext); row.append(extCell);
+      for (const value of [entry.addedBy, new Date(entry.updatedUtc).toISOString().replace('T',' ').replace('Z',''),
+        entry.revokedUtc ? 'Revoked' : 'Active']) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      const actions = document.createElement('td');
+      if (!entry.revokedUtc) {
+        const update = document.createElement('button'); update.type = 'button'; update.className = 'history-button';
+        update.textContent = 'Save changes';
+        update.addEventListener('click', async () => {
+          update.disabled = true;
+          try {
+            await json('/api/publisher-allowlist/' + encodeURIComponent(entry.id), {
+              method: 'PUT', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ thumbprint: thumb.value, allowedExtensions: [...ext.selectedOptions].map(x => x.value) })
+            });
+            message.textContent = 'Publisher entry updated and audited.';
+            await loadPublisherAllowlist();
+          } catch (error) { message.textContent = error.message; update.disabled = false; }
+        });
+        const revoke = document.createElement('button'); revoke.type = 'button'; revoke.className = 'history-button';
+        revoke.textContent = 'Revoke';
+        revoke.addEventListener('click', async () => {
+          if (!confirm('Revoke this publisher certificate approval?')) return;
+          revoke.disabled = true;
+          try {
+            await json('/api/publisher-allowlist/' + encodeURIComponent(entry.id) + '/revoke', { method: 'POST' });
+            message.textContent = 'Publisher entry revoked and audited.';
+            await loadPublisherAllowlist();
+          } catch (error) { message.textContent = error.message; revoke.disabled = false; }
+        });
+        actions.append(update, revoke);
+      }
+      row.append(actions); body.append(row);
+    }
+    if (!entries.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 6; cell.className = 'empty'; cell.textContent = 'No publisher certificates have been allowlisted.';
+      row.append(cell); body.append(row);
+    }
+    message.textContent = entries.length + ' publisher entry/entries · configuration only; package approval remains disabled.';
+  } catch (error) { message.textContent = error.message; }
+}
+async function addPublisherAllowlistEntry(event) {
+  event.preventDefault();
+  if (!currentSession?.isAdministrator) return;
+  const thumbprint = byId('publisher-thumbprint').value.trim();
+  const allowedExtensions = [...byId('publisher-extensions').selectedOptions].map(x => x.value);
+  const button = byId('publisher-add');
+  button.disabled = true;
+  try {
+    await json('/api/publisher-allowlist', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thumbprint, allowedExtensions })
+    });
+    byId('publisher-allowlist-form').reset();
+    byId('publisher-allowlist-message').textContent = 'Publisher entry added and audited. It does not approve or enable deployment of packages.';
+    await loadPublisherAllowlist();
+  } catch (error) {
+    byId('publisher-allowlist-message').textContent = error.message;
+  } finally { button.disabled = false; }
 }
 async function loadLifecycleCatalog() {
   if (!currentSession?.isAdministrator) return;
@@ -820,6 +905,8 @@ byId('refresh-scan-center').addEventListener('click', loadJobs);
 byId('queue-scan').addEventListener('click', queueManualScan);
 byId('clear-scan-selection').addEventListener('click', () => { selectedScanTargets.clear(); updateScanSelection(); loadDevices(); });
 byId('refresh-packages').addEventListener('click', loadPackages);
+byId('refresh-publisher-allowlist').addEventListener('click', loadPublisherAllowlist);
+byId('publisher-allowlist-form').addEventListener('submit', addPublisherAllowlistEntry);
 byId('sync-lifecycle').addEventListener('click', syncLifecycleCatalog);
 byId('lifecycle-upload').addEventListener('submit', uploadLifecycleCatalog);
 byId('package-upload').addEventListener('submit', uploadPackage);
