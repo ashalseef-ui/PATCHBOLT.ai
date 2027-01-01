@@ -57,6 +57,7 @@ public sealed class SqliteReadinessProbeTests
             catch (UnauthorizedAccessException) { }
         }
     }
+
     [Fact]
     public async Task Readiness_fails_closed_when_a_required_operational_table_is_missing()
     {
@@ -88,6 +89,37 @@ public sealed class SqliteReadinessProbeTests
         }
     }
 
+    [Fact]
+    public async Task Readiness_fails_closed_when_publisher_allowlist_is_missing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-ready-{Guid.NewGuid():N}");
+        var database = Path.Combine(root, "data.db");
+        var packages = Path.Combine(root, "packages");
+        Directory.CreateDirectory(packages);
+        try
+        {
+            SqliteSchemaInitializer.Initialize(database);
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = database }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "DROP TABLE publisher_allowlist;";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var probe = new SqliteReadinessProbe(database, packages);
+            Assert.False(await probe.IsReadyAsync(CancellationToken.None));
+        }
+        finally
+        {
+            ClearPool(database);
+            try { Directory.Delete(root, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     private static void ClearPool(string databasePath)
     {
         if (!File.Exists(databasePath)) return;
@@ -95,5 +127,4 @@ public sealed class SqliteReadinessProbeTests
             new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = databasePath }.ToString());
         Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
     }
-
 }

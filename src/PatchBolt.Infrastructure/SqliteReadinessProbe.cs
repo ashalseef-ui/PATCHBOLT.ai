@@ -47,6 +47,7 @@ public sealed class SqliteReadinessProbe
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'manual_jobs')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'manual_job_targets')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'publisher_allowlist')
                     THEN 1 ELSE 0 END;
                 """;
             if (Convert.ToInt32(await schema.ExecuteScalarAsync(cancellationToken)) != 1)
