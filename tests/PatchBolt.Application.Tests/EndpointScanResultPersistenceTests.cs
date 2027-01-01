@@ -67,7 +67,10 @@ public sealed class EndpointScanResultPersistenceTests
             Assert.Equal(resultId, report.Id);
             Assert.Equal(ids.SnapshotId, report.LifecycleSnapshotId);
             Assert.Equal(new string('a', 64), report.LifecycleSnapshotSha256);
-            Assert.Equal("KB5030001", Assert.Single(report.Result.Updates).KnowledgeBase);
+            var persistedUpdate = Assert.Single(report.Result.Updates);
+            Assert.Equal("KB5030001", persistedUpdate.KnowledgeBase);
+            Assert.Equal("12345678-1234-1234-1234-123456789abc", persistedUpdate.UpdateId);
+            Assert.Equal(3, persistedUpdate.RevisionNumber);
         }
         finally { TryDelete(path); }
     }
@@ -165,7 +168,8 @@ public sealed class EndpointScanResultPersistenceTests
         "PC-SCAN-01", "example.test", "Microsoft Windows 11 Enterprise", "Enterprise",
         "10.0.26100", "26100", "x64", "Online", DateTimeOffset.UtcNow,
         false, "10.20.1.15", "10.20.1.0/24", "EXAMPLE\\alice",
-        [new EndpointScanUpdate("KB5030001", "Security Update", "Important")], null);
+        [new EndpointScanUpdate("KB5030001", "Security Update", "Important",
+            "12345678-1234-1234-1234-123456789abc", 3)], null);
 
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), $"patchbolt-scan-result-{Guid.NewGuid():N}.db");
