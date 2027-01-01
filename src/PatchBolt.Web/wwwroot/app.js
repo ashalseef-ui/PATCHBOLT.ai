@@ -432,14 +432,31 @@ async function loadPackages() {
       for (const value of values) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
-      body.append(row);
+      const integrityCell = document.createElement('td');
+      const integrityButton = document.createElement('button');
+      integrityButton.type = 'button'; integrityButton.textContent = 'Recheck hash';
+      integrityButton.addEventListener('click', () => verifyPackageIntegrity(artifact.id, integrityButton));
+      integrityCell.append(integrityButton); row.append(integrityCell);
+
+      const actionCell = document.createElement('td');
+      if (currentSession.isAdministrator) {
+        const signatureButton = document.createElement('button');
+        signatureButton.type = 'button';
+        signatureButton.textContent = artifact.signatureStatus === 'Verified' ? 'Reverify Authenticode' : 'Verify Authenticode';
+        signatureButton.title = 'Run administrator-only Windows Authenticode and publisher-policy verification.';
+        signatureButton.addEventListener('click', () => verifyPackageSignature(artifact.id, signatureButton));
+        actionCell.append(signatureButton);
+      } else {
+        actionCell.textContent = 'Administrator only';
+      }
+      row.append(actionCell); body.append(row);
     }
     if (!artifacts.length) {
       const row = document.createElement('tr'), cell = document.createElement('td');
-      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No package artifacts have been uploaded.';
+      cell.colSpan = 8; cell.className = 'empty'; cell.textContent = 'No package artifacts have been uploaded.';
       row.append(cell); body.append(row);
     }
-    message.textContent = artifacts.length + ' package(s) shown · only SHA-256 integrity is checked. Authenticode trust is pending and deployment is disabled.';
+    message.textContent = artifacts.length + ' package(s) shown · SHA-256 integrity can be rechecked; administrators can run Authenticode verification. Verified packages are not automatically approved for deployment.';
   } catch (error) {
     message.textContent = error.message;
   }
@@ -457,11 +474,41 @@ async function verifyPackageIntegrity(id, button) {
         ' · expected ' + result.expectedSha256 + '. Do not use this package.';
       return;
     }
-    message.textContent = 'Stored package bytes match the recorded SHA-256. This verifies file integrity only; Authenticode publisher trust remains Pending.';
+    message.textContent = 'Integrity check passed: stored bytes match the recorded SHA-256. Authenticode trust is evaluated separately; passing either check does not authorize deployment.';
   } catch (error) {
     message.textContent = error.message;
   } finally {
     button.disabled = false; button.textContent = 'Recheck hash';
+  }
+}
+async function verifyPackageSignature(id, button) {
+  if (!currentSession?.isAdministrator) return;
+  button.disabled = true; button.textContent = 'Verifying…';
+  const message = byId('package-message');
+  try {
+    const response = await fetchWithAntiforgery('/api/packages/' + encodeURIComponent(id) + '/verify-signature', {
+      method: 'POST'
+    });
+    const result = await response.json();
+    await loadPackages();
+    const evidence = [
+      'Authenticode result: ' + (result.signatureStatus || 'Unknown'),
+      result.code || '',
+      result.message || result.error || '',
+      'OS trust: ' + (result.operatingSystemTrustValid ? 'valid' : 'not valid'),
+      'Package bytes unchanged: ' + (result.artifactBytesUnchanged ? 'yes' : 'no'),
+      'Publisher policy: ' + (result.publisherPolicyAccepted ? 'accepted' : 'not accepted'),
+      result.signerSubject ? 'Signer: ' + result.signerSubject : 'Signer: unavailable',
+      result.signerThumbprint ? 'Thumbprint: ' + result.signerThumbprint : '',
+      result.checkedUtc ? 'Checked (UTC): ' + new Date(result.checkedUtc).toISOString() : ''
+    ].filter(Boolean).join(' · ');
+    message.textContent = response.ok && result.signatureStatus === 'Verified'
+      ? evidence + ' · This does not approve or enable deployment.'
+      : evidence + ' · Package remains blocked from deployment.';
+  } catch (error) {
+    message.textContent = 'Authenticode verification could not be completed: ' + error.message;
+  } finally {
+    button.disabled = false; button.textContent = 'Verify Authenticode';
   }
 }
 function formatBytes(bytes) {

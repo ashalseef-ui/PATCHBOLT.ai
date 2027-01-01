@@ -60,14 +60,14 @@
       <div class="table-wrap"><table><thead><tr><th>CREATED (UTC)</th><th>JOB</th><th>TYPE</th><th>STATE</th><th>REQUESTED BY</th><th>TARGETS / PROGRESS</th><th>OUTCOME</th><th>ACTION</th></tr></thead><tbody id="job-events"><tr><td colspan="8" class="empty">No manual jobs loaded.</td></tr></tbody></table></div>
     </section>
 <section class="discovery" id="packages" hidden>
-      <div class="section-head"><div><h2>Central package library</h2><p>Content-addressed storage · SHA-256 verified · signature review still required</p></div><button id="refresh-packages">↻ Refresh library</button></div>
+      <div class="section-head"><div><h2>Central package library</h2><p>Content-addressed storage · SHA-256 integrity checks · administrator Authenticode verification</p></div><button id="refresh-packages">↻ Refresh library</button></div>
       <form id="package-upload" class="package-upload">
         <label>Package file<input id="package-file" type="file" accept=".msu,.cab,.msi,.msp,.exe" required></label>
         <label>Expected SHA-256<input id="package-sha256" type="text" inputmode="text" maxlength="64" minlength="64" pattern="[A-Fa-f0-9]{64}" placeholder="64-character SHA-256 from a trusted source" required></label>
         <button id="upload-package" type="submit">Upload and verify hash</button>
       </form>
-      <div id="package-message" class="discovery-message">Uploads are stored centrally and remain Pending until Authenticode publisher verification is implemented. Pending packages cannot be deployed.</div>
-      <div class="table-wrap"><table><thead><tr><th>FILE</th><th>SIZE</th><th>SHA-256</th><th>IMPORTED BY</th><th>IMPORTED (UTC)</th><th>SIGNATURE</th><th>INTEGRITY</th></tr></thead><tbody id="package-events"><tr><td colspan="8" class="empty">No packages loaded.</td></tr></tbody></table></div>
+      <div id="package-message" class="discovery-message">New uploads remain Pending until an administrator runs Authenticode and publisher-policy verification. Verified packages are not automatically approved for deployment.</div>
+      <div class="table-wrap"><table><thead><tr><th>FILE</th><th>SIZE</th><th>SHA-256</th><th>IMPORTED BY</th><th>IMPORTED (UTC)</th><th>SIGNATURE</th><th>INTEGRITY</th><th>ACTIONS</th></tr></thead><tbody id="package-events"><tr><td colspan="8" class="empty">No packages loaded.</td></tr></tbody></table></div>
     </section>
 <section class="discovery" id="publisher-allowlist" hidden>
       <div class="section-head"><div><h2>Publisher allowlist</h2><p>Administrator-managed certificate approvals · exact thumbprints and package extensions</p></div><button id="refresh-publisher-allowlist" type="button">↻ Refresh</button></div>
@@ -76,7 +76,7 @@
         <label>Allowed extensions<select id="publisher-extensions" multiple required size="5"><option value=".exe">.EXE</option><option value=".msi">.MSI</option><option value=".msp">.MSP</option><option value=".cab">.CAB</option><option value=".msu">.MSU</option></select></label>
         <button id="publisher-add" type="submit">Add approved publisher</button>
       </form>
-      <div id="publisher-allowlist-message" class="discovery-message">This list is administrative configuration only. It is not yet connected to signer verification or package approval; all packages remain Pending.</div>
+      <div id="publisher-allowlist-message" class="discovery-message">This allowlist is checked during Authenticode verification. An allowlisted signer alone does not verify a package or authorize deployment.</div>
       <div class="table-wrap"><table><thead><tr><th>CERTIFICATE THUMBPRINT</th><th>ALLOWED TYPES</th><th>ADDED BY</th><th>UPDATED</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody id="publisher-allowlist-events"><tr><td colspan="6" class="empty">No publisher entries loaded.</td></tr></tbody></table></div>
     </section>
 <section class="discovery" id="lifecycle" hidden>
