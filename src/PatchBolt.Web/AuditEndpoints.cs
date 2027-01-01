@@ -12,11 +12,11 @@ public static class AuditEndpoints
     {
         // Read-only, bounded, keyset-paginated audit listing (newest first).
         app.MapGet("/api/audit", async (
-            int? take, string? actor, string? action, string? outcome, string? from, string? to, long? beforeId,
+            int? take, string? actor, string? action, string? resource, string? outcome, string? from, string? to, long? beforeId,
             IAuditReadRepository repository, CancellationToken ct) =>
         {
             if (!AuditQueryRules.TryCreate(take, AuditQueryRules.DefaultPageTake, AuditQueryRules.MaxPageTake,
-                    actor, action, outcome, from, to, beforeId, out var query, out var error))
+                    actor, action, outcome, from, to, beforeId, resource, out var query, out var error))
                 return Results.BadRequest(new { error });
             var page = await repository.QueryAsync(query, ct);
             return Results.Ok(new
@@ -32,18 +32,18 @@ public static class AuditEndpoints
         // The page cursor is intentionally not accepted: an export covers the whole
         // filtered set up to the bounded export limit, not only the page on screen.
         app.MapGet("/api/audit/export", async (
-            int? take, string? actor, string? action, string? outcome, string? from, string? to,
+            int? take, string? actor, string? action, string? resource, string? outcome, string? from, string? to,
             HttpContext context, IAuditReadRepository repository, IAuditWriter audit, CancellationToken ct) =>
         {
             if (!AuditQueryRules.TryCreate(take, AuditQueryRules.DefaultExportTake, AuditQueryRules.MaxExportTake,
-                    actor, action, outcome, from, to, beforeId: null, out var query, out var error))
+                    actor, action, outcome, from, to, beforeId: null, resource, out var query, out var error))
                 return Results.BadRequest(new { error });
 
             var page = await repository.QueryAsync(query, ct);
             var actorName = context.User.Identity?.Name ?? "Unknown";
             await audit.WriteAsync(actorName, "Audit CSV export",
                 $"Exported {page.Events.Count} audit event(s){(page.HasMore ? $" (truncated at limit {query.Take})" : "")} with filters: {DescribeFilters(query)}.",
-                ct);
+                ct, resource: "audit-history");
 
             context.Response.Headers[ExportRowCountHeader] = page.Events.Count.ToString(CultureInfo.InvariantCulture);
             context.Response.Headers[ExportTruncatedHeader] = page.HasMore ? "true" : "false";
@@ -62,6 +62,7 @@ public static class AuditEndpoints
         var parts = new List<string>();
         if (query.Actor.Length > 0) parts.Add("actor");
         if (query.Action.Length > 0) parts.Add("action");
+        if (query.Resource.Length > 0) parts.Add("resource");
         if (query.Outcome.Length > 0) parts.Add("outcome");
         if (query.FromUtc is not null) parts.Add("from");
         if (query.ToUtc is not null) parts.Add("to");

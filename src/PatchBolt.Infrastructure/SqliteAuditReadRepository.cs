@@ -42,10 +42,11 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
         // Timestamps are normalized to UTC millisecond text by SQLite so that stored
         // ISO-8601 values with any offset compare correctly against the bounds.
         command.CommandText = """
-            SELECT id, occurred_utc, actor, action, outcome
+            SELECT id, occurred_utc, actor, action, resource, outcome
             FROM audit_events
             WHERE ($actor = '' OR actor LIKE $actor ESCAPE '\')
               AND ($action = '' OR action LIKE $action ESCAPE '\')
+              AND ($resource = '' OR resource LIKE $resource ESCAPE '\')
               AND ($outcome = '' OR outcome LIKE $outcome ESCAPE '\')
               AND ($from IS NULL OR strftime('%Y-%m-%dT%H:%M:%f', occurred_utc) >= $from)
               AND ($to IS NULL OR strftime('%Y-%m-%dT%H:%M:%f', occurred_utc) < $to)
@@ -55,6 +56,7 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
             """;
         command.Parameters.AddWithValue("$actor", ContainsPattern(query.Actor));
         command.Parameters.AddWithValue("$action", ContainsPattern(query.Action));
+        command.Parameters.AddWithValue("$resource", ContainsPattern(query.Resource));
         command.Parameters.AddWithValue("$outcome", ContainsPattern(query.Outcome));
         command.Parameters.AddWithValue("$from", FormatBound(query.FromUtc));
         command.Parameters.AddWithValue("$to", FormatBound(query.ToUtc));
@@ -70,7 +72,7 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
                 DateTimeOffset.Parse(reader.GetString(1), System.Globalization.CultureInfo.InvariantCulture),
                 reader.GetString(2),
                 reader.GetString(3),
-                reader.GetString(4)));
+                reader.GetString(5)) { Resource = reader.GetString(4) });
 
         var hasMore = events.Count > take;
         if (hasMore) events.RemoveAt(events.Count - 1);

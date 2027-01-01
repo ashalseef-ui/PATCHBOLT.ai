@@ -730,6 +730,19 @@ public static class SqliteSchemaInitializer
                 deploymentRequestReviews.ExecuteNonQuery();
             }
 
+            if (currentVersion < 22)
+            {
+                using var auditResource = connection.CreateCommand();
+                auditResource.Transaction = transaction;
+                auditResource.CommandText = """
+                    ALTER TABLE audit_events ADD COLUMN resource TEXT NOT NULL DEFAULT '';
+                    CREATE INDEX IF NOT EXISTS ix_audit_events_resource ON audit_events(resource, id DESC);
+                    INSERT INTO schema_migrations(version, applied_utc) VALUES (22, $applied);
+                    """;
+                auditResource.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                auditResource.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }

@@ -17,7 +17,7 @@ public interface IDashboardService
 
 public interface IAuditWriter
 {
-    Task WriteAsync(string actor, string action, string outcome, CancellationToken cancellationToken);
+    Task WriteAsync(string actor, string action, string outcome, CancellationToken cancellationToken, string? resource = null);
 }
 
 

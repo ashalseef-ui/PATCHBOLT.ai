@@ -7,7 +7,10 @@ public sealed record AuditEvent(
     DateTimeOffset OccurredUtc,
     string Actor,
     string Action,
-    string Outcome);
+    string Outcome)
+{
+    public string Resource { get; init; } = "";
+}
 
 /// <summary>
 /// Validated, bounded audit history query. Instances are created only through
@@ -23,6 +26,7 @@ public sealed record AuditQuery(
     DateTimeOffset? ToUtc,
     long? BeforeId)
 {
+    public string Resource { get; init; } = "";
     public static AuditQuery Recent(int take, string? actor = null, string? action = null) =>
         new(Math.Clamp(take, 1, AuditQueryRules.MaxExportTake), actor?.Trim() ?? "", action?.Trim() ?? "", "", null, null, null);
 }
@@ -51,6 +55,7 @@ public static class AuditQueryRules
     public const int MaxActorLength = 256;
     public const int MaxActionLength = 128;
     public const int MaxOutcomeFilterLength = 256;
+    public const int MaxResourceLength = 256;
 
     private static readonly DateTimeOffset MinimumDate = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset MaximumDate = new(2100, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -64,6 +69,7 @@ public static class AuditQueryRules
         int? take, int defaultTake, int maxTake,
         string? actor, string? action, string? outcome,
         string? from, string? to, long? beforeId,
+        string? resource,
         out AuditQuery query, out string error)
     {
         query = AuditQuery.Recent(1);
@@ -75,9 +81,10 @@ public static class AuditQueryRules
         actor = actor?.Trim() ?? "";
         action = action?.Trim() ?? "";
         outcome = outcome?.Trim() ?? "";
-        if (actor.Length > MaxActorLength || action.Length > MaxActionLength || outcome.Length > MaxOutcomeFilterLength)
+        resource = resource?.Trim() ?? "";
+        if (actor.Length > MaxActorLength || action.Length > MaxActionLength || outcome.Length > MaxOutcomeFilterLength || resource.Length > MaxResourceLength)
             return Fail("Audit filters are too long.", out error);
-        if (HasControlCharacters(actor) || HasControlCharacters(action) || HasControlCharacters(outcome))
+        if (HasControlCharacters(actor) || HasControlCharacters(action) || HasControlCharacters(outcome) || HasControlCharacters(resource))
             return Fail("Audit filters must not contain control characters.", out error);
 
         if (!TryParseInstant(from, out var fromUtc))
@@ -93,7 +100,7 @@ public static class AuditQueryRules
         if (beforeId is < 1)
             return Fail("The audit page cursor must be a positive event id.", out error);
 
-        query = new AuditQuery(limit, actor, action, outcome, fromUtc, toUtc, beforeId);
+        query = new AuditQuery(limit, actor, action, outcome, fromUtc, toUtc, beforeId) { Resource = resource };
         return true;
     }
 

@@ -8,7 +8,7 @@ public static class AuditCsvFormatter
     {
         ArgumentNullException.ThrowIfNull(events);
         var builder = new StringBuilder();
-        builder.AppendLine("Id,OccurredUtc,Actor,Action,Outcome");
+        builder.AppendLine("Id,OccurredUtc,Actor,Action,Resource,Outcome");
         foreach (var item in events)
         {
             builder.Append(item.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(',');
@@ -17,6 +17,8 @@ public static class AuditCsvFormatter
             AppendCell(builder, item.Actor);
             builder.Append(',');
             AppendCell(builder, item.Action);
+            builder.Append(',');
+            AppendCell(builder, item.Resource);
             builder.Append(',');
             AppendCell(builder, item.Outcome);
             builder.AppendLine();
