@@ -17,7 +17,13 @@ public static class PackageRepositoryLifecycleEndpoints
                 var preview = await lifecycle.CreateCleanupPreviewAsync(actor, ct);
                 return Results.Ok(preview);
             }
-            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            catch (OperationCanceledException)
+            {
+                await audit.WriteAsync(actor, "Package repository cleanup preview cancelled",
+                    "Administrator cleanup preview was cancelled.", CancellationToken.None);
+                throw;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 await audit.WriteAsync(actor, "Package repository cleanup preview failed",
                     exception.GetType().Name, CancellationToken.None);
@@ -35,7 +41,13 @@ public static class PackageRepositoryLifecycleEndpoints
                 var result = await lifecycle.ExecuteCleanupAsync(previewId, actor, ct);
                 return Results.Ok(result);
             }
-            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException)
+            catch (OperationCanceledException)
+            {
+                await audit.WriteAsync(actor, "Package repository cleanup cancelled",
+                    "Administrator cleanup was cancelled; create a fresh preview before retrying.", CancellationToken.None);
+                throw;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 await audit.WriteAsync(actor, "Package repository cleanup failed",
                     exception.GetType().Name, CancellationToken.None);
