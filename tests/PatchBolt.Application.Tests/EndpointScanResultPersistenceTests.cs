@@ -20,7 +20,7 @@ public sealed class EndpointScanResultPersistenceTests
             var resultId = await repository.PersistSuccessfulAsync(
                 ids.JobId, "PC-SCAN-01", ids.AdGuid, ids.BaselineId,
                 new EndpointIdentityAssessment(EndpointIdentityDecision.Verified, "Verified baseline match."),
-                ids.SnapshotId, result, "DOMAIN\\worker", CancellationToken.None);
+                ids.SnapshotId, ids.SyncRunId, result, "DOMAIN\\worker", CancellationToken.None);
 
             await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
             await connection.OpenAsync();
@@ -55,12 +55,12 @@ public sealed class EndpointScanResultPersistenceTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => repository.PersistSuccessfulAsync(
                 ids.JobId, "PC-SCAN-01", ids.AdGuid, ids.BaselineId,
                 new EndpointIdentityAssessment(EndpointIdentityDecision.Verified, "Verified."),
-                "stale-snapshot", CreateResult(), "DOMAIN\\worker", CancellationToken.None));
+                "stale-snapshot", ids.SyncRunId, CreateResult(), "DOMAIN\\worker", CancellationToken.None));
 
             await Assert.ThrowsAsync<ArgumentException>(() => repository.PersistSuccessfulAsync(
                 ids.JobId, "PC-SCAN-01", ids.AdGuid, ids.BaselineId,
                 new EndpointIdentityAssessment(EndpointIdentityDecision.Mismatch, "Mismatch."),
-                ids.SnapshotId, CreateResult(), "DOMAIN\\worker", CancellationToken.None));
+                ids.SnapshotId, ids.SyncRunId, CreateResult(), "DOMAIN\\worker", CancellationToken.None));
 
             await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
             await connection.OpenAsync();
@@ -71,12 +71,13 @@ public sealed class EndpointScanResultPersistenceTests
         finally { TryDelete(path); }
     }
 
-    private static async Task<(string JobId, string AdGuid, long BaselineId, string SnapshotId)> SeedRunningScanAsync(string path)
+    private static async Task<(string JobId, string AdGuid, long BaselineId, string SnapshotId, string SyncRunId)> SeedRunningScanAsync(string path)
     {
         SqliteSchemaInitializer.Initialize(path);
         var jobId = Guid.NewGuid().ToString("N");
         var adGuid = Guid.NewGuid().ToString("D");
         var snapshotId = Guid.NewGuid().ToString("N");
+        var syncRunId = Guid.NewGuid().ToString("N");
         var baselineId = 0L;
         var now = DateTimeOffset.UtcNow.ToString("O");
 
@@ -102,6 +103,12 @@ public sealed class EndpointScanResultPersistenceTests
                 (id, source_url, retrieved_utc, sha256, record_count, windows_record_count)
             VALUES ($snapshot, 'https://download.microsoft.com/catalog.xlsx', $now, $hash, 1, 1);
 
+            INSERT INTO lifecycle_sync_runs
+                (id, started_utc, completed_utc, outcome, source_url, sha256,
+                 record_count, windows_record_count, snapshot_id, message)
+            VALUES ($run, $now, $now, 'Succeeded', 'https://download.microsoft.com/catalog.xlsx',
+                    $hash, 1, 1, $snapshot, 'Validated test snapshot');
+
             INSERT INTO lifecycle_catalog_records
                 (snapshot_id, source_row, product_name, edition, release, support_policy,
                  mainstream_end_date, extended_end_date)
@@ -122,7 +129,7 @@ public sealed class EndpointScanResultPersistenceTests
         await using var baseline = connection.CreateCommand();
         baseline.CommandText = "SELECT id FROM endpoint_identity_baselines WHERE hostname = 'PC-SCAN-01';";
         baselineId = Convert.ToInt64(await baseline.ExecuteScalarAsync());
-        return (jobId, adGuid, baselineId, snapshotId);
+        return (jobId, adGuid, baselineId, snapshotId, syncRunId);
     }
 
     private static EndpointScanResult CreateResult() => new(

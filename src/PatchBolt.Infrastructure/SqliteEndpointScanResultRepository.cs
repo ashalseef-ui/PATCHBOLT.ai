@@ -35,6 +35,7 @@ public sealed class SqliteEndpointScanResultRepository
         long identityBaselineId,
         EndpointIdentityAssessment identityAssessment,
         string lifecycleSnapshotId,
+        string lifecycleSyncRunId,
         EndpointScanResult result,
         string actor,
         CancellationToken cancellationToken)
@@ -47,6 +48,7 @@ public sealed class SqliteEndpointScanResultRepository
             identityBaselineId <= 0 ||
             identityAssessment.Decision != EndpointIdentityDecision.Verified ||
             string.IsNullOrWhiteSpace(lifecycleSnapshotId) || lifecycleSnapshotId.Length > 64 ||
+            string.IsNullOrWhiteSpace(lifecycleSyncRunId) || lifecycleSyncRunId.Length > 64 ||
             string.IsNullOrWhiteSpace(actor) || actor.Length > 256)
             throw new ArgumentException("A valid job, verified endpoint identity, active lifecycle snapshot and actor are required.");
 
@@ -60,6 +62,9 @@ public sealed class SqliteEndpointScanResultRepository
 
         var id = Guid.NewGuid().ToString("N");
         var now = DateTimeOffset.UtcNow;
+        if (result.CollectedUtc < now.AddMinutes(-30) || result.CollectedUtc > now.AddMinutes(2))
+            throw new InvalidOperationException("Scan result timestamp is stale or too far in the future.");
+
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
@@ -101,10 +106,14 @@ public sealed class SqliteEndpointScanResultRepository
         {
             catalogue.Transaction = transaction;
             catalogue.CommandText = """
-                SELECT COUNT(*) FROM lifecycle_catalog_state
-                WHERE id = 1 AND active_snapshot_id = $snapshot;
+                SELECT COUNT(*)
+                FROM lifecycle_catalog_state state
+                JOIN lifecycle_sync_runs run ON run.snapshot_id = state.active_snapshot_id
+                WHERE state.id = 1 AND state.active_snapshot_id = $snapshot
+                  AND run.id = $run AND run.outcome = 'Succeeded';
                 """;
             catalogue.Parameters.AddWithValue("$snapshot", lifecycleSnapshotId);
+            catalogue.Parameters.AddWithValue("$run", lifecycleSyncRunId);
             if (Convert.ToInt32(await catalogue.ExecuteScalarAsync(cancellationToken),
                     System.Globalization.CultureInfo.InvariantCulture) != 1)
                 throw new InvalidOperationException("The lifecycle catalogue snapshot is no longer active. Refresh the catalogue and rerun the scan.");
@@ -168,7 +177,8 @@ public sealed class SqliteEndpointScanResultRepository
             inventory.Transaction = transaction;
             inventory.CommandText = """
                 UPDATE devices SET last_scan_utc = $collected
-                WHERE hostname = $hostname COLLATE NOCASE AND object_guid = $guid;
+                WHERE hostname = $hostname COLLATE NOCASE AND object_guid = $guid
+                  AND (last_scan_utc IS NULL OR last_scan_utc <= $collected);
                 """;
             inventory.Parameters.AddWithValue("$collected", result.CollectedUtc.ToString("O"));
             inventory.Parameters.AddWithValue("$hostname", hostname);

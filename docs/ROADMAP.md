@@ -49,7 +49,7 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add bounded requester-scoped job history API and operator/admin job monitor UI (CI verified).
 - [x] Add requester-scoped job cancellation and stop-request API/UI, including access-rule tests and audit of denied cross-requester read/stop attempts (CI verified).
 
-- [x] Add transactional successful scan-result persistence bound to the running job target, verified identity baseline and active lifecycle snapshot; atomically record scan history, inventory scan timestamp, job completion and audit (CI pending; remote worker and inventory/report read integration remain open).
+- [x] Add transactional successful scan-result persistence bound to the running job target, verified identity baseline and active lifecycle snapshot and successful sync run; atomically record scan history, inventory scan timestamp, job completion and audit (CI pending; remote worker and inventory/report read integration remain open).
 - [ ] Implement manual scan execution (online/offline), job ownership, progress, cancellation, endpoint safety checks and verified cleanup.
 - [x] Add content-addressed central package storage, SHA-256 verification, safe filename rules, deduplication and metadata persistence with tests.
 - [x] Add authenticated operator package upload and library APIs/UI with server-computed SHA-256 checks, bounded request size and explicit Pending signature state (CI verified).
