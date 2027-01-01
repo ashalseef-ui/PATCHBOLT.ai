@@ -139,7 +139,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
             "Deployment request created",
             $"Request {id}; package {input.PackageArtifactId}; targets {targets.Length}; updates {updates.Length}; state {state}; blockers {string.Join(",", blockers)}.",
-            now, cancellationToken);
+            now, cancellationToken, $"deployment-request:{id}");
         await transaction.CommitAsync(cancellationToken);
 
         return new DeploymentRequestRecord(id, input.PackageArtifactId, actor.Trim(), now, state,
@@ -190,7 +190,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
             throw new InvalidOperationException("Deployment request changed before approval.");
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
-            "Deployment request approved", $"Request {id}; approval only. No deployment was executed.", now, cancellationToken);
+            "Deployment request approved", $"Request {id}; approval only. No deployment was executed.", now, cancellationToken, $"deployment-request:{id}");
         await transaction.CommitAsync(cancellationToken);
         return current with { State = "Approved", ReviewedBy = actor.Trim(), ReviewedUtc = now };
     }
@@ -223,7 +223,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
             throw new InvalidOperationException("Deployment request changed before rejection.");
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
-            "Deployment request rejected", $"Request {id}; reason: {reason.Trim()}.", now, cancellationToken);
+            "Deployment request rejected", $"Request {id}; reason: {reason.Trim()}.", now, cancellationToken, $"deployment-request:{id}");
         await transaction.CommitAsync(cancellationToken);
         return current with { State = "Rejected", ReviewedBy = actor.Trim(), ReviewedUtc = now, ReviewReason = reason.Trim() };
     }

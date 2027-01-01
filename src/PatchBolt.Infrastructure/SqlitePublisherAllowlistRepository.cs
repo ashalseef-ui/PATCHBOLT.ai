@@ -75,7 +75,7 @@ public sealed class SqlitePublisherAllowlistRepository : IPublisherAllowlistRepo
 
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
             "Publisher allowlist entry added", $"Certificate {normalizedThumbprint}; extensions {string.Join(", ", extensions)}.",
-            now, cancellationToken);
+            now, cancellationToken, $"publisher-allowlist:{id}");
         await transaction.CommitAsync(cancellationToken);
         return new PublisherAllowlistRecord(id, normalizedThumbprint, extensions, actor, now, actor, now, null);
     }
@@ -123,7 +123,7 @@ public sealed class SqlitePublisherAllowlistRepository : IPublisherAllowlistRepo
 
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
             "Publisher allowlist entry updated", $"Entry {id}; certificate {normalizedThumbprint}; extensions {string.Join(", ", extensions)}.",
-            now, cancellationToken);
+            now, cancellationToken, $"publisher-allowlist:{id}");
         await transaction.CommitAsync(cancellationToken);
         return new PublisherAllowlistRecord(id, normalizedThumbprint, extensions, actor, now, actor, now, null);
     }
@@ -155,7 +155,7 @@ public sealed class SqlitePublisherAllowlistRepository : IPublisherAllowlistRepo
 
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
             "Publisher allowlist entry revoked", $"Entry {id} revoked; certificate is no longer active in publisher policy.",
-            now, cancellationToken);
+            now, cancellationToken, $"publisher-allowlist:{id}");
         await transaction.CommitAsync(cancellationToken);
 
         var all = await GetAllAsync(cancellationToken);

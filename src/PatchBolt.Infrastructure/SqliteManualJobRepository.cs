@@ -127,7 +127,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             await SqliteAuditTransactionWriter.InsertAsync(
                 connection, transaction, requestedBy, "Manual scan job queued",
                 $"Job {id}; type {type}; targets {normalized.Count}. Queue record only; no endpoint contacted.",
-                now, cancellationToken);
+                now, cancellationToken, $"manual-job:{id}");
 
             await transaction.CommitAsync(cancellationToken);
         }
@@ -362,7 +362,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
                 await SqliteAuditTransactionWriter.InsertAsync(
                     connection, transaction, actor, "Manual job target finalized",
                     $"Job {id}; target {target.Hostname}; previous state {target.PreviousState}; new state {nextState}. {outcome}",
-                    DateTimeOffset.UtcNow, cancellationToken);
+                    DateTimeOffset.UtcNow, cancellationToken, $"endpoint:{target.Hostname}");
             }
         }
 
@@ -379,7 +379,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await SqliteAuditTransactionWriter.InsertAsync(
             connection, transaction, actor, action,
             $"Job {id}; previous state {expectedState}; new state {nextState}. {outcome}",
-            DateTimeOffset.UtcNow, cancellationToken);
+            DateTimeOffset.UtcNow, cancellationToken, $"manual-job:{id}");
 
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -465,7 +465,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await SqliteAuditTransactionWriter.InsertAsync(
             connection, transaction, actor, action,
             $"Job {jobId}; target {hostname}; previous state {expectedState}; new state {nextState}. {outcome}",
-            now, cancellationToken);
+            now, cancellationToken, $"endpoint:{hostname}");
 
         if (ManualJobStateRules.IsTerminal(nextState) && jobState is "Running" or "StopRequested")
         {

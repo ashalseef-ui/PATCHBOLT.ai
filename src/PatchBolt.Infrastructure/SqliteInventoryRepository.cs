@@ -235,7 +235,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                 await SqliteAuditTransactionWriter.InsertAsync(
                     connection, transaction, "PatchBolt", "Manual job target cancelled",
                     $"Job {target.JobId}; target {target.TargetHostname}; previous state Queued; new state Cancelled. {retirementOutcome}",
-                    DateTimeOffset.UtcNow, cancellationToken);
+                    DateTimeOffset.UtcNow, cancellationToken, $"endpoint:{target.TargetHostname}");
             }
         }
 
@@ -268,7 +268,7 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
                 await SqliteAuditTransactionWriter.InsertAsync(
                     connection, transaction, "PatchBolt", "Manual job cancelled",
                     $"Job {jobId}; previous state Queued; new state Cancelled. All queued targets were cancelled because their endpoint identities were retired.",
-                    DateTimeOffset.UtcNow, cancellationToken);
+                    DateTimeOffset.UtcNow, cancellationToken, $"manual-job:{jobId}");
             }
         }
 
