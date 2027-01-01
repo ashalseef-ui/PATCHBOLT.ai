@@ -27,6 +27,7 @@ Content-Type: application/json
 - Accepts only `OnlineScan` or `OfflineScan`.
 - Accepts 1–5,000 targets; hostnames and GUIDs must be valid and hostnames unique.
 - Re-reads central inventory and requires the current hostname-to-AD-objectGUID association to match each submitted target.
+- Refreshes Microsoft's official Product Lifecycle catalogue before creating the scan job. If refresh fails, the request is blocked and no job is queued; the last-known-good active snapshot remains available.
 - Persists the requesting Windows identity, job type, correlation ID, and target identity snapshot.
 - Enforces one active job per endpoint with a SQLite partial unique index and a transaction.
 - Returns `executionEnabled: false`. A successful response means only that a queue record was created.

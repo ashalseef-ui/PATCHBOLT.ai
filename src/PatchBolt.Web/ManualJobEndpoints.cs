@@ -10,6 +10,7 @@ public static class ManualJobEndpoints
         app.MapPost("/api/jobs/manual-scan", async (
             CreateManualScanRequest request, HttpContext context,
             IDeviceReadRepository devices, IManualJobRepository jobs,
+            MicrosoftLifecycleCatalogSyncService lifecycleCatalog,
             IAuditWriter audit, CancellationToken ct) =>
         {
             var actor = context.User.Identity?.Name ?? "Unknown";
@@ -22,6 +23,24 @@ public static class ManualJobEndpoints
                 return Results.BadRequest(new { error = selectionError });
             if (!ManualScanRequestRules.IsSupportedScanType(request.Type))
                 return Results.BadRequest(new { error = "Only manual online or offline scan jobs can be queued. Deployment and restart remain unavailable." });
+
+            // Refresh Microsoft's lifecycle data before accepting a scan request.
+            // If refresh fails, fail closed and preserve the last-known-good snapshot.
+            try
+            {
+                await lifecycleCatalog.SyncAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                await audit.WriteAsync(actor, "Manual scan blocked",
+                    $"Microsoft lifecycle catalogue refresh failed; no scan job was queued. {ex.Message}",
+                    CancellationToken.None);
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
 
             var inventory = await devices.GetDevicesAsync(null, ct);
             var targetIdentities = targets
