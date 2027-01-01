@@ -152,6 +152,22 @@ public sealed class WebSecurityIntegrationTests
 
 
     [Fact]
+    public async Task Package_signature_verification_is_administrator_only()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var administrator = factory.CreateAdministratorClient();
+        using var operatorClient = factory.CreateOperatorClient();
+
+        using var administratorResponse = await administrator.PostAsync(
+            "/api/packages/missing-artifact/verify-signature", content: null);
+        using var operatorResponse = await operatorClient.PostAsync(
+            "/api/packages/missing-artifact/verify-signature", content: null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, administratorResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, operatorResponse.StatusCode);
+    }
+
+    [Fact]
     public async Task Package_repository_cleanup_is_administrator_only()
     {
         using var factory = new PatchBoltWebApplicationFactory();
