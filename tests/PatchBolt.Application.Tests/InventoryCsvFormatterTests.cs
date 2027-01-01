@@ -41,6 +41,6 @@ public sealed class InventoryCsvFormatterTests
     public void Export_of_empty_inventory_keeps_headers()
     {
         var csv = System.Text.Encoding.UTF8.GetString(InventoryCsvFormatter.Format(Array.Empty<Device>()));
-        Assert.Contains("Hostname,OperatingSystem,OperatingSystemVersion,Role,LifecycleStatus,LifecycleSupportEndDate,LifecycleMessage,LifecycleEvidence,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus", csv);
+        Assert.Contains("Hostname,ADReportedOperatingSystem,ADReportedOperatingSystemVersion,ScanVerifiedOperatingSystem,ScanVerifiedEdition,ScanVerifiedVersion,ScanVerifiedBuild,ScanMode,PendingReboot,MissingUpdateCount,Role,LifecycleStatus,LifecycleSupportEndDate,LifecycleMessage,LifecycleEvidence,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus", csv);
     }
 }
