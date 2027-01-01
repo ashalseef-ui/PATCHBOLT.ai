@@ -34,6 +34,9 @@ builder.Services.AddSingleton<IPackageSignatureVerifier, WindowsAuthenticodePack
 builder.Services.AddSingleton<IPublisherAllowlistRepository>(_ => new SqlitePublisherAllowlistRepository(databasePath));
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
+builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
+    new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
+        sp.GetRequiredService<IPackageRepositoryReconciler>()));
 builder.Services.AddSingleton(_ => new SqliteReadinessProbe(databasePath, packageDirectory));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
@@ -130,6 +133,7 @@ app.MapManualJobEndpoints();
 app.MapPackageArtifactEndpoints();
 app.MapPublisherAllowlistEndpoints();
 app.MapPackageReconciliationEndpoints();
+app.MapPackageRepositoryLifecycleEndpoints();
 app.MapLifecycleCatalogEndpoints();
 
 app.Run();

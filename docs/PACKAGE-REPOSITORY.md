@@ -177,3 +177,17 @@ References:
 - [CryptMsgGetParam](https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-cryptmsggetparam)
 - [Decoding Signed Data](https://learn.microsoft.com/en-us/windows/win32/SecCrypto/decoding-signed-data)
 - [WinVerifyTrust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust)
+
+
+## Repository lifecycle protection
+
+Schema migration 19 adds cross-instance package repository operation leases and persisted cleanup previews. Uploads register a lease before creating a staging file and renew it during long transfers; stored-package integrity checks also register leases. Completed operations close their leases. Expired active leases are marked Abandoned during cleanup preview generation, and abandoned/expired leases do not authorize retention indefinitely.
+
+Administrator-only cleanup is a two-step manual operation:
+
+1. Request a preview. A complete, bounded reconciliation is required. Only content-addressed files with no metadata reference and staging files older than 24 hours are candidates. Files younger than 24 hours are retained. A preview expires after 15 minutes and is bound to the administrator who requested it.
+2. Explicitly confirm the preview. The service revalidates every candidate's exact repository-relative layout, rejects path traversal and reparse points, starts an immediate SQLite write transaction, and performs a fresh metadata-reference and unexpired-operation-lease check immediately before deleting each file. The write transaction serializes cleanup against new operation-lease acquisition across host instances.
+
+Cleanup deletes individual validated files only; it never recursively deletes directories and never follows junctions or reparse points. Unknown paths, incomplete reconciliation, excessive candidate counts, active leases, referenced content, expired previews and ambiguous conditions are preserved. Cleanup preview, completion and API-reported failures are audited. The operation is resumable by creating a new preview after an interrupted request; already-absent files are reported separately.
+
+The lease expiry is 30 minutes and upload heartbeats occur during data transfer. The 24-hour minimum file-age gate is an additional conservative retention boundary, not a substitute for leases. These controls assume the configured repository root and its parent directories remain writable only by trusted administrators and the PatchBolt service identity. They do not make a compromised local administrator or a malicious filesystem administrator safe.

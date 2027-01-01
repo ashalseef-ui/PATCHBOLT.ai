@@ -9,11 +9,13 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
     private const long MaximumPackageBytes = 8L * 1024 * 1024 * 1024;
     private readonly string _connectionString;
     private readonly string _repositoryRoot;
+    private readonly IPackageRepositoryLifecycleService _lifecycle;
 
     public SqlitePackageArtifactRepository(string databasePath, string repositoryRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         _repositoryRoot = Path.GetFullPath(repositoryRoot);
+        _lifecycle = new SqlitePackageRepositoryLifecycleService(databasePath, _repositoryRoot);
         Directory.CreateDirectory(_repositoryRoot);
         PackageStoragePathGuard.EnsureNoReparsePointInPath(_repositoryRoot);
         _connectionString = new SqliteConnectionStringBuilder
@@ -45,6 +47,9 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         Directory.CreateDirectory(stagingDirectory);
         PackageStoragePathGuard.EnsureNoReparsePointInPath(stagingDirectory);
         var stagingPath = Path.Combine(stagingDirectory, Guid.NewGuid().ToString("N") + ".part");
+        var stagingRelativePath = Path.GetRelativePath(_repositoryRoot, stagingPath).Replace('\\', '/');
+        var operationId = await _lifecycle.BeginOperationAsync("Upload", expectedSha256, stagingRelativePath, cancellationToken);
+        var lastLeaseRenewal = DateTimeOffset.UtcNow;
         long size = 0;
         string actualHash;
 
@@ -64,6 +69,11 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
                         throw new InvalidDataException("Package exceeds the 8 GiB repository limit.");
                     hash.AppendData(buffer, 0, read);
                     await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    if (DateTimeOffset.UtcNow - lastLeaseRenewal >= TimeSpan.FromMinutes(5))
+                    {
+                        await _lifecycle.RenewOperationAsync(operationId, cancellationToken);
+                        lastLeaseRenewal = DateTimeOffset.UtcNow;
+                    }
                 }
                 await destination.FlushAsync(cancellationToken);
             }
@@ -162,6 +172,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         {
             if (File.Exists(stagingPath))
                 File.Delete(stagingPath);
+            await _lifecycle.CompleteOperationAsync(operationId, CancellationToken.None);
         }
     }
 
@@ -172,6 +183,10 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         if (artifact is null)
             return null;
 
+        var operationId = await _lifecycle.BeginOperationAsync(
+            "IntegrityVerification", artifact.Sha256, null, cancellationToken);
+        try
+        {
         var path = Path.GetFullPath(Path.Combine(_repositoryRoot, artifact.StoredRelativePath));
         try
         {
@@ -196,6 +211,11 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         var intact = actualSize == artifact.SizeBytes &&
             string.Equals(actualHash, artifact.Sha256, StringComparison.Ordinal);
         return new PackageIntegrityResult(artifact.Id, artifact.Sha256, actualHash, actualSize, intact);
+        }
+        finally
+        {
+            await _lifecycle.CompleteOperationAsync(operationId, CancellationToken.None);
+        }
     }
 
     public async Task<PackageArtifact?> GetAsync(string id, CancellationToken cancellationToken)
