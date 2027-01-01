@@ -73,4 +73,19 @@ public sealed class PublisherAllowlistRepositoryTests
         Assert.Equal(new[] { ".cab", ".exe" },
             PublisherAllowlistRules.NormalizeExtensions([".EXE", ".cab"]));
     }
+    [Fact]
+    public void Publisher_allowlist_and_package_artifact_rules_share_the_same_supported_extensions()
+    {
+        var extensions = new[] { ".exe", ".msi", ".msp", ".cab", ".msu" };
+
+        Assert.Equal(extensions.OrderBy(x => x, StringComparer.Ordinal),
+            PublisherAllowlistRules.NormalizeExtensions(extensions));
+
+        foreach (var extension in extensions)
+            Assert.True(PackageArtifactRules.IsSupportedFileName("update" + extension));
+
+        Assert.Null(PublisherAllowlistRules.NormalizeExtensions([".zip"]));
+        Assert.False(PackageArtifactRules.IsSupportedFileName("update.zip"));
+    }
+
 }
