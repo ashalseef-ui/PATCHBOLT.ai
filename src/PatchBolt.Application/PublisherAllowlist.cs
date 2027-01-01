@@ -22,9 +22,6 @@ public interface IPublisherAllowlistRepository
 
 public static class PublisherAllowlistRules
 {
-    private static readonly HashSet<string> SupportedExtensions =
-        new(StringComparer.OrdinalIgnoreCase) { ".exe", ".msi", ".msp", ".cab", ".msu" };
-
     public static string? NormalizeThumbprint(string? value) =>
         PackagePublisherPolicyRules.NormalizeThumbprint(value);
 
@@ -32,10 +29,12 @@ public static class PublisherAllowlistRules
     {
         if (extensions is null || extensions.Count == 0)
             return null;
-        var normalized = extensions.Select(x => x?.Trim().ToLowerInvariant() ?? string.Empty).ToArray();
-        if (normalized.Any(x => !SupportedExtensions.Contains(x)) ||
-            normalized.Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalized.Length)
+        var normalized = extensions.Select(PackageExtensionRules.Normalize).ToArray();
+        if (normalized.Any(x => x is null))
             return null;
-        return normalized.OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        var supported = normalized.Select(x => x!).ToArray();
+        if (supported.Distinct(StringComparer.OrdinalIgnoreCase).Count() != supported.Length)
+            return null;
+        return supported.OrderBy(x => x, StringComparer.Ordinal).ToArray();
     }
 }
