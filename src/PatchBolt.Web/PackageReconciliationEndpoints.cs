@@ -14,7 +14,7 @@ public static class PackageReconciliationEndpoints
             var actor = context.User.Identity?.Name ?? "Unknown";
             var detail = $"Artifacts {report.ArtifactCount}; content files {report.ContentFileCount}; " +
                 $"staging files {report.StagingFileCount}; findings {report.Findings.Count}; complete {report.ScanComplete}.";
-            await audit.WriteAsync(actor, "Package repository reconciliation", detail, ct);
+            await audit.WriteAsync(actor, "Package repository reconciliation", detail, ct, "package-repository");
             return Results.Ok(report);
         }).RequireAuthorization(PatchBoltRoles.Administrator);
         return app;
