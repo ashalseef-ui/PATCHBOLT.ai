@@ -81,6 +81,16 @@ public static class ManualJobEndpoints
                 return Results.Forbid();
             }
 
+            if (job.State == ManualJobState.StopRequested)
+            {
+                return Results.Accepted($"/api/jobs/{job.Id}", new
+                {
+                    job.Id,
+                    state = ManualJobState.StopRequested.ToString(),
+                    outcome = "A stop request is already pending. The job remains non-terminal until a worker confirms that stopping completed safely."
+                });
+            }
+
             var next = job.State switch
             {
                 ManualJobState.Queued => ManualJobState.Cancelled,
