@@ -36,7 +36,7 @@ public static class PackageArtifactEndpoints
             if (result is null)
                 return Results.NotFound();
             await audit.WriteAsync(actor, "Package integrity verification",
-                $"Artifact {id}; intact {result.IsIntact}; expected {result.ExpectedSha256}; actual {result.ActualSha256 ?? "missing"}.", ct);
+                $"Artifact {id}; intact {result.IsIntact}; expected {result.ExpectedSha256}; actual {result.ActualSha256 ?? "missing"}.", ct, $"package:{id}");
             return result.IsIntact
                 ? Results.Ok(result)
                 : Results.Conflict(result);
@@ -69,7 +69,7 @@ public static class PackageArtifactEndpoints
             }
             catch (InvalidDataException exception)
             {
-                await audit.WriteAsync(actor, "Package artifact rejected", exception.Message, CancellationToken.None);
+                await audit.WriteAsync(actor, "Package artifact rejected", exception.Message, CancellationToken.None, $"package-upload:{fileName}");
                 return Results.BadRequest(new { error = exception.Message });
             }
             catch (ArgumentException exception)
