@@ -9,9 +9,13 @@ public sealed class PackageApplicabilityRulesTests
     private static readonly EndpointApplicabilityProfile Endpoint =
         new("Windows 11", "Enterprise", "x64", "26100");
     private static readonly string Hash = new('A', 64);
-    private static readonly ValidatedPackageApplicabilityEvidence Evidence = new(
-        Hash, "KB5070001", "Windows 11", "Enterprise", "x64",
-        22000, 27999, "https://updates.example.test/evidence/KB5070001", Now.AddHours(-1));
+    private static ValidatedPackageApplicabilityEvidence Evidence(
+        string? hash = null, string update = "KB5070001", string product = "Windows 11",
+        string edition = "Enterprise", string architecture = "x64", int minimumBuild = 22000,
+        int maximumBuild = 27999, string source = "https://updates.example.test/evidence/KB5070001",
+        DateTimeOffset? retrieved = null) =>
+        new(hash ?? Hash, update, product, edition, architecture, minimumBuild,
+            maximumBuild, source, retrieved ?? Now.AddHours(-1));
 
     [Fact]
     public void Exact_validated_match_is_applicable()
@@ -24,7 +28,7 @@ public sealed class PackageApplicabilityRulesTests
     [Fact]
     public void Missing_evidence_is_blocked()
     {
-        var result = Evaluate(omitEvidence: true);
+        var result = PackageApplicabilityRules.Evaluate(Endpoint, Hash, "KB5070001", null, Now, TimeSpan.FromHours(24));
         Assert.Equal("ApplicabilityEvidenceMissing", result.Code);
         Assert.False(result.MayProceed);
     }
@@ -45,30 +49,28 @@ public sealed class PackageApplicabilityRulesTests
     [Fact]
     public void Evidence_for_another_package_is_not_applicable()
     {
-        var result = Evaluate(packageSha256: new string('B', 64));
+        var result = Evaluate(evidence: Evidence(hash: new string('B', 64)));
         Assert.Equal("PackageEvidenceMismatch", result.Code);
     }
 
     [Fact]
     public void Evidence_for_another_update_is_not_applicable()
     {
-        var result = Evaluate(updateIdentity: "KB5070002");
+        var result = Evaluate(evidence: Evidence(update: "KB5070002"));
         Assert.Equal("UpdateIdentityMismatch", result.Code);
     }
 
     [Fact]
     public void Stale_evidence_is_blocked()
     {
-        var stale = Evidence with { RetrievedUtc = Now.AddDays(-2) };
-        var result = Evaluate(evidence: stale);
+        var result = Evaluate(evidence: Evidence(retrieved: Now.AddDays(-2)));
         Assert.Equal("ApplicabilityEvidenceStale", result.Code);
     }
 
     [Fact]
     public void Non_https_provenance_is_blocked()
     {
-        var invalid = Evidence with { SourceReference = "file:///tmp/evidence.json" };
-        var result = Evaluate(evidence: invalid);
+        var result = Evaluate(evidence: Evidence(source: "file:///tmp/evidence.json"));
         Assert.Equal("ApplicabilityEvidenceInvalid", result.Code);
     }
 
@@ -82,8 +84,7 @@ public sealed class PackageApplicabilityRulesTests
     [Fact]
     public void Future_evidence_timestamp_is_blocked()
     {
-        var future = Evidence with { RetrievedUtc = Now.AddMinutes(10) };
-        var result = Evaluate(evidence: future);
+        var result = Evaluate(evidence: Evidence(retrieved: Now.AddMinutes(10)));
         Assert.Equal("ApplicabilityEvidenceTimestampInvalid", result.Code);
     }
 
@@ -91,13 +92,12 @@ public sealed class PackageApplicabilityRulesTests
         EndpointApplicabilityProfile? endpoint = null,
         string? packageSha256 = null,
         string? updateIdentity = null,
-        ValidatedPackageApplicabilityEvidence? evidence = null,
-        bool omitEvidence = false) =>
+        ValidatedPackageApplicabilityEvidence? evidence = null) =>
         PackageApplicabilityRules.Evaluate(
             endpoint ?? Endpoint,
             packageSha256 ?? Hash,
             updateIdentity ?? "KB5070001",
-            omitEvidence ? null : evidence ?? Evidence,
+            evidence ?? Evidence(),
             Now,
             TimeSpan.FromHours(24));
 }
