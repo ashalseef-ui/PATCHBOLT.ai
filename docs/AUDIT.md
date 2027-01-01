@@ -41,7 +41,7 @@ Invalid values return 400 with `{ "error": "…" }`. Filters are bound as SQL pa
 
 The console builds the export link from the filters that produced the rows on screen, not from unsubmitted input values, so the CSV always matches the displayed result set.
 
-Each export is itself recorded as an `Audit CSV export` event with the requesting administrator, row count, truncation flag and filters. It is written after the rows are read, so it never appears in its own file.
+Each export is itself recorded as an `Audit CSV export` event with the requesting administrator, row count, truncation flag and the names of the filter dimensions used. User-supplied filter values are deliberately excluded from this audit event because they may contain sensitive text. It is written after the rows are read, so it never appears in its own file.
 
 ### CSV safety
 
@@ -53,6 +53,6 @@ The current audit schema has no separate target or resource column. Where an eve
 
 ### Secrets
 
-The export contains only the five stored audit columns. Audit writers store bounded outcome text and exception types, never passwords, tokens, credentials, stack traces or package contents. The export does not join any other table.
+The export contains only the five stored audit columns. Export audit metadata records filter dimensions but never submitted filter values. Audit writers store bounded outcome text and exception types, never passwords, tokens, credentials, stack traces or package contents. The export does not join any other table.
 
 This remains an operational audit foundation, not tamper-proof or compliance-grade logging. Production hardening still needs restricted database ACLs, retention/export policy, backup protection, centralized forwarding or append-only storage, and audit coverage for future scan/deployment lifecycle transitions. A separate audit event schema with immutable target and correlation fields is also still required before high-assurance claims.

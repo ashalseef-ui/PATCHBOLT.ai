@@ -129,18 +129,28 @@ public sealed class AuditReportingIntegrationTests
     }
 
     [Fact]
-    public async Task Export_is_itself_audited_without_appearing_in_its_own_file()
+    public async Task Export_is_audited_without_recording_user_supplied_filter_values()
     {
         using var factory = new PatchBoltWebApplicationFactory();
         using var administrator = factory.CreateAdministratorClient();
 
-        using var export = await administrator.GetAsync("/api/audit/export?action=Audit%20CSV%20export");
+        const string actorFilter = "SensitiveActorFilter";
+        const string actionFilter = "SensitiveActionFilter";
+        const string outcomeFilter = "SensitiveOutcomeFilter";
+        using var export = await administrator.GetAsync(
+            "/api/audit/export?actor=" + Uri.EscapeDataString(actorFilter) +
+            "&action=" + Uri.EscapeDataString(actionFilter) +
+            "&outcome=" + Uri.EscapeDataString(outcomeFilter) +
+            "&from=2027-01-01&to=2027-01-02");
         Assert.Equal("0", export.Headers.GetValues(AuditEndpoints.ExportRowCountHeader).Single());
 
         var audit = factory.Services.GetRequiredService<IAuditReadRepository>();
         var events = await audit.GetRecentAsync(10, "integration-test", "Audit CSV export", CancellationToken.None);
         var recorded = Assert.Single(events);
         Assert.Contains("Exported 0 audit event(s)", recorded.Outcome);
-        Assert.Contains("action~'Audit CSV export'", recorded.Outcome);
+        Assert.Contains("filters: actor, action, outcome, from, to", recorded.Outcome);
+        Assert.DoesNotContain(actorFilter, recorded.Outcome, StringComparison.Ordinal);
+        Assert.DoesNotContain(actionFilter, recorded.Outcome, StringComparison.Ordinal);
+        Assert.DoesNotContain(outcomeFilter, recorded.Outcome, StringComparison.Ordinal);
     }
 }

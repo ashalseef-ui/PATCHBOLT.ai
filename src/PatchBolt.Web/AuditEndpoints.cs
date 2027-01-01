@@ -55,14 +55,16 @@ public static class AuditEndpoints
         return app;
     }
 
+    // Filter values are user-controlled and may contain secrets. Record only which
+    // dimensions were used; never copy submitted filter text into the audit trail.
     private static string DescribeFilters(AuditQuery query)
     {
         var parts = new List<string>();
-        if (query.Actor.Length > 0) parts.Add($"actor~'{query.Actor}'");
-        if (query.Action.Length > 0) parts.Add($"action~'{query.Action}'");
-        if (query.Outcome.Length > 0) parts.Add($"outcome~'{query.Outcome}'");
-        if (query.FromUtc is { } from) parts.Add($"from {from.UtcDateTime:O}");
-        if (query.ToUtc is { } to) parts.Add($"before {to.UtcDateTime:O}");
+        if (query.Actor.Length > 0) parts.Add("actor");
+        if (query.Action.Length > 0) parts.Add("action");
+        if (query.Outcome.Length > 0) parts.Add("outcome");
+        if (query.FromUtc is not null) parts.Add("from");
+        if (query.ToUtc is not null) parts.Add("to");
         return parts.Count == 0 ? "none" : string.Join(", ", parts);
     }
 }
