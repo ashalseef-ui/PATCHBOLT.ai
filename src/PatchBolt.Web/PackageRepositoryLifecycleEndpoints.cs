@@ -20,13 +20,13 @@ public static class PackageRepositoryLifecycleEndpoints
             catch (OperationCanceledException)
             {
                 await audit.WriteAsync(actor, "Package repository cleanup preview cancelled",
-                    "Administrator cleanup preview was cancelled.", CancellationToken.None);
+                    "Administrator cleanup preview was cancelled.", CancellationToken.None, "package-repository");
                 throw;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 await audit.WriteAsync(actor, "Package repository cleanup preview failed",
-                    exception.GetType().Name, CancellationToken.None);
+                    exception.GetType().Name, CancellationToken.None, "package-repository");
                 return Results.Conflict(new { error = exception.Message });
             }
         }).RequireAuthorization(PatchBoltRoles.Administrator);
@@ -44,13 +44,13 @@ public static class PackageRepositoryLifecycleEndpoints
             catch (OperationCanceledException)
             {
                 await audit.WriteAsync(actor, "Package repository cleanup cancelled",
-                    "Administrator cleanup was cancelled; create a fresh preview before retrying.", CancellationToken.None);
+                    "Administrator cleanup was cancelled; create a fresh preview before retrying.", CancellationToken.None, $"cleanup-preview:{previewId}");
                 throw;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 await audit.WriteAsync(actor, "Package repository cleanup failed",
-                    exception.GetType().Name, CancellationToken.None);
+                    exception.GetType().Name, CancellationToken.None, $"cleanup-preview:{previewId}");
                 return Results.Conflict(new { error = exception.Message });
             }
         }).RequireAuthorization(PatchBoltRoles.Administrator);
