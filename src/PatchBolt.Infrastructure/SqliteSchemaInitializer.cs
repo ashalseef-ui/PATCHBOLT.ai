@@ -530,6 +530,41 @@ public static class SqliteSchemaInitializer
                 savedViewBuildEditionLifecycle.ExecuteNonQuery();
             }
 
+
+            if (currentVersion < 17)
+            {
+                using var endpointScanResults = connection.CreateCommand();
+                endpointScanResults.Transaction = transaction;
+                endpointScanResults.CommandText = """
+                    CREATE TABLE IF NOT EXISTS endpoint_scan_results (
+                        id TEXT PRIMARY KEY,
+                        job_id TEXT NOT NULL REFERENCES manual_jobs(id),
+                        hostname TEXT NOT NULL COLLATE NOCASE,
+                        ad_object_guid TEXT NOT NULL,
+                        identity_baseline_id INTEGER NOT NULL REFERENCES endpoint_identity_baselines(id),
+                        lifecycle_snapshot_id TEXT NOT NULL REFERENCES lifecycle_catalog_snapshots(id),
+                        scan_mode TEXT NOT NULL CHECK (scan_mode IN ('Online', 'Offline')),
+                        collected_utc TEXT NOT NULL,
+                        persisted_utc TEXT NOT NULL,
+                        lifecycle_status TEXT NOT NULL,
+                        lifecycle_support_end_date TEXT NULL,
+                        lifecycle_message TEXT NOT NULL,
+                        result_json TEXT NOT NULL CHECK (length(result_json) <= 1048576)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_endpoint_scan_results_target
+                    ON endpoint_scan_results(hostname COLLATE NOCASE, collected_utc DESC);
+
+                    CREATE INDEX IF NOT EXISTS ix_endpoint_scan_results_job
+                    ON endpoint_scan_results(job_id, hostname COLLATE NOCASE);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (17, $applied);
+                    """;
+                endpointScanResults.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                endpointScanResults.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
