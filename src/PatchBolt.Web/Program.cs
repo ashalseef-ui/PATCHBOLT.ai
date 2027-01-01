@@ -35,6 +35,7 @@ builder.Services.AddSingleton<IPublisherAllowlistRepository>(_ => new SqlitePubl
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
 builder.Services.AddSingleton<IDeploymentRequestRepository>(_ => new SqliteDeploymentRequestRepository(databasePath));
+builder.Services.AddSingleton(_ => new SqliteDeploymentRequestReviewRepository(databasePath));
 builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
     new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
         sp.GetRequiredService<IPackageRepositoryReconciler>()));
@@ -136,6 +137,7 @@ app.MapPublisherAllowlistEndpoints();
 app.MapPackageReconciliationEndpoints();
 app.MapPackageRepositoryLifecycleEndpoints();
 app.MapDeploymentRequestEndpoints();
+app.MapDeploymentRequestReviewEndpoints();
 app.MapLifecycleCatalogEndpoints();
 
 app.Run();
