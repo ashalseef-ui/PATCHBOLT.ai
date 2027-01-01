@@ -8,7 +8,7 @@ public sealed class EndpointScanResultParserTests
 {
     private const string ValidPayload = """
         {
-          "schemaVersion": 2,
+          "schemaVersion": 3,
           "ok": true,
           "computerName": "PC-01",
           "domain": "example.test",
