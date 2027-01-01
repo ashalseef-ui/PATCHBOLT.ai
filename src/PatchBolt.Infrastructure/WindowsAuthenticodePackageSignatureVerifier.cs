@@ -308,6 +308,13 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             if (initial.SecondarySignatureCount >= MaxEmbeddedSignatures)
                 return (0, 0, false, true, null);
 
+            // Publisher policy currently persists one signer identity. Until every
+            // embedded signer can be surfaced and independently checked against the
+            // allowlist, accepting a multi-signed artifact would leave secondary
+            // signer identity outside publisher policy. Fail closed instead.
+            if (initial.SecondarySignatureCount > 0)
+                return (0, 0, true, false, null);
+
             for (uint signatureIndex = 1; signatureIndex <= initial.SecondarySignatureCount; signatureIndex++)
             {
                 var secondary = RunSignatureVerification(signatureIndex, VerifySpecificSignature);
