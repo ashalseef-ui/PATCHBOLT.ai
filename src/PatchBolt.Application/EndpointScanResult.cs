@@ -25,6 +25,7 @@ public sealed record EndpointScanResult(
     string Edition,
     string Version,
     string Build,
+    string Architecture,
     string ScanMode,
     DateTimeOffset CollectedUtc,
     bool PendingReboot,
@@ -51,7 +52,7 @@ public static class EndpointScanResultParser
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !HasUniquePropertyNames(root) ||
                 !root.TryGetProperty("schemaVersion", out var schema) ||
-                !schema.TryGetInt32(out var schemaVersion) || schemaVersion != 1)
+                !schema.TryGetInt32(out var schemaVersion) || schemaVersion is not (1 or 2))
                 throw new FormatException("Endpoint scan schema is invalid, ambiguous or unsupported.");
 
             if (!root.TryGetProperty("ok", out var ok) || ok.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
@@ -69,6 +70,13 @@ public static class EndpointScanResultParser
             var build = RequiredString(root, "build", 10);
             if (build.Length == 0 || build.Any(character => !char.IsAsciiDigit(character)))
                 throw new FormatException("Endpoint scan build must contain only decimal digits.");
+
+            var architecture = schemaVersion == 1 ? "Unknown" : RequiredString(root, "architecture", 16);
+            if (schemaVersion == 2 && !IsSupportedArchitecture(architecture))
+                throw new FormatException("Endpoint scan architecture is missing or unsupported.");
+            if (schemaVersion == 2)
+                architecture = architecture.Equals("arm64", StringComparison.OrdinalIgnoreCase)
+                    ? "ARM64" : architecture.ToLowerInvariant();
 
             var scanMode = RequiredString(root, "scanMode", 16);
             if (!scanMode.Equals("Online", StringComparison.OrdinalIgnoreCase) &&
@@ -111,6 +119,7 @@ public static class EndpointScanResultParser
                 edition,
                 version,
                 build,
+                architecture,
                 scanMode,
                 collectedUtc.ToUniversalTime(),
                 pending.GetBoolean(),
@@ -173,6 +182,11 @@ public static class EndpointScanResultParser
             throw new FormatException($"Endpoint scan policy field '{name}' must be a boolean.");
         return property.GetBoolean();
     }
+
+    private static bool IsSupportedArchitecture(string value) =>
+        value.Equals("x86", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("x64", StringComparison.OrdinalIgnoreCase) ||
+        value.Equals("arm64", StringComparison.OrdinalIgnoreCase);
 
     private static bool HasUniquePropertyNames(JsonElement element)
     {

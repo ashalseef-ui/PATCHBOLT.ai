@@ -163,7 +163,7 @@ public sealed class EndpointScanResultPersistenceTests
 
     private static EndpointScanResult CreateResult() => new(
         "PC-SCAN-01", "example.test", "Microsoft Windows 11 Enterprise", "Enterprise",
-        "10.0.26100", "26100", "Online", DateTimeOffset.UtcNow,
+        "10.0.26100", "26100", "x64", "Online", DateTimeOffset.UtcNow,
         false, "10.20.1.15", "10.20.1.0/24", "EXAMPLE\\alice",
         [new EndpointScanUpdate("KB5030001", "Security Update", "Important")], null);
 

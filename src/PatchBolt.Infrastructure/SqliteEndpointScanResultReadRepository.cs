@@ -53,6 +53,9 @@ public sealed class SqliteEndpointScanResultReadRepository : IEndpointScanResult
 
         var result = JsonSerializer.Deserialize<EndpointScanResult>(reader.GetString(14))
             ?? throw new InvalidOperationException("The persisted endpoint scan result could not be deserialized.");
+        // Older persisted schema-v1 scans predate architecture collection and remain display-only.
+        if (string.IsNullOrWhiteSpace(result.Architecture))
+            result = result with { Architecture = "Unknown" };
         return new EndpointScanReport(
             reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
             reader.GetString(4),

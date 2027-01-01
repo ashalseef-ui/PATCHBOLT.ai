@@ -83,8 +83,8 @@ public static class PackageApplicabilityRules
     {
         if (endpoint is null)
             return Block("EndpointProfileMissing", "A successful endpoint scan profile is required.");
-        if (!HasText(endpoint.WindowsProduct) || !HasText(endpoint.Edition) ||
-            !HasText(endpoint.Architecture) || !IsBuild(endpoint.Build, out var endpointBuild))
+        if (!HasKnownText(endpoint.WindowsProduct) || !HasKnownText(endpoint.Edition) ||
+            !IsSupportedArchitecture(endpoint.Architecture) || !IsBuild(endpoint.Build, out var endpointBuild))
             return Block("EndpointProfileIncomplete", "Windows product, edition, architecture and numeric build must all be known.");
         if (!PackageArtifactRules.IsValidSha256(packageSha256))
             return Block("PackageHashInvalid", "A valid package SHA-256 is required.");
@@ -96,7 +96,7 @@ public static class PackageApplicabilityRules
             return Block("EvidenceAgePolicyInvalid", "The evidence freshness policy is invalid.");
         if (!PackageArtifactRules.IsValidSha256(evidence.PackageSha256) ||
             !HasText(evidence.UpdateIdentity) || !HasText(evidence.WindowsProduct) ||
-            !HasText(evidence.Edition) || !HasText(evidence.Architecture) ||
+            !HasKnownText(evidence.Edition) || !IsSupportedArchitecture(evidence.Architecture) ||
             evidence.MinimumBuild < 0 || evidence.MaximumBuild < evidence.MinimumBuild ||
             !Uri.TryCreate(evidence.SourceReference, UriKind.Absolute, out var source) ||
             source.Scheme != Uri.UriSchemeHttps)
@@ -131,6 +131,17 @@ public static class PackageApplicabilityRules
 
     private static bool HasText(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value == value.Trim() && !value.Any(char.IsControl);
+
+    private static bool HasKnownText(string? value) =>
+        HasText(value) &&
+        !string.Equals(value, "Unknown", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(value, "Not available", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSupportedArchitecture(string? value) =>
+        HasText(value) &&
+        (value.Equals("x86", StringComparison.OrdinalIgnoreCase) ||
+         value.Equals("x64", StringComparison.OrdinalIgnoreCase) ||
+         value.Equals("arm64", StringComparison.OrdinalIgnoreCase));
 
     private static PackageApplicabilityAssessment Block(string code, string explanation) =>
         new(PackageApplicabilityStatus.Blocked, code, explanation);

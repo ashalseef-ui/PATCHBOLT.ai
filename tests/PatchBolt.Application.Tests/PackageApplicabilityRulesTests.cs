@@ -82,6 +82,24 @@ public sealed class PackageApplicabilityRulesTests
     }
 
     [Fact]
+    public void Unknown_endpoint_architecture_or_edition_is_blocked()
+    {
+        Assert.Equal("EndpointProfileIncomplete",
+            Evaluate(endpoint: Endpoint with { Architecture = "Unknown" }).Code);
+        Assert.Equal("EndpointProfileIncomplete",
+            Evaluate(endpoint: Endpoint with { Edition = "Unknown" }).Code);
+    }
+
+    [Fact]
+    public void Unknown_evidence_architecture_or_edition_is_blocked()
+    {
+        Assert.Equal("ApplicabilityEvidenceInvalid",
+            Evaluate(evidence: Evidence(architecture: "Unknown")).Code);
+        Assert.Equal("ApplicabilityEvidenceInvalid",
+            Evaluate(evidence: Evidence(edition: "Unknown")).Code);
+    }
+
+    [Fact]
     public void Future_evidence_timestamp_is_blocked()
     {
         var result = Evaluate(evidence: Evidence(retrieved: Now.AddMinutes(10)));
