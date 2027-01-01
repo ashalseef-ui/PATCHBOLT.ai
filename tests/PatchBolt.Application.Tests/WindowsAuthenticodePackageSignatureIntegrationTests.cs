@@ -13,28 +13,63 @@ namespace PatchBolt.Application.Tests;
 public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
 {
     [Fact]
-    public async Task Verifies_real_windows_signature_and_returns_signer_from_verified_primary_trust_state()
+    public async Task Verifies_real_embedded_windows_signature_and_binds_returned_signer_to_primary_signature()
     {
         if (!OperatingSystem.IsWindows())
             return;
 
-        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        var sourcePath = Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-        Assert.True(File.Exists(sourcePath), $"Expected signed Windows fixture was not found: {sourcePath}");
+        // dotnet.exe is installed by setup-dotnet on the Windows CI runner and
+        // carries an embedded Authenticode signature (unlike some catalog-signed
+        // inbox executables). Independently extract its embedded signer first.
+        var dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+        var candidates = new[]
+        {
+            string.IsNullOrWhiteSpace(dotnetRoot) ? null : Path.Combine(dotnetRoot, "dotnet.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "dotnet.exe")
+        };
 
-        var fileInfo = new FileInfo(sourcePath);
-        var expectedHash = await ComputeSha256Async(sourcePath);
+        string? sourcePath = null;
+        X509Certificate2? expectedSigner = null;
+        foreach (var candidate in candidates.Where(path => !string.IsNullOrWhiteSpace(path)))
+        {
+            if (!File.Exists(candidate))
+                continue;
 
-        var result = await new WindowsAuthenticodePackageSignatureVerifier().VerifyAsync(
-            new PackageSignatureVerificationRequest(sourcePath, ".exe", expectedHash, fileInfo.Length),
-            CancellationToken.None);
+            try
+            {
+                using var embeddedCertificate = new X509Certificate2(X509Certificate.CreateFromSignedFile(candidate!));
+                if (string.IsNullOrWhiteSpace(embeddedCertificate.Thumbprint))
+                    continue;
 
-        Assert.True(result.OperatingSystemTrustValid, result.Message);
-        Assert.True(result.ArtifactBytesUnchanged, result.Message);
-        Assert.Equal("AuthenticodeTrusted", result.Code);
-        Assert.False(string.IsNullOrWhiteSpace(result.SignerThumbprintSha1));
-        Assert.False(string.IsNullOrWhiteSpace(result.SignerThumbprintSha256));
-        Assert.Equal(64, result.SignerThumbprintSha256!.Length);
+                sourcePath = candidate;
+                expectedSigner = new X509Certificate2(embeddedCertificate);
+                break;
+            }
+            catch (CryptographicException)
+            {
+                // Not an embedded-signature fixture; do not confuse catalog trust
+                // with the embedded-signature path exercised by this test.
+            }
+        }
+
+        Assert.NotNull(sourcePath);
+        Assert.NotNull(expectedSigner);
+        using (expectedSigner)
+        {
+            var fileInfo = new FileInfo(sourcePath!);
+            var expectedHash = await ComputeSha256Async(sourcePath!);
+
+            var result = await new WindowsAuthenticodePackageSignatureVerifier().VerifyAsync(
+                new PackageSignatureVerificationRequest(sourcePath!, ".exe", expectedHash, fileInfo.Length),
+                CancellationToken.None);
+
+            Assert.True(result.OperatingSystemTrustValid, result.Message);
+            Assert.True(result.ArtifactBytesUnchanged, result.Message);
+            Assert.Equal("AuthenticodeTrusted", result.Code);
+            Assert.Equal(expectedSigner.Thumbprint, result.SignerThumbprintSha1);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(expectedSigner.RawData)),
+                result.SignerThumbprintSha256);
+        }
     }
 
     [Fact]
