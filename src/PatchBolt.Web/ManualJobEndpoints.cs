@@ -38,7 +38,7 @@ public static class ManualJobEndpoints
             {
                 await audit.WriteAsync(actor, "Manual scan blocked",
                     $"Microsoft lifecycle catalogue refresh failed; no scan job was queued. {ex.Message}",
-                    CancellationToken.None);
+                    CancellationToken.None, "microsoft-lifecycle-catalog");
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
 
@@ -63,12 +63,12 @@ public static class ManualJobEndpoints
             }
             catch (ArgumentException ex)
             {
-                await audit.WriteAsync(actor, "Manual scan job rejected", ex.Message, CancellationToken.None);
+                await audit.WriteAsync(actor, "Manual scan job rejected", ex.Message, CancellationToken.None, "manual-scan-request");
                 return Results.BadRequest(new { error = ex.Message });
             }
             catch (InvalidOperationException ex)
             {
-                await audit.WriteAsync(actor, "Manual scan job conflict", ex.Message, CancellationToken.None);
+                await audit.WriteAsync(actor, "Manual scan job conflict", ex.Message, CancellationToken.None, "manual-scan-request");
                 return Results.Conflict(new { error = ex.Message });
             }
         }).RequireAuthorization(PatchBoltRoles.Operator);
@@ -96,7 +96,7 @@ public static class ManualJobEndpoints
             if (!ManualJobAccessRules.CanAccess(job.RequestedBy, actor, administrator.Succeeded))
             {
                 await audit.WriteAsync(actor, "Manual job access denied",
-                    $"Stop request denied for job {job.Id}; requester ownership mismatch.", ct);
+                    $"Stop request denied for job {job.Id}; requester ownership mismatch.", ct, $"job:{job.Id}");
                 return Results.Forbid();
             }
 
@@ -139,7 +139,7 @@ public static class ManualJobEndpoints
             if (!ManualJobAccessRules.CanAccess(job.RequestedBy, actor, administrator.Succeeded))
             {
                 await audit.WriteAsync(actor, "Manual job access denied",
-                    $"Read denied for job {job.Id}; requester ownership mismatch.", ct);
+                    $"Read denied for job {job.Id}; requester ownership mismatch.", ct, $"job:{job.Id}");
                 return Results.Forbid();
             }
             return Results.Ok(job);
