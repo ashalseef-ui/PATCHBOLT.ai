@@ -19,7 +19,7 @@
     <a class="nav" href="#jobs" id="jobs-nav" hidden>◷ <span>Job history</span></a>
     <a class="nav" href="#packages" id="packages-nav" hidden>▤ <span>Package library</span></a>
     <a class="nav" href="#lifecycle" id="lifecycle-nav" hidden>◴ <span>Lifecycle data</span></a>
-    <a class="nav disabled" aria-disabled="true">⌁ <span>Scan center</span><small>In build</small></a>
+    <a class="nav" href="#scan-center" id="scan-center-nav" hidden>⌁ <span>Scan center</span></a>
     <a class="nav disabled" aria-disabled="true">⇧ <span>Deployment</span><small>Later</small></a>
     <a class="nav disabled" aria-disabled="true">☷ <span>Reports</span><small>Later</small></a>
     <div class="side-bottom"><span class="status-dot"></span> Core services online</div>
@@ -41,6 +41,17 @@
       <div id="discovery-message" class="discovery-message">Discovery has not been run. This preview does not add or modify devices.</div>
       <div class="import-actions"><span id="selection-count">0 selected</span><button id="import-selected" disabled>Import selected to inventory</button></div>
       <div class="table-wrap"><table><thead><tr><th><input id="select-all" type="checkbox" aria-label="Select all discovered computers"></th><th>COMPUTER</th><th>OPERATING SYSTEM</th><th>CLASSIFICATION</th><th>LAST LOGON (UTC)</th></tr></thead><tbody id="discovered"><tr><td colspan="5" class="empty">No discovery preview yet.</td></tr></tbody></table></div>
+    </section>
+    <section class="discovery" id="scan-center" hidden>
+      <div class="section-head"><div><h2>Manual scan center</h2><p>Select inventoried endpoints, then create an online or offline scan request.</p></div><button id="refresh-scan-center" type="button">↻ Refresh jobs</button></div>
+      <div class="discovery-message">Scan requests are currently recorded for workflow preparation only. No endpoint is contacted and no scan is executed.</div>
+      <div class="scan-queue-controls">
+        <label>Scan type<select id="scan-type"><option value="OnlineScan">Online scan · use endpoint update source</option><option value="OfflineScan">Offline scan · staged catalogue</option></select></label>
+        <span id="scan-selection-count">0 endpoints selected</span>
+        <button id="queue-scan" type="button" disabled>Queue scan request</button>
+        <button id="clear-scan-selection" type="button" disabled>Clear selection</button>
+      </div>
+      <div id="scan-queue-message" class="discovery-message">Use the “Add to scan” action in the endpoint inventory to select targets.</div>
     </section>
         <section class="discovery" id="jobs" hidden>
       <div class="section-head"><div><h2>Manual job history</h2><p>Queue records and persisted per-endpoint progress · no endpoint execution is enabled</p></div><button id="refresh-jobs">↻ Refresh jobs</button></div>
@@ -99,7 +110,7 @@
       <button id="save-inventory-view">Save shared view</button>
       <button id="delete-inventory-view" disabled>Delete selected view</button>
     </section>
-    <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>ROLE</th><th>OPERATING SYSTEM</th><th>OS LIFECYCLE</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th><th>SCAN REPORT</th><th>IDENTITY HISTORY</th></tr></thead><tbody id="devices"><tr><td colspan="8" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
+    <section class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>ROLE</th><th>OPERATING SYSTEM</th><th>OS LIFECYCLE</th><th>IP ADDRESS</th><th>STATUS</th><th>LAST SCAN (UTC)</th><th>SCAN REPORT</th><th>IDENTITY HISTORY</th><th>SCAN QUEUE</th></tr></thead><tbody id="devices"><tr><td colspan="8" class="empty">No endpoints have been inventoried yet.</td></tr></tbody></table></section>
     <section class="discovery identity-history" id="latest-scan-panel" hidden>
       <div class="section-head"><div><h2 id="latest-scan-title">Latest successful scan</h2><p>Persisted endpoint facts and the exact Microsoft lifecycle catalogue snapshot used for assessment</p></div><button id="close-latest-scan" type="button">Close</button></div>
       <div id="latest-scan-message" class="discovery-message">Select an endpoint to view its latest successful scan report.</div>

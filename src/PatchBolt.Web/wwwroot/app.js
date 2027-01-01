@@ -4,6 +4,7 @@ let currentDiscovery = [];
 let currentHistoryHostname = null;
 let currentIdentityGuid = null;
 let currentSavedViews = [];
+const selectedScanTargets = new Map();
 let antiforgeryToken = null;
 async function getAntiforgeryToken() {
   if (antiforgeryToken) return antiforgeryToken;
@@ -67,7 +68,7 @@ async function loadDevices() {
   const body = byId('devices'); body.replaceChildren();
   if (!devices.length) {
     const row = document.createElement('tr'), cell = document.createElement('td');
-    cell.colSpan = 9; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
+    cell.colSpan = 10; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
     row.append(cell); body.append(row); return;
   }
   const groupBy = byId('inventory-group').value;
@@ -87,7 +88,7 @@ async function loadDevices() {
       const groupRow = document.createElement('tr');
       groupRow.className = 'inventory-group-row';
       const groupCell = document.createElement('td');
-      groupCell.colSpan = 9;
+      groupCell.colSpan = 10;
       groupCell.textContent = groupName + ' · ' + grouped.get(groupName).length + ' endpoint(s)';
       groupRow.append(groupCell); body.append(groupRow);
     }
@@ -134,8 +135,59 @@ async function loadDevices() {
         historyCell.textContent = 'Admin only';
       }
       row.append(historyCell);
+      const scanCell = document.createElement('td');
+      const scanButton = document.createElement('button');
+      scanButton.type = 'button'; scanButton.className = 'history-button';
+      const canSelect = currentSession?.canOperate && device.objectGuid;
+      scanButton.disabled = !canSelect;
+      scanButton.textContent = selectedScanTargets.has(device.hostname) ? 'Remove from scan' : canSelect ? 'Add to scan' : 'Identity unavailable';
+      if (canSelect) scanButton.addEventListener('click', () => toggleScanTarget(device));
+      scanCell.append(scanButton); row.append(scanCell);
       body.append(row);
     }
+  }
+}
+function updateScanSelection() {
+  const count = selectedScanTargets.size;
+  byId('scan-selection-count').textContent = count + ' endpoint(s) selected';
+  byId('queue-scan').disabled = count === 0 || !currentSession?.canOperate;
+  byId('clear-scan-selection').disabled = count === 0;
+  byId('scan-queue-message').textContent = count
+    ? [...selectedScanTargets.keys()].join(', ')
+    : 'Use the “Add to scan” action in the endpoint inventory to select targets.';
+}
+function toggleScanTarget(device) {
+  if (!device?.hostname || !device.objectGuid) return;
+  if (selectedScanTargets.has(device.hostname)) selectedScanTargets.delete(device.hostname);
+  else selectedScanTargets.set(device.hostname, device.objectGuid);
+  updateScanSelection();
+  loadDevices();
+}
+async function queueManualScan() {
+  if (!currentSession?.canOperate || selectedScanTargets.size === 0) return;
+  const type = byId('scan-type').value;
+  const targets = [...selectedScanTargets].map(([hostname, adObjectGuid]) => ({ hostname, adObjectGuid }));
+  if (!confirm('Create a ' + (type === 'OnlineScan' ? 'online' : 'offline') +
+      ' scan request for ' + targets.length + ' endpoint(s)? Microsoft lifecycle data will be refreshed first. No endpoint execution is currently enabled.')) return;
+  const button = byId('queue-scan');
+  button.disabled = true; button.textContent = 'Queuing…';
+  byId('scan-queue-message').textContent = 'Refreshing Microsoft lifecycle data and validating endpoint identities before recording the request…';
+  try {
+    const result = await json('/api/jobs/manual-scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, targets })
+    });
+    selectedScanTargets.clear();
+    updateScanSelection();
+    byId('scan-queue-message').textContent = 'Request recorded: ' + result.id +
+      ' · ' + result.targetCount + ' endpoint(s). ' + result.message;
+    await loadJobs();
+  } catch (error) {
+    byId('scan-queue-message').textContent = 'Scan request was not queued: ' + error.message;
+  } finally {
+    button.textContent = 'Queue scan request';
+    updateScanSelection();
   }
 }
 async function loadLatestScan(hostname) {
@@ -523,6 +575,8 @@ async function load() {
     byId('import-selected').hidden = !currentSession.canOperate;
     byId('audit-nav').hidden = !currentSession.isAdministrator;
     byId('jobs-nav').hidden = !currentSession.canOperate;
+    byId('scan-center-nav').hidden = !currentSession.canOperate;
+    byId('scan-center').hidden = !currentSession.canOperate;
     byId('packages-nav').hidden = !currentSession.canOperate;
     byId('lifecycle-nav').hidden = !currentSession.isAdministrator;
     byId('lifecycle').hidden = !currentSession.isAdministrator;
@@ -730,6 +784,9 @@ async function loadAudit() {
 }
 byId('refresh-audit').addEventListener('click', loadAudit);
 byId('refresh-jobs').addEventListener('click', loadJobs);
+byId('refresh-scan-center').addEventListener('click', loadJobs);
+byId('queue-scan').addEventListener('click', queueManualScan);
+byId('clear-scan-selection').addEventListener('click', () => { selectedScanTargets.clear(); updateScanSelection(); loadDevices(); });
 byId('refresh-packages').addEventListener('click', loadPackages);
 byId('sync-lifecycle').addEventListener('click', syncLifecycleCatalog);
 byId('lifecycle-upload').addEventListener('submit', uploadLifecycleCatalog);
