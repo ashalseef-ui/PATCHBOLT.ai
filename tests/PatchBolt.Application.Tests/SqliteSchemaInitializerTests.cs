@@ -210,7 +210,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.True(reader.Read());
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal("recorded", reader.GetString(1));
-            Assert.Equal(18, reader.GetInt32(2));
+            Assert.Equal(19, reader.GetInt32(2));
         }
         finally
         {
