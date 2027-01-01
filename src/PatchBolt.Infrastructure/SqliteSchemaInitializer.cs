@@ -595,6 +595,52 @@ public static class SqliteSchemaInitializer
                 publisherAllowlist.ExecuteNonQuery();
             }
 
+            if (currentVersion < 19)
+            {
+                using var packageRepositoryLifecycle = connection.CreateCommand();
+                packageRepositoryLifecycle.Transaction = transaction;
+                packageRepositoryLifecycle.CommandText = """
+                    CREATE TABLE IF NOT EXISTS package_repository_operations (
+                        id TEXT PRIMARY KEY,
+                        operation_type TEXT NOT NULL CHECK (operation_type IN ('Upload', 'IntegrityVerification')),
+                        artifact_sha256 TEXT NULL,
+                        staging_relative_path TEXT NULL,
+                        started_utc TEXT NOT NULL,
+                        heartbeat_utc TEXT NOT NULL,
+                        expires_utc TEXT NOT NULL,
+                        state TEXT NOT NULL CHECK (state IN ('Active', 'Completed', 'Abandoned'))
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_package_repository_operations_active
+                    ON package_repository_operations(state, expires_utc);
+
+                    CREATE INDEX IF NOT EXISTS ix_package_repository_operations_artifact
+                    ON package_repository_operations(artifact_sha256, state, expires_utc);
+
+                    CREATE INDEX IF NOT EXISTS ix_package_repository_operations_staging
+                    ON package_repository_operations(staging_relative_path, state, expires_utc);
+
+                    CREATE TABLE IF NOT EXISTS package_repository_cleanup_previews (
+                        id TEXT PRIMARY KEY,
+                        requested_by TEXT NOT NULL,
+                        created_utc TEXT NOT NULL,
+                        expires_utc TEXT NOT NULL,
+                        candidates_json TEXT NOT NULL,
+                        state TEXT NOT NULL CHECK (state IN ('Pending', 'Completed', 'Expired')),
+                        completed_utc TEXT NULL,
+                        result_json TEXT NULL
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_package_repository_cleanup_previews_state
+                    ON package_repository_cleanup_previews(state, expires_utc);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (19, $applied);
+                    """;
+                packageRepositoryLifecycle.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                packageRepositoryLifecycle.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }

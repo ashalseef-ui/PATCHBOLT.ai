@@ -49,7 +49,7 @@ The repository uses a filesystem content store and SQLite metadata, so a crash c
 
 The read-only report is now available to Administrators at `GET /api/packages/reconciliation`. It reports the scan time, database/content/staging counts, volume free/total capacity when available, and findings for malformed metadata digests/paths, missing content, size/hash mismatches, changing files, orphaned content, staging files and scan/access errors. The scan is bounded to 10,000 metadata rows read, 10,000 content/staging files inspected, 10,000 findings and 20 GiB of content hashing per run; it marks the report incomplete when a bound is reached. It checks paths against the configured root and rejects reparse points; findings contain safe relative paths and artifact IDs where applicable. The endpoint writes a summary audit event. It never deletes, moves, overwrites or adopts files.
 
-Staging files older than 24 hours are labelled `StagingOlderThan24Hours`, but the current platform has no upload lease, so age alone cannot prove that an upload is inactive. Recent staging files are reported separately. Neither classification authorizes cleanup. The report is read-only and is not yet a capacity forecast or an active-upload ownership proof.
+Staging files older than 24 hours are labelled `StagingOlderThan24Hours`; recent staging files are reported separately. Reconciliation remains read-only. The cleanup workflow additionally requires the 24-hour retention gate, an unexpired operation-lease check, exact-path/reparse-point validation and a fresh metadata-reference check inside a write transaction immediately before deletion. The report alone never authorizes cleanup.
 
 A separate cleanup operation may be considered only after the read-only report is proven reliable. It must require Administrator authorization, a fresh second check, a conservative age threshold, no active upload/verification lease, a database-reference recheck immediately before deletion, exact-path ownership checks and an audit record. Unknown files, ambiguous states, access errors and recent files must be retained. Do not automatically adopt orphaned bytes as trusted package metadata. Re-upload and re-verify through the normal path instead.
 
@@ -177,3 +177,17 @@ References:
 - [CryptMsgGetParam](https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-cryptmsggetparam)
 - [Decoding Signed Data](https://learn.microsoft.com/en-us/windows/win32/SecCrypto/decoding-signed-data)
 - [WinVerifyTrust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust)
+
+
+## Repository lifecycle protection
+
+Schema migration 19 adds cross-instance package repository operation leases and persisted cleanup previews. Uploads register a lease before creating a staging file and renew it during long transfers; stored-package integrity checks also register leases. Completed operations close their leases. Expired active leases are marked Abandoned during cleanup preview generation, and abandoned/expired leases do not authorize retention indefinitely.
+
+Administrator-only cleanup is a two-step manual operation:
+
+1. Request a preview. A complete, bounded reconciliation is required. Only content-addressed files with no metadata reference and staging files older than 24 hours are candidates. Files younger than 24 hours are retained. A preview expires after 15 minutes and is bound to the administrator who requested it.
+2. Explicitly confirm the preview. The service revalidates every candidate's exact repository-relative layout, rejects path traversal and reparse points, starts an immediate SQLite write transaction, and performs a fresh metadata-reference and unexpired-operation-lease check immediately before deleting each file. The write transaction serializes cleanup against new operation-lease acquisition across host instances.
+
+Cleanup deletes individual validated files only; it never recursively deletes directories and never follows junctions or reparse points. Unknown paths, incomplete reconciliation, excessive candidate counts, active leases, referenced content, expired previews and ambiguous conditions are preserved. Cleanup preview, each successful file deletion, completion and API-reported failures are audited. The operation is resumable by creating a new preview after an interrupted request; already-absent files are reported separately.
+
+The lease expiry is 30 minutes and upload heartbeats occur during data transfer. The 24-hour minimum file-age gate is an additional conservative retention boundary, not a substitute for leases. These controls assume the configured repository root and its parent directories remain writable only by trusted administrators and the PatchBolt service identity. They do not make a compromised local administrator or a malicious filesystem administrator safe.
