@@ -24,7 +24,7 @@ public static class LifecycleCatalogEndpoints
                 var status = await sync.SyncAsync(ct);
                 await audit.WriteAsync(actor, "Microsoft lifecycle catalog sync",
                     $"Succeeded; records={status.RecordCount}; Windows records={status.WindowsRecordCount}; SHA-256={status.Sha256}.",
-                    CancellationToken.None);
+                    CancellationToken.None, "microsoft-lifecycle-catalog");
                 return Results.Ok(status);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
