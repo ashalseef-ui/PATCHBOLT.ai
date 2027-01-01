@@ -892,6 +892,7 @@ function readAuditFilters() {
   const actor = byId('audit-actor').value.trim();
   const action = byId('audit-action').value.trim();
   const outcome = byId('audit-outcome').value.trim();
+  const resource = byId('audit-resource').value.trim();
   const from = byId('audit-from').value;
   const to = byId('audit-to').value;
   if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a valid "From" date.');
@@ -900,6 +901,7 @@ function readAuditFilters() {
   if (actor) filters.actor = actor;
   if (action) filters.action = action;
   if (outcome) filters.outcome = outcome;
+  if (resource) filters.resource = resource;
   if (from) filters.from = from + 'T00:00:00Z';
   if (to) filters.to = nextUtcDay(to);
   return filters;
@@ -913,6 +915,7 @@ function describeAuditFilters() {
   if (appliedAuditFilters.actor) parts.push('actor “' + appliedAuditFilters.actor + '”');
   if (appliedAuditFilters.action) parts.push('action “' + appliedAuditFilters.action + '”');
   if (appliedAuditFilters.outcome) parts.push('result “' + appliedAuditFilters.outcome + '”');
+  if (appliedAuditFilters.resource) parts.push('resource “' + appliedAuditFilters.resource + '”');
   if (appliedAuditFilters.from) parts.push('from ' + appliedAuditFilters.from.slice(0, 10));
   if (appliedAuditFilters.to) { const d = new Date(appliedAuditFilters.to); d.setUTCDate(d.getUTCDate() - 1); parts.push('to ' + d.toISOString().slice(0, 10)); }
   return parts.length ? 'Filtered by ' + parts.join(', ') : 'No filters';
@@ -920,7 +923,7 @@ function describeAuditFilters() {
 function auditRow(event) {
   const row = document.createElement('tr');
   const id = document.createElement('td'); id.className = 'audit-id'; id.textContent = event.id; row.append(id);
-  for (const value of [new Date(event.occurredUtc).toISOString().replace('T', ' ').replace('Z', ''), event.actor, event.action]) {
+  for (const value of [new Date(event.occurredUtc).toISOString().replace('T', ' ').replace('Z', ''), event.actor, event.action, event.resource]) {
     const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
   }
   const outcome = document.createElement('td'); outcome.className = 'audit-outcome';
@@ -1029,7 +1032,7 @@ async function loadAudit(options = {}) {
     older.hidden = !page.hasMore;
     if (!auditShownCount) {
       const row = document.createElement('tr'), cell = document.createElement('td');
-      cell.colSpan = 5; cell.className = 'empty'; cell.textContent = 'No matching audit events.';
+      cell.colSpan = 6; cell.className = 'empty'; cell.textContent = 'No matching audit events.';
       row.append(cell); body.append(row);
     }
     byId('export-audit').href = auditExportHref();
@@ -1040,7 +1043,7 @@ async function loadAudit(options = {}) {
   finally { older.disabled = false; }
 }
 function clearAuditFilters() {
-  for (const id of ['audit-actor', 'audit-action', 'audit-outcome', 'audit-from', 'audit-to']) byId(id).value = '';
+  for (const id of ['audit-actor', 'audit-action', 'audit-resource', 'audit-outcome', 'audit-from', 'audit-to']) byId(id).value = '';
   loadAudit();
 }
 byId('refresh-deployment').addEventListener('click', loadDeploymentRequests);

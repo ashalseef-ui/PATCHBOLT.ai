@@ -90,6 +90,7 @@
       <form class="audit-filters" id="audit-filter-form" novalidate>
         <input id="audit-actor" type="search" maxlength="256" placeholder="Filter by account" aria-label="Actor account contains">
         <input id="audit-action" type="search" maxlength="128" placeholder="Filter by action" aria-label="Action contains">
+        <input id="audit-resource" type="search" maxlength="256" placeholder="Filter by resource / target" aria-label="Resource or target contains">
         <input id="audit-outcome" type="search" maxlength="256" placeholder="Filter by result text" aria-label="Result text contains">
         <label class="audit-date">From (UTC)<input id="audit-from" type="date" min="2000-01-01" max="2099-12-31"></label>
         <label class="audit-date">To (UTC, inclusive)<input id="audit-to" type="date" min="2000-01-01" max="2099-12-31"></label>
@@ -97,7 +98,7 @@
         <button id="clear-audit-filter" type="button">Clear filters</button>
       </form>
       <div id="audit-message" class="discovery-message">Audit history is available to PatchBolt administrators.</div>
-      <div class="table-wrap"><table class="audit-table"><thead><tr><th>#</th><th>TIME (UTC)</th><th>ACTOR</th><th>ACTION</th><th>RESULT</th></tr></thead><tbody id="audit-events"><tr><td colspan="5" class="empty">No audit events loaded.</td></tr></tbody></table></div>
+      <div class="table-wrap"><table class="audit-table"><thead><tr><th>#</th><th>TIME (UTC)</th><th>ACTOR</th><th>ACTION</th><th>RESOURCE / TARGET</th><th>RESULT</th></tr></thead><tbody id="audit-events"><tr><td colspan="6" class="empty">No audit events loaded.</td></tr></tbody></table></div>
       <div class="audit-pager"><button id="load-older-audit" type="button" hidden>Load older events</button></div>
     </section>
     <section class="section-head lower" id="inventory"><div><h2>Inventory</h2><p>Central inventory · scan and verification capabilities are not yet enabled</p></div><div class="section-actions"><a id="export-inventory" href="/api/devices/export">Export filtered CSV</a><span class="pill neutral" id="device-count">0 DEVICES</span></div></section>
