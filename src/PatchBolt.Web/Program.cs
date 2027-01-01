@@ -32,6 +32,11 @@ builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
     new SqlitePackageArtifactRepository(databasePath, packageDirectory));
 builder.Services.AddSingleton<IPackageSignatureVerifier, WindowsAuthenticodePackageSignatureVerifier>();
 builder.Services.AddSingleton<IPublisherAllowlistRepository>(_ => new SqlitePublisherAllowlistRepository(databasePath));
+builder.Services.AddSingleton<IPackageSignatureVerificationService>(sp =>
+    new SqlitePackageSignatureVerificationService(databasePath, packageDirectory,
+        sp.GetRequiredService<IPackageArtifactRepository>(),
+        sp.GetRequiredService<IPackageSignatureVerifier>(),
+        sp.GetRequiredService<IPublisherAllowlistRepository>()));
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
 builder.Services.AddSingleton<IDeploymentRequestRepository>(_ => new SqliteDeploymentRequestRepository(databasePath));
@@ -133,6 +138,7 @@ app.MapDiscoveryEndpoints();
 app.MapAuditEndpoints();
 app.MapManualJobEndpoints();
 app.MapPackageArtifactEndpoints();
+app.MapPackageSignatureVerificationEndpoints();
 app.MapPublisherAllowlistEndpoints();
 app.MapPackageReconciliationEndpoints();
 app.MapPackageRepositoryLifecycleEndpoints();

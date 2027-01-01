@@ -133,6 +133,7 @@ public sealed class WebSecurityIntegrationTests
     [InlineData("POST", "/api/publisher-allowlist/missing-entry/revoke")]
     [InlineData("POST", "/api/packages/repository/cleanup-preview")]
     [InlineData("POST", "/api/packages/repository/cleanup/missing-preview")]
+    [InlineData("POST", "/api/packages/missing-artifact/verify-signature")]
     [InlineData("POST", "/api/deployment-requests")]
     [InlineData("POST", "/api/deployment-requests/missing-request/reviews")]
     [InlineData("POST", "/api/deployment-requests/missing-request/approve")]

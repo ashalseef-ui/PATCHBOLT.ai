@@ -99,8 +99,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                     return Task.FromResult(Reject("AuthenticodeTrustFailed",
                         $"Windows Authenticode trust provider rejected an embedded signature (0x{nativeResult.TrustStatus:X8})."));
                 if (!nativeResult.SignatureIndexMatches)
-                    return Task.FromResult(Reject("AuthenticodeSignatureIndexMismatch",
-                        "Windows did not confirm the requested embedded signature index; signer identity cannot be safely associated with the verification result."));
+                    return Task.FromResult(Reject("AuthenticodeSignerIdentityAmbiguous",
+                        "Windows did not provide one unambiguous embedded signer identity for publisher policy. Multi-signed packages are blocked until every signer can be checked independently."));
                 if (!nativeResult.SignatureCountWithinLimit)
                     return Task.FromResult(Reject("EmbeddedSignatureCountExceeded",
                         $"The package contains more than {MaxEmbeddedSignatures} embedded signatures; verification was stopped."));
@@ -307,6 +307,13 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 return (0, 0, true, false, null);
             if (initial.SecondarySignatureCount >= MaxEmbeddedSignatures)
                 return (0, 0, false, true, null);
+
+            // Publisher policy currently persists one signer identity. Until every
+            // embedded signer can be surfaced and independently checked against the
+            // allowlist, accepting a multi-signed artifact would leave secondary
+            // signer identity outside publisher policy. Fail closed instead.
+            if (initial.SecondarySignatureCount > 0)
+                return (0, 0, true, false, null);
 
             for (uint signatureIndex = 1; signatureIndex <= initial.SecondarySignatureCount; signatureIndex++)
             {
