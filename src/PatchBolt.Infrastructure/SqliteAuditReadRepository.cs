@@ -21,7 +21,8 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
     }
 
     public async Task<IReadOnlyList<AuditEvent>> GetRecentAsync(
-        int take, string? actor, string? action, CancellationToken cancellationToken)
+        int take, string? actor, string? action, CancellationToken cancellationToken,
+        DateOnly? fromDate = null, DateOnly? toDate = null, string? outcome = null)
     {
         take = Math.Clamp(take, 1, 5000);
         await using var connection = new SqliteConnection(_connectionString);
@@ -37,8 +38,12 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
             """;
         var actorFilter = EscapeLike(actor?.Trim() ?? "");
         var actionFilter = EscapeLike(action?.Trim() ?? "");
+        var outcomeFilter = EscapeLike(outcome?.Trim() ?? "");
         command.Parameters.AddWithValue("$actor", actorFilter.Length > 0 ? $"%{actorFilter}%" : "");
         command.Parameters.AddWithValue("$action", actionFilter.Length > 0 ? $"%{actionFilter}%" : "");
+        command.Parameters.AddWithValue("$outcome", outcomeFilter.Length > 0 ? $"%{outcomeFilter}%" : "");
+        command.Parameters.AddWithValue("$fromDate", fromDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "");
+        command.Parameters.AddWithValue("$toDate", toDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "");
         command.Parameters.AddWithValue("$take", take);
 
         var events = new List<AuditEvent>();

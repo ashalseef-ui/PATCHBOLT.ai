@@ -24,6 +24,16 @@ public sealed class AuditRepositoryTests
         var filtered = await reader.GetRecentAsync(200, "alice", "discovery", CancellationToken.None);
         Assert.Single(filtered);
         Assert.Equal("Success: 3 computers", filtered[0].Outcome);
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var outcomeFiltered = await reader.GetRecentAsync(200, null, null, CancellationToken.None,
+            today, today, "Conflict");
+        Assert.Single(outcomeFiltered);
+        Assert.Equal("Conflict: object GUID mismatch", outcomeFiltered[0].Outcome);
+
+        var dateExcluded = await reader.GetRecentAsync(200, null, null, CancellationToken.None,
+            today.AddDays(1), today.AddDays(2));
+        Assert.Empty(dateExcluded);
     }
 
     [Fact]

@@ -879,8 +879,16 @@ async function loadAudit() {
     const params = new URLSearchParams({ take: '200' });
     const actor = byId('audit-actor').value.trim();
     const action = byId('audit-action').value.trim();
+    const outcome = byId('audit-outcome').value.trim();
+    const fromDate = byId('audit-from-date').value;
+    const toDate = byId('audit-to-date').value;
     if (actor) params.set('actor', actor);
     if (action) params.set('action', action);
+    if (outcome) params.set('outcome', outcome);
+    if (fromDate) params.set('fromDate', fromDate);
+    if (toDate) params.set('toDate', toDate);
+    const exportLink = byId('export-audit');
+    exportLink.href = '/api/audit/export?' + new URLSearchParams({ take: '5000', ...Object.fromEntries(params.entries()) }).toString();
     const events = await json('/api/audit?' + params.toString());
     const body = byId('audit-events'); body.replaceChildren();
     for (const event of events) {
@@ -896,10 +904,11 @@ async function loadAudit() {
       cell.colSpan = 4; cell.className = 'empty'; cell.textContent = 'No matching audit events.';
       row.append(cell); body.append(row);
     }
-    message.textContent = events.length + ' event(s) shown · maximum 200 · newest first.';
+    message.textContent = events.length + ' event(s) shown · maximum 200 · newest first. Export uses the same filters (up to 5,000 records).'
   } catch (error) { message.textContent = error.message; }
 }
 byId('refresh-audit').addEventListener('click', loadAudit);
+byId('apply-audit-filter').addEventListener('click', loadAudit);
 byId('refresh-jobs').addEventListener('click', loadJobs);
 byId('refresh-scan-center').addEventListener('click', loadJobs);
 byId('queue-scan').addEventListener('click', queueManualScan);
