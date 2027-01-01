@@ -24,7 +24,7 @@ public sealed class PackageApplicabilityRulesTests
     [Fact]
     public void Missing_evidence_is_blocked()
     {
-        var result = Evaluate(evidence: null);
+        var result = Evaluate(omitEvidence: true);
         Assert.Equal("ApplicabilityEvidenceMissing", result.Code);
         Assert.False(result.MayProceed);
     }
@@ -91,12 +91,13 @@ public sealed class PackageApplicabilityRulesTests
         EndpointApplicabilityProfile? endpoint = null,
         string? packageSha256 = null,
         string? updateIdentity = null,
-        ValidatedPackageApplicabilityEvidence? evidence = null) =>
+        ValidatedPackageApplicabilityEvidence? evidence = null,
+        bool omitEvidence = false) =>
         PackageApplicabilityRules.Evaluate(
             endpoint ?? Endpoint,
             packageSha256 ?? Hash,
             updateIdentity ?? "KB5070001",
-            evidence ?? Evidence,
+            omitEvidence ? null : evidence ?? Evidence,
             Now,
             TimeSpan.FromHours(24));
 }
