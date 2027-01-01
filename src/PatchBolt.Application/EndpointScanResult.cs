@@ -6,7 +6,7 @@ namespace PatchBolt.Application;
 /// Validated, successful endpoint scan facts. This is a transport-neutral contract;
 /// it does not imply that a remote scan worker or persistence path is enabled.
 /// </summary>
-public sealed record EndpointScanUpdate(string KnowledgeBase, string Title, string Severity);
+public sealed record EndpointScanUpdate(string KnowledgeBase, string Title, string Severity, string? UpdateId = null, int? RevisionNumber = null);
 
 public sealed record EndpointUpdatePolicySnapshot(
     string Status,
@@ -52,7 +52,7 @@ public static class EndpointScanResultParser
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !HasUniquePropertyNames(root) ||
                 !root.TryGetProperty("schemaVersion", out var schema) ||
-                !schema.TryGetInt32(out var schemaVersion) || schemaVersion is not (1 or 2))
+                !schema.TryGetInt32(out var schemaVersion) || schemaVersion is not (1 or 2 or 3))
                 throw new FormatException("Endpoint scan schema is invalid, ambiguous or unsupported.");
 
             if (!root.TryGetProperty("ok", out var ok) || ok.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
@@ -105,10 +105,26 @@ public static class EndpointScanResultParser
                 if (update.ValueKind != JsonValueKind.Object || !HasUniquePropertyNames(update))
                     throw new FormatException("Endpoint scan contains an invalid or ambiguous update record.");
 
+                var updateId = OptionalString(update, "updateId", 36);
+                int? revisionNumber = null;
+                if (update.TryGetProperty("revisionNumber", out var revision))
+                {
+                    if (!revision.TryGetInt32(out var parsedRevision) || parsedRevision < 1)
+                        throw new FormatException("Endpoint update revision number is invalid.");
+                    revisionNumber = parsedRevision;
+                }
+                if (schemaVersion == 3 &&
+                    (!Guid.TryParseExact(updateId, "D", out var parsedUpdateId) ||
+                     !string.Equals(updateId, parsedUpdateId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
+                     revisionNumber is null))
+                    throw new FormatException("Endpoint update identity is missing or invalid.");
+
                 parsedUpdates.Add(new EndpointScanUpdate(
                     OptionalString(update, "kb", 256) ?? "",
                     RequiredString(update, "title", 512),
-                    OptionalString(update, "severity", 64) ?? ""));
+                    OptionalString(update, "severity", 64) ?? "",
+                    updateId,
+                    revisionNumber));
             }
 
             var policy = ParsePolicy(root);
