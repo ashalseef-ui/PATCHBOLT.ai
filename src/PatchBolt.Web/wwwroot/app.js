@@ -734,6 +734,7 @@ byId('refresh-packages').addEventListener('click', loadPackages);
 byId('sync-lifecycle').addEventListener('click', syncLifecycleCatalog);
 byId('lifecycle-upload').addEventListener('submit', uploadLifecycleCatalog);
 byId('package-upload').addEventListener('submit', uploadPackage);
+byId('close-latest-scan').addEventListener('click', () => { byId('latest-scan-panel').hidden = true; });
 byId('close-identity-history').addEventListener('click', () => { byId('identity-history-panel').hidden = true; });
 byId('retire-identity').addEventListener('click', retireCurrentIdentity);
 byId('saved-inventory-views').addEventListener('change', event => applySavedInventoryView(event.target.value));
