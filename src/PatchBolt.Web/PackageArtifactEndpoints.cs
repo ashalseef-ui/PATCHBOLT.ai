@@ -74,7 +74,7 @@ public static class PackageArtifactEndpoints
             }
             catch (ArgumentException exception)
             {
-                await audit.WriteAsync(actor, "Package artifact rejected", exception.Message, CancellationToken.None);
+                await audit.WriteAsync(actor, "Package artifact rejected", exception.Message, CancellationToken.None, $"package-upload:{fileName}");
                 return Results.BadRequest(new { error = exception.Message });
             }
         }).RequireAuthorization(PatchBoltRoles.Operator);
