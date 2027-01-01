@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Http;
 using PatchBolt.Infrastructure;
 using Xunit;
 
