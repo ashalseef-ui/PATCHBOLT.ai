@@ -15,6 +15,7 @@ var databasePath = Path.Combine(dataDirectory, "patchbolt.db");
 var inventoryRepository = new SqliteInventoryRepository(databasePath);
 
 builder.Services.AddSingleton<IDeviceReadRepository>(_ => new SqliteDeviceReadRepository(databasePath));
+builder.Services.AddSingleton<IEndpointScanResultReadRepository>(_ => new SqliteEndpointScanResultReadRepository(databasePath));
 builder.Services.AddSingleton<IInventoryRepository>(inventoryRepository);
 builder.Services.AddSingleton<IEndpointIdentityBaselineRepository>(_ => new SqliteEndpointIdentityBaselineRepository(databasePath));
 builder.Services.AddSingleton<IAuditReadRepository>(_ => new SqliteAuditReadRepository(databasePath));

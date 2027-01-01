@@ -19,3 +19,26 @@ public interface IAuditWriter
 {
     Task WriteAsync(string actor, string action, string outcome, CancellationToken cancellationToken);
 }
+
+
+public sealed record EndpointScanReport(
+    string Id,
+    string JobId,
+    string Hostname,
+    string AdObjectGuid,
+    string ScanMode,
+    DateTimeOffset CollectedUtc,
+    DateTimeOffset PersistedUtc,
+    string LifecycleStatus,
+    DateOnly? LifecycleSupportEndDate,
+    string LifecycleMessage,
+    string LifecycleSnapshotId,
+    string LifecycleSnapshotSha256,
+    DateTimeOffset LifecycleSnapshotRetrievedUtc,
+    string LifecycleSnapshotSourceUrl,
+    EndpointScanResult Result);
+
+public interface IEndpointScanResultReadRepository
+{
+    Task<EndpointScanReport?> GetLatestAsync(string hostname, CancellationToken cancellationToken);
+}

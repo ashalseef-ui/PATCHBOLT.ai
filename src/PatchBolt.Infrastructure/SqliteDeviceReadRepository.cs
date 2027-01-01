@@ -39,7 +39,7 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 SELECT latest.id FROM endpoint_scan_results latest
                 WHERE latest.hostname = device.hostname COLLATE NOCASE
                   AND latest.ad_object_guid = device.object_guid
-                ORDER BY latest.collected_utc DESC, latest.persisted_utc DESC
+                ORDER BY datetime(latest.collected_utc) DESC, datetime(latest.persisted_utc) DESC
                 LIMIT 1
             )
             WHERE

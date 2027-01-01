@@ -36,6 +36,15 @@ public static class InventoryEndpoints
                 $"PatchBolt-inventory-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}.csv");
         }).RequireAuthorization(PatchBoltRoles.Viewer);
 
+        app.MapGet("/api/devices/{hostname}/latest-scan", async (
+            string hostname, IEndpointScanResultReadRepository repository, CancellationToken ct) =>
+        {
+            if (!ActiveDirectoryComputerRules.IsValidComputerName(hostname))
+                return Results.BadRequest(new { error = "A valid hostname is required." });
+            var report = await repository.GetLatestAsync(hostname, ct);
+            return report is null ? Results.NotFound() : Results.Ok(report);
+        }).RequireAuthorization(PatchBoltRoles.Viewer);
+
         app.MapGet("/api/devices/{hostname}/identity-history", async (
             string hostname, IDeviceIdentityHistoryReadRepository repository, CancellationToken ct) =>
         {

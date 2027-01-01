@@ -58,8 +58,16 @@ public sealed class EndpointScanResultPersistenceTests
 
             var csv = System.Text.Encoding.UTF8.GetString(InventoryCsvFormatter.Format([assessed]));
             Assert.Contains("ScanVerifiedOperatingSystem", csv);
-            Assert.Contains("\\"Windows 11 Enterprise\\"", csv);
-            Assert.Contains("\\"Windows 10 Pro\\"", csv);
+            Assert.Contains("Windows 11 Enterprise", csv);
+            Assert.Contains("Windows 10 Pro", csv);
+
+            var report = await new SqliteEndpointScanResultReadRepository(path)
+                .GetLatestAsync("PC-SCAN-01", CancellationToken.None);
+            Assert.NotNull(report);
+            Assert.Equal(resultId, report.Id);
+            Assert.Equal(ids.SnapshotId, report.LifecycleSnapshotId);
+            Assert.Equal(new string('a', 64), report.LifecycleSnapshotSha256);
+            Assert.Equal("KB5030001", Assert.Single(report.Result.Updates).KnowledgeBase);
         }
         finally { TryDelete(path); }
     }

@@ -178,7 +178,7 @@ public sealed class SqliteEndpointScanResultRepository
             inventory.CommandText = """
                 UPDATE devices SET last_scan_utc = $collected
                 WHERE hostname = $hostname COLLATE NOCASE AND object_guid = $guid
-                  AND (last_scan_utc IS NULL OR last_scan_utc <= $collected);
+                  AND (last_scan_utc IS NULL OR datetime(last_scan_utc) <= datetime($collected));
                 """;
             inventory.Parameters.AddWithValue("$collected", result.CollectedUtc.ToString("O"));
             inventory.Parameters.AddWithValue("$hostname", hostname);
