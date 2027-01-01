@@ -4,8 +4,11 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2"><IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets><PrivateAssets>all</PrivateAssets></PackageReference>
-    <ProjectReference Include="..\..\src\PatchBolt.Application\PatchBolt.Application.csproj" />
-    <ProjectReference Include="..\..\src\PatchBolt.Infrastructure\PatchBolt.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\PatchBolt.Web\PatchBolt.Web.csproj" />
+    <ProjectReference Include="..\\..\\src\\PatchBolt.Application\\PatchBolt.Application.csproj" />
+    <ProjectReference Include="..\\..\\src\\PatchBolt.Infrastructure\\PatchBolt.Infrastructure.csproj" />
+    <ProjectReference Include="..\\..\\src\\PatchBolt.Web\\PatchBolt.Web.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Fixtures\\catalogue-sample.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
