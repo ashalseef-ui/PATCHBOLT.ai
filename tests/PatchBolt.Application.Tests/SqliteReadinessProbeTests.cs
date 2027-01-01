@@ -58,8 +58,20 @@ public sealed class SqliteReadinessProbeTests
         }
     }
 
-    [Fact]
-    public async Task Readiness_fails_closed_when_a_required_operational_table_is_missing()
+    [Theory]
+    [InlineData("manual_job_targets")]
+    [InlineData("endpoint_identity_baselines")]
+    [InlineData("endpoint_scan_results")]
+    [InlineData("publisher_allowlist")]
+    [InlineData("package_repository_operations")]
+    [InlineData("package_repository_cleanup_previews")]
+    [InlineData("deployment_requests")]
+    [InlineData("deployment_request_reviews")]
+    [InlineData("lifecycle_sync_runs")]
+    [InlineData("lifecycle_catalog_snapshots")]
+    [InlineData("lifecycle_catalog_records")]
+    [InlineData("lifecycle_catalog_state")]
+    public async Task Readiness_fails_closed_when_a_required_operational_table_is_missing(string table)
     {
         var root = Path.Combine(Path.GetTempPath(), $"patchbolt-ready-{Guid.NewGuid():N}");
         var database = Path.Combine(root, "data.db");
@@ -73,7 +85,7 @@ public sealed class SqliteReadinessProbeTests
             {
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
-                command.CommandText = "DROP TABLE manual_job_targets;";
+                command.CommandText = $"DROP TABLE \"{table}\";";
                 await command.ExecuteNonQueryAsync();
             }
 
@@ -90,7 +102,7 @@ public sealed class SqliteReadinessProbeTests
     }
 
     [Fact]
-    public async Task Readiness_fails_closed_when_publisher_allowlist_is_missing()
+    public async Task Readiness_fails_closed_when_schema_migrations_are_outdated()
     {
         var root = Path.Combine(Path.GetTempPath(), $"patchbolt-ready-{Guid.NewGuid():N}");
         var database = Path.Combine(root, "data.db");
@@ -104,7 +116,7 @@ public sealed class SqliteReadinessProbeTests
             {
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
-                command.CommandText = "DROP TABLE publisher_allowlist;";
+                command.CommandText = "DELETE FROM schema_migrations WHERE version = 22;";
                 await command.ExecuteNonQueryAsync();
             }
 

@@ -39,15 +39,25 @@ public sealed class SqliteReadinessProbe
             await using var schema = connection.CreateCommand();
             schema.CommandText = """
                 SELECT CASE
-                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 7
+                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 22
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'devices')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_events')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'device_identity_history')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'endpoint_identity_baselines')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'saved_inventory_views')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'manual_jobs')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'manual_job_targets')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'endpoint_scan_results')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'publisher_allowlist')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_operations')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_cleanup_previews')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deployment_requests')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deployment_request_reviews')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_sync_runs')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_catalog_snapshots')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_catalog_records')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_catalog_state')
                     THEN 1 ELSE 0 END;
                 """;
             if (Convert.ToInt32(await schema.ExecuteScalarAsync(cancellationToken)) != 1)
