@@ -99,8 +99,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                     return Task.FromResult(Reject("AuthenticodeTrustFailed",
                         $"Windows Authenticode trust provider rejected an embedded signature (0x{nativeResult.TrustStatus:X8})."));
                 if (!nativeResult.SignatureIndexMatches)
-                    return Task.FromResult(Reject("AuthenticodeSignatureIndexMismatch",
-                        "Windows did not confirm the requested embedded signature index; signer identity cannot be safely associated with the verification result."));
+                    return Task.FromResult(Reject("AuthenticodeSignerIdentityAmbiguous",
+                        "Windows did not provide one unambiguous embedded signer identity for publisher policy. Multi-signed packages are blocked until every signer can be checked independently."));
                 if (!nativeResult.SignatureCountWithinLimit)
                     return Task.FromResult(Reject("EmbeddedSignatureCountExceeded",
                         $"The package contains more than {MaxEmbeddedSignatures} embedded signatures; verification was stopped."));
