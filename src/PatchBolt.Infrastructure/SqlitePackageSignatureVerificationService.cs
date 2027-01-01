@@ -53,7 +53,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         {
             result = Reject("ArtifactIntegrityFailed",
                 "Stored package bytes do not match the recorded hash and size.", false);
-            return await PersistAsync(artifact.Id, actor, result, false, null, cancellationToken);
+            return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, result, false, null, cancellationToken);
         }
 
         string path;
@@ -72,14 +72,14 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
             result = Reject("ArtifactPathUnsafe", "Stored package path could not be safely opened.", false);
-            return await PersistAsync(artifact.Id, actor, result, false, null, cancellationToken);
+            return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, result, false, null, cancellationToken);
         }
 
         result = await _verifier.VerifyAsync(new PackageSignatureVerificationRequest(
             path, artifact.PackageExtension, artifact.Sha256, artifact.SizeBytes), cancellationToken);
 
         if (!result.OperatingSystemTrustValid || !result.ArtifactBytesUnchanged)
-            return await PersistAsync(artifact.Id, actor, result, false, null, cancellationToken);
+            return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, result, false, null, cancellationToken);
 
         var activeEntries = (await _allowlist.GetAllAsync(cancellationToken))
             .Where(entry => entry.RevokedUtc is null)
@@ -109,7 +109,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
                 OperatingSystemTrustValid = true,
                 ArtifactBytesUnchanged = true
             };
-            return await PersistAsync(artifact.Id, actor, rejected, false, null, cancellationToken);
+            return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, rejected, false, null, cancellationToken);
         }
 
         var accepted = result with
@@ -117,11 +117,11 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             Code = "PackageVerified",
             Message = "Windows trust validation, package integrity and the active publisher allowlist all passed."
         };
-        return await PersistAsync(artifact.Id, actor, accepted, true, acceptedThumbprint, cancellationToken);
+        return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, accepted, true, acceptedThumbprint, cancellationToken);
     }
 
     private async Task<PackageSignatureVerificationOutcome> PersistAsync(
-        string artifactId, string actor, PackageSignatureVerificationResult result,
+        string artifactId, string packageExtension, string actor, PackageSignatureVerificationResult result,
         bool publisherAccepted, string? acceptedThumbprint, CancellationToken cancellationToken)
     {
         var checkedUtc = DateTimeOffset.UtcNow;
@@ -142,7 +142,13 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
                 os_trust_valid = $osTrust,
                 artifact_bytes_unchanged = $bytesUnchanged,
                 publisher_policy_accepted = $publisherAccepted
-            WHERE id = $id AND signature_status <> 'Verified';
+            WHERE id = $id AND signature_status <> 'Verified'
+              AND ($verified = 0 OR EXISTS (
+                  SELECT 1 FROM publisher_allowlist p
+                  WHERE p.revoked_utc IS NULL
+                    AND upper(p.thumbprint) = upper($thumbprint)
+                    AND instr(',' || lower(p.allowed_extensions) || ',', ',' || lower($extension) || ',') > 0
+              ));
             """;
         update.Parameters.AddWithValue("$status", status);
         update.Parameters.AddWithValue("$subject", result.SignerSubject ?? "");
@@ -152,6 +158,8 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         update.Parameters.AddWithValue("$bytesUnchanged", result.ArtifactBytesUnchanged ? 1 : 0);
         update.Parameters.AddWithValue("$publisherAccepted", publisherAccepted ? 1 : 0);
         update.Parameters.AddWithValue("$id", artifactId);
+        update.Parameters.AddWithValue("$verified", verified ? 1 : 0);
+        update.Parameters.AddWithValue("$extension", packageExtension);
         if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
             throw new InvalidOperationException("Package trust state changed concurrently or is already immutable.");
 
