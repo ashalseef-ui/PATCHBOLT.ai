@@ -134,6 +134,7 @@ public sealed class WebSecurityIntegrationTests
     [InlineData("POST", "/api/packages/repository/cleanup-preview")]
     [InlineData("POST", "/api/packages/repository/cleanup/missing-preview")]
     [InlineData("POST", "/api/deployment-requests")]
+    [InlineData("POST", "/api/deployment-requests/missing-request/reviews")]
     [InlineData("POST", "/api/deployment-requests/missing-request/approve")]
     [InlineData("POST", "/api/deployment-requests/missing-request/reject")]
     public async Task Every_state_changing_api_route_rejects_missing_token(string method, string path)
