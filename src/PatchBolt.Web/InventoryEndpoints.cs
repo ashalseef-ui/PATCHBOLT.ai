@@ -30,7 +30,7 @@ public static class InventoryEndpoints
             var devices = await service.GetDevicesAsync(
                 new DeviceFilter(search, operatingSystem, subnet, status, identityStatus, scanState, scanAge, role, build, edition, lifecycleStatus), ct);
             await audit.WriteAsync(actor, "Inventory CSV export",
-                $"Exported {devices.Count} endpoint row(s) with current filters.", ct);
+                $"Exported {devices.Count} endpoint row(s) with current filters.", ct, "endpoint-inventory");
             var bytes = InventoryCsvFormatter.Format(devices);
             return Results.File(bytes, "text/csv; charset=utf-8",
                 $"PatchBolt-inventory-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}.csv");
@@ -74,7 +74,7 @@ public static class InventoryEndpoints
                     new DeviceFilter(request.Search, request.OperatingSystem, request.Subnet,
                         request.Status, request.IdentityStatus, request.ScanState, request.ScanAge, request.Role,
                         request.Build, request.Edition, request.LifecycleStatus), ct);
-                await audit.WriteAsync(actor, "Inventory view saved", $"Saved shared view '{saved.Name}'.", ct);
+                await audit.WriteAsync(actor, "Inventory view saved", $"Saved shared view '{saved.Name}'.", ct, $"inventory-view:{saved.Id}");
                 return Results.Ok(saved);
             }
             catch (ArgumentException ex)
@@ -96,7 +96,7 @@ public static class InventoryEndpoints
                 return Results.BadRequest(new { error = "Invalid saved view identifier." });
             var deleted = await repository.DeleteAsync(id, ct);
             if (!deleted) return Results.NotFound();
-            await audit.WriteAsync(actor, "Inventory view deleted", $"Deleted shared view {id}.", ct);
+            await audit.WriteAsync(actor, "Inventory view deleted", $"Deleted shared view {id}.", ct, $"inventory-view:{id}");
             return Results.Ok(new { deleted = true });
         }).RequireAuthorization(PatchBoltRoles.Administrator);
 
@@ -112,28 +112,28 @@ public static class InventoryEndpoints
                 if (!retired)
                 {
                     await audit.WriteAsync(actor, "Endpoint identity retirement",
-                        $"Conflict: expected AD identity did not match current identity for {request.Hostname}.", ct);
+                        $"Conflict: expected AD identity did not match current identity for {request.Hostname}.", ct, $"endpoint:{request.Hostname}");
                     return Results.Conflict(new { error = "The current endpoint identity no longer matches the supplied AD object GUID. Refresh inventory before retrying." });
                 }
 
                 await audit.WriteAsync(actor, "Endpoint identity retired",
-                    $"Hostname {request.Hostname}; previous AD identity retired; awaiting explicit re-import.", ct);
+                    $"Hostname {request.Hostname}; previous AD identity retired; awaiting explicit re-import.", ct, $"endpoint:{request.Hostname}");
                 return Results.Ok(new { retired = true, hostname = request.Hostname });
             }
             catch (ArgumentException ex)
             {
-                await audit.WriteAsync(actor, "Endpoint identity retirement", $"Rejected: {ex.Message}", CancellationToken.None);
+                await audit.WriteAsync(actor, "Endpoint identity retirement", $"Rejected: {ex.Message}", CancellationToken.None, $"endpoint:{request.Hostname}");
                 return Results.BadRequest(new { error = ex.Message });
             }
             catch (OperationCanceledException)
             {
-                await audit.WriteAsync(actor, "Endpoint identity retirement", "Cancelled", CancellationToken.None);
+                await audit.WriteAsync(actor, "Endpoint identity retirement", "Cancelled", CancellationToken.None, $"endpoint:{request.Hostname}");
                 throw;
             }
             catch (Exception ex)
             {
                 await audit.WriteAsync(actor, "Endpoint identity retirement",
-                    $"Failed: {ex.GetType().Name}", CancellationToken.None);
+                    $"Failed: {ex.GetType().Name}", CancellationToken.None, $"endpoint:{request.Hostname}");
                 throw;
             }
         }).RequireAuthorization(PatchBoltRoles.Administrator);
@@ -154,28 +154,28 @@ public static class InventoryEndpoints
                     configuration.GetValue("Discovery:StaleDays", 90), ct);
                 var result = await importer.ImportSelectedAsync(preview.Computers, request.ObjectGuids, ct);
                 await audit.WriteAsync(actor, "Active Directory inventory import",
-                    $"Imported {result.Imported}; updated {result.Updated}; conflicts {result.Conflicts.Count}.", ct);
+                    $"Imported {result.Imported}; updated {result.Updated}; conflicts {result.Conflicts.Count}.", ct, "active-directory-inventory");
                 return Results.Ok(result);
             }
             catch (ArgumentException ex)
             {
-                await audit.WriteAsync(actor, "Active Directory inventory import", $"Rejected: {ex.Message}", CancellationToken.None);
+                await audit.WriteAsync(actor, "Active Directory inventory import", $"Rejected: {ex.Message}", CancellationToken.None, "active-directory-inventory");
                 return Results.BadRequest(new { error = ex.Message });
             }
             catch (InvalidOperationException ex)
             {
-                await audit.WriteAsync(actor, "Active Directory inventory import", $"Conflict: {ex.Message}", CancellationToken.None);
+                await audit.WriteAsync(actor, "Active Directory inventory import", $"Conflict: {ex.Message}", CancellationToken.None, "active-directory-inventory");
                 return Results.Conflict(new { error = ex.Message });
             }
             catch (OperationCanceledException)
             {
-                await audit.WriteAsync(actor, "Active Directory inventory import", "Cancelled", CancellationToken.None);
+                await audit.WriteAsync(actor, "Active Directory inventory import", "Cancelled", CancellationToken.None, "active-directory-inventory");
                 throw;
             }
             catch (Exception ex)
             {
                 await audit.WriteAsync(actor, "Active Directory inventory import",
-                    $"Failed: {ex.GetType().Name}", CancellationToken.None);
+                    $"Failed: {ex.GetType().Name}", CancellationToken.None, "active-directory-inventory");
                 throw;
             }
         }).RequireAuthorization(PatchBoltRoles.Operator);
