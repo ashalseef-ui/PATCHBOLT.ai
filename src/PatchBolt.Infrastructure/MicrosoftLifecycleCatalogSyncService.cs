@@ -24,6 +24,45 @@ public sealed class MicrosoftLifecycleCatalogSyncService
     public Task<LifecycleCatalogStatus> GetStatusAsync(CancellationToken cancellationToken) =>
         _store.GetStatusAsync(cancellationToken);
 
+    private const string AdministratorUploadSourcePrefix = "Administrator-uploaded Microsoft lifecycle export:";
+    private static readonly TimeSpan MaximumScanFallbackAge = TimeSpan.FromHours(24);
+
+    public async Task<LifecycleCatalogStatus> RefreshForScanAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SyncAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception refreshFailure)
+        {
+            var status = await GetStatusAsync(cancellationToken);
+            if (IsFreshAdministratorUpload(status, DateTimeOffset.UtcNow))
+                return status;
+
+            throw new InvalidOperationException(
+                "Microsoft lifecycle refresh failed and no administrator-uploaded official export from the last 24 hours is active. Upload a fresh Microsoft XLSX export before retrying the scan request.",
+                refreshFailure);
+        }
+    }
+
+    public static bool IsFreshAdministratorUpload(LifecycleCatalogStatus status, DateTimeOffset now)
+    {
+        if (!status.HasActiveSnapshot ||
+            status.SourceUrl is null ||
+            !status.SourceUrl.StartsWith(AdministratorUploadSourcePrefix, StringComparison.Ordinal) ||
+            !DateTimeOffset.TryParse(status.SnapshotRetrievedUtc,
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var retrievedUtc))
+            return false;
+
+        var age = now - retrievedUtc;
+        return age >= TimeSpan.Zero && age <= MaximumScanFallbackAge;
+    }
+
     public async Task<LifecycleCatalogStatus> SyncAsync(CancellationToken cancellationToken)
     {
         await SyncLock.WaitAsync(cancellationToken);

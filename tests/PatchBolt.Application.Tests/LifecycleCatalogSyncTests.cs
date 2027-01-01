@@ -47,6 +47,27 @@ public sealed class LifecycleCatalogSyncTests
 
 
     [Fact]
+    public void Scan_fallback_accepts_only_recent_administrator_uploads()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var freshUpload = new LifecycleCatalogStatus(
+            true, now.AddHours(-2).ToString("O"),
+            "Administrator-uploaded Microsoft lifecycle export: current.xlsx",
+            new string('a', 64), 100, 20, "Failed",
+            now.AddMinutes(-1).ToString("O"), now.ToString("O"), "Online refresh failed.");
+
+        Assert.True(MicrosoftLifecycleCatalogSyncService.IsFreshAdministratorUpload(freshUpload, now));
+        Assert.False(MicrosoftLifecycleCatalogSyncService.IsFreshAdministratorUpload(
+            freshUpload with { SnapshotRetrievedUtc = now.AddHours(-25).ToString("O") }, now));
+        Assert.False(MicrosoftLifecycleCatalogSyncService.IsFreshAdministratorUpload(
+            freshUpload with { SourceUrl = "https://download.microsoft.com/export.xlsx" }, now));
+        Assert.False(MicrosoftLifecycleCatalogSyncService.IsFreshAdministratorUpload(
+            freshUpload with { SnapshotRetrievedUtc = now.AddMinutes(1).ToString("O") }, now));
+        Assert.False(MicrosoftLifecycleCatalogSyncService.IsFreshAdministratorUpload(
+            freshUpload with { HasActiveSnapshot = false }, now));
+    }
+
+    [Fact]
     public async Task Active_record_reader_returns_only_the_active_snapshot()
     {
         var path = Path.Combine(Path.GetTempPath(), $"patchbolt-lifecycle-reader-{Guid.NewGuid():N}.db");

@@ -28,7 +28,7 @@ public static class ManualJobEndpoints
             // If refresh fails, fail closed and preserve the last-known-good snapshot.
             try
             {
-                await lifecycleCatalog.SyncAsync(ct);
+                await lifecycleCatalog.RefreshForScanAsync(ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
