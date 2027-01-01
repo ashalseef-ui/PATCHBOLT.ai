@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
 using PatchBolt.Core;
@@ -28,32 +29,47 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT hostname, operating_system, ip_address, subnet, status, last_scan_utc,
-                   object_guid, distinguished_name, last_discovered_utc, identity_status, operating_system_version, role
-            FROM devices
+            SELECT device.hostname, device.operating_system, device.ip_address, device.subnet, device.status,
+                   COALESCE(scan.collected_utc, device.last_scan_utc),
+                   device.object_guid, device.distinguished_name, device.last_discovered_utc,
+                   device.identity_status, device.operating_system_version, device.role,
+                   scan.id, scan.result_json
+            FROM devices device
+            LEFT JOIN endpoint_scan_results scan ON scan.id = (
+                SELECT latest.id FROM endpoint_scan_results latest
+                WHERE latest.hostname = device.hostname COLLATE NOCASE
+                  AND latest.ad_object_guid = device.object_guid
+                ORDER BY latest.collected_utc DESC, latest.persisted_utc DESC
+                LIMIT 1
+            )
             WHERE
                 ($search IS NULL OR
-                    hostname LIKE $search ESCAPE '\' OR
-                    operating_system LIKE $search ESCAPE '\' OR
-                    operating_system_version LIKE $search ESCAPE '\' OR
-                    ip_address LIKE $search ESCAPE '\' OR
-                    subnet LIKE $search ESCAPE '\')
-                AND ($operatingSystem IS NULL OR operating_system LIKE $operatingSystem ESCAPE '\' OR operating_system_version LIKE $operatingSystem ESCAPE '\')
-                AND ($subnet IS NULL OR subnet LIKE $subnet ESCAPE '\')
-                AND ($status IS NULL OR status LIKE $status ESCAPE '\')
-                AND ($identityStatus IS NULL OR identity_status LIKE $identityStatus ESCAPE '\')
-                AND ($role IS NULL OR role = $role COLLATE NOCASE)
-                AND ($build IS NULL OR operating_system_version LIKE $build ESCAPE '\')
-                AND ($edition IS NULL OR operating_system LIKE $edition ESCAPE '\')
+                    device.hostname LIKE $search ESCAPE '\' OR
+                    device.operating_system LIKE $search ESCAPE '\' OR
+                    device.operating_system_version LIKE $search ESCAPE '\' OR
+                    json_extract(scan.result_json, '$.OperatingSystem') LIKE $search ESCAPE '\' OR
+                    json_extract(scan.result_json, '$.Build') LIKE $search ESCAPE '\' OR
+                    device.ip_address LIKE $search ESCAPE '\' OR
+                    device.subnet LIKE $search ESCAPE '\')
+                AND ($operatingSystem IS NULL OR device.operating_system LIKE $operatingSystem ESCAPE '\'
+                    OR device.operating_system_version LIKE $operatingSystem ESCAPE '\'
+                    OR json_extract(scan.result_json, '$.OperatingSystem') LIKE $operatingSystem ESCAPE '\')
+                AND ($subnet IS NULL OR device.subnet LIKE $subnet ESCAPE '\')
+                AND ($status IS NULL OR device.status LIKE $status ESCAPE '\')
+                AND ($identityStatus IS NULL OR device.identity_status LIKE $identityStatus ESCAPE '\')
+                AND ($role IS NULL OR device.role = $role COLLATE NOCASE)
+                AND ($build IS NULL OR COALESCE(json_extract(scan.result_json, '$.Build'), device.operating_system_version) LIKE $build ESCAPE '\')
+                AND ($edition IS NULL OR COALESCE(json_extract(scan.result_json, '$.Edition'), device.operating_system) LIKE $edition ESCAPE '\')
                 AND ($scanState IS NULL
-                    OR (lower($scanState) = 'scanned' AND last_scan_utc IS NOT NULL)
-                    OR (lower($scanState) = 'never scanned' AND last_scan_utc IS NULL))
+                    OR (lower($scanState) = 'scanned' AND COALESCE(scan.collected_utc, device.last_scan_utc) IS NOT NULL)
+                    OR (lower($scanState) = 'never scanned' AND COALESCE(scan.collected_utc, device.last_scan_utc) IS NULL))
                 AND ($scanAge IS NULL
-                    OR (lower($scanAge) = 'last 24 hours' AND datetime(last_scan_utc) >= datetime('now', '-24 hours'))
-                    OR (lower($scanAge) = 'last 7 days' AND datetime(last_scan_utc) >= datetime('now', '-7 days'))
-                    OR (lower($scanAge) = 'last 30 days' AND datetime(last_scan_utc) >= datetime('now', '-30 days'))
-                    OR (lower($scanAge) = 'older than 30 days' AND last_scan_utc IS NOT NULL AND datetime(last_scan_utc) < datetime('now', '-30 days')))
-            ORDER BY hostname COLLATE NOCASE;
+                    OR (lower($scanAge) = 'last 24 hours' AND datetime(COALESCE(scan.collected_utc, device.last_scan_utc)) >= datetime('now', '-24 hours'))
+                    OR (lower($scanAge) = 'last 7 days' AND datetime(COALESCE(scan.collected_utc, device.last_scan_utc)) >= datetime('now', '-7 days'))
+                    OR (lower($scanAge) = 'last 30 days' AND datetime(COALESCE(scan.collected_utc, device.last_scan_utc)) >= datetime('now', '-30 days'))
+                    OR (lower($scanAge) = 'older than 30 days' AND COALESCE(scan.collected_utc, device.last_scan_utc) IS NOT NULL
+                        AND datetime(COALESCE(scan.collected_utc, device.last_scan_utc)) < datetime('now', '-30 days')))
+            ORDER BY device.hostname COLLATE NOCASE;
             """;
         AddContainsParameter(command, "$search", filter?.Search);
         AddContainsParameter(command, "$operatingSystem", filter?.OperatingSystem);
@@ -77,9 +93,55 @@ public sealed class SqliteDeviceReadRepository : IDeviceReadRepository
                 : DateTimeOffset.Parse(reader.GetString(8), System.Globalization.CultureInfo.InvariantCulture);
             result.Add(new Device(reader.GetString(0), reader.GetString(1), reader.GetString(2),
                 reader.GetString(3), reader.GetString(4), scan, reader.GetString(6),
-                reader.GetString(7), discovered, reader.GetString(9), reader.GetString(10), reader.GetString(11)));
+                reader.GetString(7), discovered, reader.GetString(9), reader.GetString(10), reader.GetString(11))
+            {
+                LastSuccessfulScanId = reader.IsDBNull(12) ? null : reader.GetString(12),
+                ScanOperatingSystem = ReadScanString(reader, 13, "OperatingSystem"),
+                ScanEdition = ReadScanString(reader, 13, "Edition"),
+                ScanVersion = ReadScanString(reader, 13, "Version"),
+                ScanBuild = ReadScanString(reader, 13, "Build"),
+                ScanMode = ReadScanString(reader, 13, "ScanMode"),
+                ScanPendingReboot = ReadScanBoolean(reader, 13, "PendingReboot"),
+                ScanMissingUpdateCount = ReadScanUpdateCount(reader, 13)
+            });
         }
         return result;
+    }
+
+    private static string ReadScanString(SqliteDataReader reader, int ordinal, string property)
+    {
+        if (reader.IsDBNull(ordinal)) return "";
+        try
+        {
+            using var document = JsonDocument.Parse(reader.GetString(ordinal));
+            return document.RootElement.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString() ?? "" : "";
+        }
+        catch (JsonException) { return ""; }
+    }
+
+    private static bool? ReadScanBoolean(SqliteDataReader reader, int ordinal, string property)
+    {
+        if (reader.IsDBNull(ordinal)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(reader.GetString(ordinal));
+            return document.RootElement.TryGetProperty(property, out var value) &&
+                   value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static int? ReadScanUpdateCount(SqliteDataReader reader, int ordinal)
+    {
+        if (reader.IsDBNull(ordinal)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(reader.GetString(ordinal));
+            return document.RootElement.TryGetProperty("Updates", out var updates) && updates.ValueKind == JsonValueKind.Array
+                ? updates.GetArrayLength() : null;
+        }
+        catch (JsonException) { return null; }
     }
 
     private static void AddContainsParameter(SqliteCommand command, string name, string? value)

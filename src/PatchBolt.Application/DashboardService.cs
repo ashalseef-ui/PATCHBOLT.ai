@@ -32,17 +32,23 @@ public sealed class DashboardService(IDeviceReadRepository devices, ILifecycleCa
             if (build.Length == 0 && System.Text.RegularExpressions.Regex.IsMatch(version, @"^\d{5}$"))
                 build = version;
 
+            var hasScanFacts = !string.IsNullOrWhiteSpace(device.ScanOperatingSystem);
+            var lifecycleOperatingSystem = hasScanFacts ? device.ScanOperatingSystem : device.OperatingSystem;
+            var lifecycleBuild = hasScanFacts ? device.ScanBuild : build;
             var assessment = catalogue is not null
-                ? LifecycleCatalogAssessmentRules.Assess(device.OperatingSystem, build, catalogue, asOf)
-                    ?? OsLifecycleRules.Assess(device.OperatingSystem,
-                        device.OperatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "" : build, asOf)
-                : OsLifecycleRules.Assess(device.OperatingSystem,
-                    device.OperatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "" : build, asOf);
+                ? LifecycleCatalogAssessmentRules.Assess(lifecycleOperatingSystem, lifecycleBuild, catalogue, asOf)
+                    ?? OsLifecycleRules.Assess(lifecycleOperatingSystem,
+                        lifecycleOperatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "" : lifecycleBuild, asOf)
+                : OsLifecycleRules.Assess(lifecycleOperatingSystem,
+                    lifecycleOperatingSystem.Contains("Server", StringComparison.OrdinalIgnoreCase) ? "" : lifecycleBuild, asOf);
             return device with
             {
                 LifecycleStatus = assessment.Status.ToString(),
                 LifecycleSupportEndDate = assessment.SupportEndDate,
-                LifecycleMessage = assessment.Message
+                LifecycleMessage = assessment.Message,
+                LifecycleEvidence = hasScanFacts
+                    ? $"Based on successful {device.ScanMode} endpoint scan {device.LastScanUtc:O}; endpoint OS facts are scan-verified."
+                    : "Based on AD-reported OS data; live endpoint verification is pending."
             };
         }).Where(device => string.IsNullOrWhiteSpace(filter.LifecycleStatus) ||
             string.Equals(device.LifecycleStatus, filter.LifecycleStatus.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();

@@ -40,6 +40,26 @@ public sealed class EndpointScanResultPersistenceTests
             Assert.Equal("Done", reader.GetString(1));
             Assert.Equal("Done", reader.GetString(2));
             Assert.Equal(result.CollectedUtc.ToString("O"), reader.GetString(3));
+
+            var deviceRead = new SqliteDeviceReadRepository(path);
+            var scanned = Assert.Single(await deviceRead.GetDevicesAsync(new DeviceFilter(Build: "26100"), CancellationToken.None));
+            Assert.Equal("Windows 11 Enterprise", scanned.ScanOperatingSystem);
+            Assert.Equal("Enterprise", scanned.ScanEdition);
+            Assert.Equal("26100", scanned.ScanBuild);
+            Assert.Equal("Online", scanned.ScanMode);
+            Assert.False(scanned.ScanPendingReboot);
+            Assert.Equal(1, scanned.ScanMissingUpdateCount);
+            Assert.Equal("Windows 10 Pro", scanned.OperatingSystem);
+
+            var dashboard = new DashboardService(deviceRead, new SqliteLifecycleCatalogStore(path));
+            var assessed = Assert.Single(await dashboard.GetDevicesAsync(new DeviceFilter(), CancellationToken.None));
+            Assert.Equal("Supported", assessed.LifecycleStatus);
+            Assert.Contains("endpoint scan", assessed.LifecycleEvidence, StringComparison.OrdinalIgnoreCase);
+
+            var csv = System.Text.Encoding.UTF8.GetString(InventoryCsvFormatter.Format([assessed]));
+            Assert.Contains("ScanVerifiedOperatingSystem", csv);
+            Assert.Contains("\\"Windows 11 Enterprise\\"", csv);
+            Assert.Contains("\\"Windows 10 Pro\\"", csv);
         }
         finally { TryDelete(path); }
     }
@@ -85,8 +105,8 @@ public sealed class EndpointScanResultPersistenceTests
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO devices(hostname, object_guid, identity_status)
-            VALUES ('PC-SCAN-01', $guid, 'AD identity matched');
+            INSERT INTO devices(hostname, operating_system, object_guid, identity_status)
+            VALUES ('PC-SCAN-01', 'Windows 10 Pro', $guid, 'AD identity matched');
 
             INSERT INTO manual_jobs(id, job_type, state, requested_by, created_utc, started_utc, correlation_id)
             VALUES ($job, 'OnlineScan', 'Running', 'DOMAIN\\operator', $now, $now, $correlation);
@@ -123,6 +143,7 @@ public sealed class EndpointScanResultPersistenceTests
         command.Parameters.AddWithValue("$now", now);
         command.Parameters.AddWithValue("$correlation", Guid.NewGuid().ToString("D"));
         command.Parameters.AddWithValue("$snapshot", snapshotId);
+        command.Parameters.AddWithValue("$run", syncRunId);
         command.Parameters.AddWithValue("$hash", new string('a', 64));
         baselineId = Convert.ToInt64(await command.ExecuteScalarAsync());
         // last_insert_rowid() follows the final INSERT (catalogue snapshot), so fetch the baseline by hostname.

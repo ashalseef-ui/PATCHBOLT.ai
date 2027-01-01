@@ -9,12 +9,19 @@ public static class InventoryCsvFormatter
     {
         ArgumentNullException.ThrowIfNull(devices);
         var builder = new StringBuilder();
-        builder.AppendLine("Hostname,OperatingSystem,OperatingSystemVersion,Role,LifecycleStatus,LifecycleSupportEndDate,LifecycleMessage,LifecycleEvidence,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus");
+        builder.AppendLine("Hostname,ADReportedOperatingSystem,ADReportedOperatingSystemVersion,ScanVerifiedOperatingSystem,ScanVerifiedEdition,ScanVerifiedVersion,ScanVerifiedBuild,ScanMode,PendingReboot,MissingUpdateCount,Role,LifecycleStatus,LifecycleSupportEndDate,LifecycleMessage,LifecycleEvidence,IPAddress,Subnet,PatchStatus,LastScanUtc,AdObjectGuid,IdentityStatus");
         foreach (var device in devices)
         {
             AppendCell(builder, device.Hostname); builder.Append(',');
             AppendCell(builder, device.OperatingSystem); builder.Append(',');
             AppendCell(builder, device.OperatingSystemVersion); builder.Append(',');
+            AppendCell(builder, device.ScanOperatingSystem); builder.Append(',');
+            AppendCell(builder, device.ScanEdition); builder.Append(',');
+            AppendCell(builder, device.ScanVersion); builder.Append(',');
+            AppendCell(builder, device.ScanBuild); builder.Append(',');
+            AppendCell(builder, device.ScanMode); builder.Append(',');
+            AppendCell(builder, device.ScanPendingReboot?.ToString() ?? ""); builder.Append(',');
+            AppendCell(builder, device.ScanMissingUpdateCount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""); builder.Append(',');
             AppendCell(builder, device.Role); builder.Append(',');
             AppendCell(builder, device.LifecycleStatus); builder.Append(',');
             AppendCell(builder, device.LifecycleSupportEndDate?.ToString("yyyy-MM-dd") ?? ""); builder.Append(',');
