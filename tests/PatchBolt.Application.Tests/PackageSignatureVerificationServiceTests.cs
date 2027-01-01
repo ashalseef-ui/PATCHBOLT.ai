@@ -86,7 +86,7 @@ public sealed class PackageSignatureVerificationServiceTests
             Assert.True(result.OperatingSystemTrustValid);
             Assert.True(result.ArtifactBytesUnchanged);
             Assert.False(result.PublisherPolicyAccepted);
-            Assert.Equal("Pending", (await packages.GetAsync(artifact.Id, CancellationToken.None))!.SignatureStatus is "Verified" ? "Verified" : "Pending");
+            Assert.Equal("Rejected", (await packages.GetAsync(artifact.Id, CancellationToken.None))!.SignatureStatus);
         }
         finally { DeleteDirectory(root); }
     }
