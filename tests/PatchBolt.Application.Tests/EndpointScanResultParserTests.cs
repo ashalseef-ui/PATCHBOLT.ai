@@ -64,6 +64,23 @@ public sealed class EndpointScanResultParserTests
     }
 
     [Fact]
+    public void Accepts_v2_payloads_without_wua_identity_for_legacy_compatibility()
+    {
+        var payload = JsonNode.Parse(ValidPayload)!.AsObject();
+        payload["schemaVersion"] = 2;
+        foreach (var update in payload["updates"]!.AsArray())
+        {
+            update!.AsObject().Remove("updateId");
+            update.AsObject().Remove("revisionNumber");
+        }
+
+        var result = EndpointScanResultParser.Parse(payload.ToJsonString());
+
+        Assert.Null(result.Updates[0].UpdateId);
+        Assert.Null(result.Updates[0].RevisionNumber);
+    }
+
+    [Fact]
     public void Requires_exact_wua_update_identity_and_revision_in_v3_payloads()
     {
         var missingId = JsonNode.Parse(ValidPayload)!.AsObject();
