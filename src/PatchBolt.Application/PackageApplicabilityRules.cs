@@ -1,5 +1,10 @@
 namespace PatchBolt.Application;
 
+using System.Runtime.CompilerServices;
+
+[assembly: InternalsVisibleTo("PatchBolt.Infrastructure")]
+[assembly: InternalsVisibleTo("PatchBolt.Application.Tests")]
+
 /// <summary>
 /// Endpoint facts captured by a successful scan. These values are observations,
 /// not identity proof; callers must bind them to the persisted verified scan.
@@ -11,20 +16,44 @@ public sealed record EndpointApplicabilityProfile(
     string Build);
 
 /// <summary>
-/// Applicability metadata returned only by an evidence provider that has already
-/// validated its authoritative source and provenance. Raw vendor catalogue rows
-/// must never be passed as this type.
+/// Validated applicability evidence. Only trusted in-assembly evidence adapters
+/// may construct this value after validating authoritative source provenance.
+/// Raw catalogue rows must never be promoted without that validation.
 /// </summary>
-public sealed record ValidatedPackageApplicabilityEvidence(
-    string PackageSha256,
-    string UpdateIdentity,
-    string WindowsProduct,
-    string Edition,
-    string Architecture,
-    int MinimumBuild,
-    int MaximumBuild,
-    string SourceReference,
-    DateTimeOffset RetrievedUtc);
+public sealed class ValidatedPackageApplicabilityEvidence
+{
+    internal ValidatedPackageApplicabilityEvidence(
+        string packageSha256,
+        string updateIdentity,
+        string windowsProduct,
+        string edition,
+        string architecture,
+        int minimumBuild,
+        int maximumBuild,
+        string sourceReference,
+        DateTimeOffset retrievedUtc)
+    {
+        PackageSha256 = packageSha256;
+        UpdateIdentity = updateIdentity;
+        WindowsProduct = windowsProduct;
+        Edition = edition;
+        Architecture = architecture;
+        MinimumBuild = minimumBuild;
+        MaximumBuild = maximumBuild;
+        SourceReference = sourceReference;
+        RetrievedUtc = retrievedUtc;
+    }
+
+    public string PackageSha256 { get; }
+    public string UpdateIdentity { get; }
+    public string WindowsProduct { get; }
+    public string Edition { get; }
+    public string Architecture { get; }
+    public int MinimumBuild { get; }
+    public int MaximumBuild { get; }
+    public string SourceReference { get; }
+    public DateTimeOffset RetrievedUtc { get; }
+}
 
 public enum PackageApplicabilityStatus
 {
