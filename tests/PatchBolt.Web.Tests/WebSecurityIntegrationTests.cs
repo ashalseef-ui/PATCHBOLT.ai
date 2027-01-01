@@ -131,6 +131,8 @@ public sealed class WebSecurityIntegrationTests
     [InlineData("POST", "/api/publisher-allowlist")]
     [InlineData("PUT", "/api/publisher-allowlist/missing-entry")]
     [InlineData("POST", "/api/publisher-allowlist/missing-entry/revoke")]
+    [InlineData("POST", "/api/packages/repository/cleanup-preview")]
+    [InlineData("POST", "/api/packages/repository/cleanup/missing-preview")]
     public async Task Every_state_changing_api_route_rejects_missing_token(string method, string path)
     {
         using var factory = new PatchBoltWebApplicationFactory();
@@ -142,6 +144,21 @@ public sealed class WebSecurityIntegrationTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+
+
+    [Fact]
+    public async Task Package_repository_cleanup_is_administrator_only()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var administrator = factory.CreateAdministratorClient();
+        using var operatorClient = factory.CreateOperatorClient();
+
+        using var adminResponse = await administrator.PostAsync("/api/packages/repository/cleanup-preview", content: null);
+        using var operatorResponse = await operatorClient.PostAsync("/api/packages/repository/cleanup-preview", content: null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, adminResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, operatorResponse.StatusCode);
+    }
 
     [Fact]
     public async Task Publisher_allowlist_is_administrator_only()
