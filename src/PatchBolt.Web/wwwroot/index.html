@@ -21,7 +21,7 @@
     <a class="nav" href="#publisher-allowlist" id="publisher-allowlist-nav" hidden>✓ <span>Publisher allowlist</span></a>
     <a class="nav" href="#lifecycle" id="lifecycle-nav" hidden>◴ <span>Lifecycle data</span></a>
     <a class="nav" href="#scan-center" id="scan-center-nav" hidden>⌁ <span>Scan center</span></a>
-    <a class="nav disabled" aria-disabled="true">⇧ <span>Deployment</span><small>Later</small></a>
+<a class="nav" href="#deployment" id="deployment-nav" hidden>⇧ <span>Deployment review</span></a>
     <a class="nav disabled" aria-disabled="true">☷ <span>Reports</span><small>Later</small></a>
     <div class="side-bottom"><span class="status-dot"></span> Core services online</div>
   </aside>
@@ -143,6 +143,23 @@
       <div class="section-head"><div><h2 id="identity-history-title">Endpoint identity history</h2><p>AD object identity lifecycle · historical records do not prove the current endpoint identity</p></div><div class="history-actions"><button id="retire-identity" hidden>Retire current identity</button><button id="close-identity-history">Close</button></div></div>
       <div id="identity-history-message" class="discovery-message">Select an endpoint to view its identity history.</div>
       <div class="table-wrap"><table><thead><tr><th>AD OBJECT GUID</th><th>DIRECTORY NAME</th><th>OPERATING SYSTEM</th><th>FIRST SEEN (UTC)</th><th>LAST SEEN (UTC)</th><th>RETIRED (UTC)</th><th>STATE</th></tr></thead><tbody id="identity-history-events"><tr><td colspan="7" class="empty">No history loaded.</td></tr></tbody></table></div>
+    </section>
+
+    <section class="discovery" id="deployment" hidden>
+      <div class="section-head"><div><h2>Deployment request review</h2><p>Read-only request visibility and append-only administrator review notes. This screen does not authorize deployment.</p></div><button id="refresh-deployment" type="button">↻ Refresh requests</button></div>
+      <div id="deployment-message" class="discovery-message">Loading deployment requests…</div>
+      <div class="table-wrap"><table><thead><tr><th>REQUESTED (UTC)</th><th>REQUEST</th><th>PACKAGE</th><th>REQUESTER</th><th>STATE</th><th>BLOCKERS</th><th>ACTION</th></tr></thead><tbody id="deployment-requests"><tr><td colspan="7" class="empty">No deployment requests loaded.</td></tr></tbody></table></div>
+      <section id="deployment-review-panel" class="identity-history" hidden>
+        <div class="section-head"><div><h3 id="deployment-review-title">Administrator review history</h3><p>Notes are immutable and cannot override package trust, applicability, preflight, pilot or approval gates.</p></div><button id="refresh-deployment-reviews" type="button">↻ Refresh history</button></div>
+        <div id="deployment-review-message" class="discovery-message">Select a request to inspect its review history.</div>
+        <div class="table-wrap"><table><thead><tr><th>CREATED (UTC)</th><th>ADMINISTRATOR</th><th>OUTCOME</th><th>MESSAGE</th><th>SUGGESTED ACTION</th></tr></thead><tbody id="deployment-review-events"><tr><td colspan="5" class="empty">No review notes loaded.</td></tr></tbody></table></div>
+        <form id="deployment-review-form" class="package-upload" hidden>
+          <label>Review outcome<select id="deployment-review-outcome" required><option value="NeedsEvidence">Needs evidence</option><option value="RecommendHold">Recommend hold</option><option value="ConfirmBlocked">Confirm blocked</option><option value="RecommendReassessment">Recommend reassessment</option></select></label>
+          <label>Review message<textarea id="deployment-review-message-input" maxlength="1000" required></textarea></label>
+          <label>Suggested action (optional)<input id="deployment-review-suggestion" type="text" maxlength="500"></label>
+          <button id="submit-deployment-review" type="submit">Record administrator review</button>
+        </form>
+      </section>
     </section>
     <footer><span>PATCHBOLT.AI · CONTROL PLANE</span><span>Agentless architecture · Manual operations</span></footer>
   </main>
