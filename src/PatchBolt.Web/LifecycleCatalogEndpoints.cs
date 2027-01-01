@@ -29,14 +29,14 @@ public static class LifecycleCatalogEndpoints
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                await audit.WriteAsync(actor, "Microsoft lifecycle catalog sync", "Cancelled before activation; previous active snapshot retained.", CancellationToken.None);
+                await audit.WriteAsync(actor, "Microsoft lifecycle catalog sync", "Cancelled before activation; previous active snapshot retained.", CancellationToken.None, "microsoft-lifecycle-catalog");
                 return Results.StatusCode(StatusCodes.Status409Conflict);
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or IOException or TaskCanceledException)
             {
                 await audit.WriteAsync(actor, "Microsoft lifecycle catalog sync failed",
                     $"Refresh failed; previous active snapshot retained. {ex.GetType().Name}: {ex.Message}",
-                    CancellationToken.None);
+                    CancellationToken.None, "microsoft-lifecycle-catalog");
                 return Results.Problem(
                     title: "Microsoft lifecycle sync failed",
                     detail: "The refresh could not be validated and activated. The previous active snapshot, if any, remains unchanged.",
@@ -61,19 +61,19 @@ public static class LifecycleCatalogEndpoints
                 var status = await sync.ImportUploadAsync(stream, file.FileName, ct);
                 await audit.WriteAsync(actor, "Microsoft lifecycle catalog upload",
                     $"Validated and activated administrator upload; records={status.RecordCount}; Windows records={status.WindowsRecordCount}; SHA-256={status.Sha256}.",
-                    CancellationToken.None);
+                    CancellationToken.None, "microsoft-lifecycle-catalog");
                 return Results.Ok(status);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                await audit.WriteAsync(actor, "Microsoft lifecycle catalog upload", "Cancelled before activation; previous active snapshot retained.", CancellationToken.None);
+                await audit.WriteAsync(actor, "Microsoft lifecycle catalog upload", "Cancelled before activation; previous active snapshot retained.", CancellationToken.None, "microsoft-lifecycle-catalog");
                 return Results.StatusCode(StatusCodes.Status409Conflict);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or InvalidOperationException)
             {
                 await audit.WriteAsync(actor, "Microsoft lifecycle catalog upload failed",
                     $"Upload rejected; previous active snapshot retained. {ex.GetType().Name}: {ex.Message}",
-                    CancellationToken.None);
+                    CancellationToken.None, "microsoft-lifecycle-catalog");
                 return Results.Problem(
                     title: "Microsoft lifecycle upload failed",
                     detail: "The uploaded workbook could not be validated and activated. The previous active snapshot, if any, remains unchanged.",
