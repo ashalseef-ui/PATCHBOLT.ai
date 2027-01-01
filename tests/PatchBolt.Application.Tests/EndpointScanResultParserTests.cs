@@ -24,8 +24,8 @@ public sealed class EndpointScanResultParserTests
           "subnet": "10.20.1.0/24",
           "loggeduser": "EXAMPLE\\alice",
           "updates": [
-            { "kb": "KB5030001", "title": "Security Update", "severity": "Important" },
-            { "kb": "KB2267602", "title": "Security Intelligence Update", "severity": "" }
+            { "kb": "KB5030001", "title": "Security Update", "severity": "Important", "updateId": "12345678-1234-1234-1234-123456789abc", "revisionNumber": 3 },
+            { "kb": "KB2267602", "title": "Security Intelligence Update", "severity": "", "updateId": "87654321-4321-4321-4321-cba987654321", "revisionNumber": 1 }
           ],
           "updatePolicy": {
             "status": "Managed source configured",
@@ -57,8 +57,26 @@ public sealed class EndpointScanResultParserTests
         Assert.Equal(2, result.Updates.Count);
         Assert.Equal("KB2267602", result.Updates[1].KnowledgeBase);
         Assert.Equal("Security Intelligence Update", result.Updates[1].Title);
+        Assert.Equal("12345678-1234-1234-1234-123456789abc", result.Updates[0].UpdateId);
+        Assert.Equal(3, result.Updates[0].RevisionNumber);
         Assert.True(result.UpdatePolicy!.UseWsus);
         Assert.Equal("EXAMPLE\\gmsa-patchbolt$", result.UpdatePolicy.ExecutionIdentity);
+    }
+
+    [Fact]
+    public void Requires_exact_wua_update_identity_and_revision_in_v3_payloads()
+    {
+        var missingId = JsonNode.Parse(ValidPayload)!.AsObject();
+        missingId["updates"]![0]!["updateId"] = null;
+        Assert.Throws<FormatException>(() => EndpointScanResultParser.Parse(missingId.ToJsonString()));
+
+        var invalidRevision = JsonNode.Parse(ValidPayload)!.AsObject();
+        invalidRevision["updates"]![0]!["revisionNumber"] = 0;
+        Assert.Throws<FormatException>(() => EndpointScanResultParser.Parse(invalidRevision.ToJsonString()));
+
+        var invalidId = JsonNode.Parse(ValidPayload)!.AsObject();
+        invalidId["updates"]![0]!["updateId"] = "not-a-guid";
+        Assert.Throws<FormatException>(() => EndpointScanResultParser.Parse(invalidId.ToJsonString()));
     }
 
     [Fact]
