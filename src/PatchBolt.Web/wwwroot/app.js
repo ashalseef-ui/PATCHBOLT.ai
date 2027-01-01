@@ -540,6 +540,40 @@ async function loadJobs() {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
       const actionCell = document.createElement('td');
+      const viewTargets = document.createElement('button');
+      viewTargets.type = 'button'; viewTargets.className = 'history-button';
+      viewTargets.textContent = 'View targets';
+      const targetRow = document.createElement('tr');
+      targetRow.hidden = true;
+      const targetCell = document.createElement('td');
+      targetCell.colSpan = 8;
+      const targetTable = document.createElement('table');
+      targetTable.className = 'nested-table';
+      const targetHead = document.createElement('thead');
+      const targetHeader = document.createElement('tr');
+      for (const label of ['ENDPOINT', 'STATE', 'PROGRESS', 'MESSAGE', 'OUTCOME']) {
+        const heading = document.createElement('th'); heading.textContent = label; targetHeader.append(heading);
+      }
+      targetHead.append(targetHeader);
+      const targetBody = document.createElement('tbody');
+      for (const target of targets) {
+        const targetLine = document.createElement('tr');
+        for (const value of [target.hostname, target.state,
+          (target.progressPercent || 0) + '%',
+          target.progressMessage || '—',
+          target.outcome || '—']) {
+          const cell = document.createElement('td'); cell.textContent = value; targetLine.append(cell);
+        }
+        targetBody.append(targetLine);
+      }
+      targetTable.append(targetHead, targetBody);
+      targetCell.append(targetTable);
+      targetRow.append(targetCell);
+      viewTargets.addEventListener('click', () => {
+        targetRow.hidden = !targetRow.hidden;
+        viewTargets.textContent = targetRow.hidden ? 'View targets' : 'Hide targets';
+      });
+      actionCell.append(viewTargets);
       if (job.state === 'Queued' || job.state === 'Running') {
         const stop = document.createElement('button');
         stop.type = 'button'; stop.className = 'history-button';
@@ -547,12 +581,10 @@ async function loadJobs() {
         stop.addEventListener('click', () => cancelManualJob(job.id));
         actionCell.append(stop);
       } else if (job.state === 'StopRequested') {
-        actionCell.textContent = 'Stop requested';
-      } else {
-        actionCell.textContent = '—';
+        const status = document.createElement('div'); status.textContent = 'Stop requested'; actionCell.append(status);
       }
       row.append(actionCell);
-      body.append(row);
+      body.append(row, targetRow);
     }
     if (!jobs.length) {
       const row = document.createElement('tr'), cell = document.createElement('td');
