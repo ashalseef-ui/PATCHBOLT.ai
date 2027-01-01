@@ -24,11 +24,23 @@ public interface IPackageArtifactRepository
     Task<IReadOnlyList<PackageArtifact>> GetRecentAsync(int take, CancellationToken cancellationToken);
 }
 
-public static class PackageArtifactRules
+public static class PackageExtensionRules
 {
     private static readonly HashSet<string> SupportedExtensions =
         new(StringComparer.OrdinalIgnoreCase) { ".msu", ".cab", ".msi", ".msp", ".exe" };
 
+    public static string? Normalize(string? extension)
+    {
+        var normalized = extension?.Trim().ToLowerInvariant() ?? string.Empty;
+        return SupportedExtensions.Contains(normalized) ? normalized : null;
+    }
+
+    public static bool IsSupported(string? extension) =>
+        extension is not null && SupportedExtensions.Contains(extension);
+}
+
+public static class PackageArtifactRules
+{
     public static bool IsSupportedFileName(string? fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 180 ||
@@ -36,7 +48,7 @@ public static class PackageArtifactRules
             fileName.Contains('/') || fileName.Contains('\\') ||
             fileName.Contains(':') || fileName is "." or "..")
             return false;
-        return SupportedExtensions.Contains(Path.GetExtension(fileName));
+        return PackageExtensionRules.IsSupported(Path.GetExtension(fileName));
     }
 
     public static bool IsValidSha256(string? value) =>
