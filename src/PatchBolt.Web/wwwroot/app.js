@@ -606,6 +606,9 @@ async function load() {
     byId('preview-discovery').hidden = !currentSession.canOperate;
     byId('import-selected').hidden = !currentSession.canOperate;
     byId('audit-nav').hidden = !currentSession.isAdministrator;
+    byId('deployment-nav').hidden = !currentSession.canApprove;
+    byId('deployment').hidden = !currentSession.canApprove;
+    byId('deployment-review-form').hidden = !currentSession.isAdministrator;
     byId('jobs-nav').hidden = !currentSession.canOperate;
     byId('scan-center-nav').hidden = !currentSession.canOperate;
     byId('scan-center').hidden = !currentSession.canOperate;
@@ -617,6 +620,7 @@ async function load() {
     byId('packages').hidden = !currentSession.canOperate;
     byId('jobs').hidden = !currentSession.canOperate;
     byId('audit').hidden = !currentSession.isAdministrator;
+    if (currentSession.canApprove) await loadDeploymentRequests();
     if (currentSession.isAdministrator) await loadSavedViews();
     if (currentSession.isAdministrator) await loadAudit();
     if (currentSession.canOperate) await loadJobs();
@@ -930,6 +934,78 @@ function auditRow(event) {
   row.append(outcome);
   return row;
 }
+
+let selectedDeploymentRequestId = null;
+async function loadDeploymentRequests() {
+  if (!currentSession?.canApprove) return;
+  const message = byId('deployment-message');
+  message.textContent = 'Loading deployment requests…';
+  try {
+    const requests = await json('/api/deployment-requests?take=100');
+    const body = byId('deployment-requests'); body.replaceChildren();
+    for (const request of requests) {
+      const row = document.createElement('tr');
+      for (const value of [new Date(request.requestedUtc).toISOString().replace('T',' ').replace('Z',''), request.id,
+        request.packageArtifactId, request.requestedBy, request.state, (request.blockers || []).join('; ') || 'None recorded']) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      const actionCell = document.createElement('td');
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'history-button';
+      button.textContent = 'Review history'; button.addEventListener('click', () => loadDeploymentReviews(request.id));
+      actionCell.append(button); row.append(actionCell); body.append(row);
+    }
+    if (!requests.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No deployment requests found.';
+      row.append(cell); body.append(row);
+    }
+    message.textContent = requests.length + ' request(s) · requests are read-only here; no deployment action is available.';
+  } catch (error) { message.textContent = error.message; }
+}
+async function loadDeploymentReviews(requestId = selectedDeploymentRequestId) {
+  if (!currentSession?.isAdministrator || !requestId) return;
+  selectedDeploymentRequestId = requestId;
+  byId('deployment-review-panel').hidden = false;
+  byId('deployment-review-title').textContent = 'Administrator review history · ' + requestId;
+  const message = byId('deployment-review-message'); message.textContent = 'Loading immutable review history…';
+  try {
+    const reviews = await json('/api/deployment-requests/' + encodeURIComponent(requestId) + '/reviews?take=100');
+    const body = byId('deployment-review-events'); body.replaceChildren();
+    for (const review of reviews) {
+      const row = document.createElement('tr');
+      for (const value of [new Date(review.createdUtc).toISOString().replace('T',' ').replace('Z',''), review.actor,
+        review.outcome, review.message, review.suggestedAction || '—']) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      body.append(row);
+    }
+    if (!reviews.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 5; cell.className = 'empty'; cell.textContent = 'No administrator reviews recorded.';
+      row.append(cell); body.append(row);
+    }
+    message.textContent = reviews.length + ' immutable review record(s). New notes append to history and do not change request state.';
+  } catch (error) { message.textContent = error.message; }
+}
+async function submitDeploymentReview(event) {
+  event.preventDefault();
+  if (!currentSession?.isAdministrator || !selectedDeploymentRequestId) return;
+  const button = byId('submit-deployment-review'); button.disabled = true;
+  try {
+    await json('/api/deployment-requests/' + encodeURIComponent(selectedDeploymentRequestId) + '/reviews', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outcome: byId('deployment-review-outcome').value,
+        message: byId('deployment-review-message-input').value,
+        suggestedAction: byId('deployment-review-suggestion').value || null })
+    });
+    byId('deployment-review-message-input').value = '';
+    byId('deployment-review-suggestion').value = '';
+    byId('deployment-review-message').textContent = 'Review recorded. Request state and deployment authorization were not changed.';
+    await loadDeploymentReviews();
+  } catch (error) { byId('deployment-review-message').textContent = error.message; }
+  finally { button.disabled = false; }
+}
+
 async function loadAudit(options = {}) {
   if (!currentSession?.isAdministrator) return;
   const append = options.append === true;
@@ -967,6 +1043,9 @@ function clearAuditFilters() {
   for (const id of ['audit-actor', 'audit-action', 'audit-outcome', 'audit-from', 'audit-to']) byId(id).value = '';
   loadAudit();
 }
+byId('refresh-deployment').addEventListener('click', loadDeploymentRequests);
+byId('refresh-deployment-reviews').addEventListener('click', () => loadDeploymentReviews());
+byId('deployment-review-form').addEventListener('submit', submitDeploymentReview);
 byId('refresh-audit').addEventListener('click', () => loadAudit());
 byId('load-older-audit').addEventListener('click', () => loadAudit({ append: true }));
 byId('clear-audit-filter').addEventListener('click', clearAuditFilters);

@@ -82,7 +82,8 @@ public sealed class PackageRepositoryLifecycleTests
             Assert.True(File.Exists(stagingPath));
             Assert.True(File.Exists(lateReferencePath));
             Assert.True(File.Exists(Path.Combine(packages, artifact.StoredRelativePath.Replace('/', Path.DirectorySeparatorChar))));
-            await using (var auditConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+await using (var auditConnection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
                 DataSource = database, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Shared
             }.ToString()))
@@ -91,6 +92,7 @@ public sealed class PackageRepositoryLifecycleTests
                 await using var auditQuery = auditConnection.CreateCommand();
                 auditQuery.CommandText = "SELECT COUNT(*) FROM audit_events WHERE action = 'Package repository cleanup deletion';";
                 Assert.Equal(1L, (long)(await auditQuery.ExecuteScalarAsync())!);
+            }
             }
 
             await firstInstance.CompleteOperationAsync(lease, CancellationToken.None);

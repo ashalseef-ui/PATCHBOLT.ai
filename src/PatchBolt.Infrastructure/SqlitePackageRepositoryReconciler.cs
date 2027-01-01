@@ -23,7 +23,7 @@ public sealed class SqlitePackageRepositoryReconciler : IPackageRepositoryReconc
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = databasePath, Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+            Cache = SqliteCacheMode.Shared, Pooling = false, DefaultTimeout = 10
         }.ToString();
     }
 

@@ -691,6 +691,45 @@ public static class SqliteSchemaInitializer
                 deploymentRequests.ExecuteNonQuery();
             }
 
+
+            if (currentVersion < 21)
+            {
+                using var deploymentRequestReviews = connection.CreateCommand();
+                deploymentRequestReviews.Transaction = transaction;
+                deploymentRequestReviews.CommandText = """
+                    CREATE TABLE IF NOT EXISTS deployment_request_reviews (
+                        id TEXT PRIMARY KEY,
+                        deployment_request_id TEXT NOT NULL REFERENCES deployment_requests(id),
+                        actor TEXT NOT NULL,
+                        outcome TEXT NOT NULL CHECK (outcome IN (
+                            'NeedsEvidence', 'RecommendHold', 'ConfirmBlocked', 'RecommendReassessment')),
+                        message TEXT NOT NULL CHECK (length(message) BETWEEN 1 AND 1000),
+                        suggested_action TEXT NULL CHECK (suggested_action IS NULL OR length(suggested_action) <= 500),
+                        created_utc TEXT NOT NULL
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_deployment_request_reviews_request
+                    ON deployment_request_reviews(deployment_request_id, created_utc DESC);
+
+                    CREATE TRIGGER IF NOT EXISTS trg_deployment_request_reviews_no_update
+                    BEFORE UPDATE ON deployment_request_reviews
+                    BEGIN
+                        SELECT RAISE(ABORT, 'deployment request reviews are append-only');
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_deployment_request_reviews_no_delete
+                    BEFORE DELETE ON deployment_request_reviews
+                    BEGIN
+                        SELECT RAISE(ABORT, 'deployment request reviews are append-only');
+                    END;
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (21, $applied);
+                    """;
+                deploymentRequestReviews.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                deploymentRequestReviews.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }

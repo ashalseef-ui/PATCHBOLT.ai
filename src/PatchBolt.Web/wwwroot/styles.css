@@ -117,3 +117,10 @@ footer{display:flex;justify-content:space-between;color:#9aa5b6;font-size:9px;le
 .audit-table details summary{cursor:pointer;color:#4054c7}
 .audit-pager{display:flex;justify-content:center;margin-top:12px}
 @media(max-width:480px){.audit-date{flex-direction:column;align-items:stretch}.audit-filters button{width:100%}}
+
+#deployment{scroll-margin-top:22px}
+#deployment-review-panel{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+#deployment-review-panel textarea{min-height:90px;resize:vertical;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit;color:var(--ink);background:white}
+#deployment td{white-space:normal;overflow-wrap:anywhere;max-width:240px}
+#deployment td:nth-child(2),#deployment td:nth-child(3){font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px}
+@media(max-width:760px){#deployment .package-upload{grid-template-columns:1fr}}
