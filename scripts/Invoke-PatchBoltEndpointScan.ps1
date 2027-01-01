@@ -90,10 +90,126 @@ function Get-MissingUpdates {
     $updates = @(
         foreach ($update in $result.Updates) {
             $knowledgeBase = (@($update.KBArticleIDs) | ForEach-Object { "KB$_" }) -join ','
+            $updateId = [string]$update.Identity.UpdateID
+            $revisionNumber = [int]$update.Identity.RevisionNumber
+            if ($updateId -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}
+        }
+    )
+    return ,$updates
+}
+
+try {
+    $computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+    $operatingSystem = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+    $edition = 'Unknown'
+    try {
+        $edition = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).EditionID
+    } catch { }
+
+    if ([string]$operatingSystem.BuildNumber -notmatch '^\d+$') {
+        throw 'Windows returned an invalid operating-system build number.'
+    }
+
+    $processorArchitectures = @(
+        Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop |
+            ForEach-Object { [int]$_.Architecture } |
+            Select-Object -Unique
+    )
+    if ($processorArchitectures.Count -ne 1) {
+        throw 'Windows processor architecture is missing or inconsistent.'
+    }
+    $architecture = switch ($processorArchitectures[0]) {
+        0 { 'x86' }
+        9 { 'x64' }
+        12 { 'ARM64' }
+        default { throw "Unsupported Windows processor architecture code: $($processorArchitectures[0])." }
+    }
+
+    $policy = Get-UpdatePolicySnapshot
+    $updates = Get-MissingUpdates
+    $ipAddresses = @()
+    $subnets = @()
+    try {
+        foreach ($configuration in (Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction Stop)) {
+            foreach ($index in 0..([Math]::Max(0, @($configuration.IPAddress).Count - 1))) {
+                if ($index -ge @($configuration.IPAddress).Count) { continue }
+                $address = [string]$configuration.IPAddress[$index]
+                if ($address -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { continue }
+                $ipAddresses += $address
+                if ($index -lt @($configuration.IPSubnet).Count) {
+                    $mask = [Net.IPAddress]::Parse([string]$configuration.IPSubnet[$index]).GetAddressBytes()
+                    $prefix = 0
+                    foreach ($octet in $mask) {
+                        $bits = [Convert]::ToString($octet, 2)
+                        $prefix += ($bits.ToCharArray() | Where-Object { $_ -eq '1' }).Count
+                    }
+                    $ipBytes = ([Net.IPAddress]::Parse($address)).GetAddressBytes()
+                    $networkBytes = for ($part = 0; $part -lt 4; $part++) { $ipBytes[$part] -band $mask[$part] }
+                    $subnets += "$($networkBytes -join '.')/$prefix"
+                }
+            }
+        }
+    } catch { }
+
+    $loggedOnUser = ''
+    try { $loggedOnUser = [string]$computer.UserName } catch { }
+
+    $payload = [ordered]@{
+        schemaVersion = 3
+        ok = $true
+        computerName = [string]$env:COMPUTERNAME
+        domain = [string]$computer.Domain
+        os = [string]$operatingSystem.Caption
+        edition = $edition
+        version = [string]$operatingSystem.Version
+        build = [string]$operatingSystem.BuildNumber
+        architecture = $architecture
+        scanMode = $scanMode
+        collectedUtc = $collectedUtc
+        pending = $false
+        ip = (@($ipAddresses | Select-Object -Unique) -join ', ')
+        subnet = (@($subnets | Select-Object -Unique) -join ', ')
+        loggeduser = $loggedOnUser
+        updates = $updates
+        updatePolicy = $policy
+    }
+
+    try {
+        $pendingReboot = $false
+        $rebootPaths = @(
+            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
+            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
+        )
+        foreach ($path in $rebootPaths) {
+            if (Test-Path -LiteralPath $path) { $pendingReboot = $true }
+        }
+        $sessionManager = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue
+        if ($null -ne $sessionManager.PendingFileRenameOperations) { $pendingReboot = $true }
+        $payload.pending = $pendingReboot
+    } catch { }
+
+    $json = ConvertTo-Json -InputObject $payload -Depth 6 -Compress
+    [Console]::Out.WriteLine($json)
+} catch {
+    $failure = [ordered]@{
+        schemaVersion = 2
+        ok = $false
+        error = $_.Exception.Message
+        scanMode = $scanMode
+        collectedUtc = $collectedUtc
+    }
+    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $failure -Depth 3 -Compress))
+    exit 1
+}
+ -or $revisionNumber -lt 1) {
+                throw 'Windows Update returned an invalid update identity or revision number.'
+            }
             [ordered]@{
                 kb = $knowledgeBase
                 title = [string]$update.Title
                 severity = [string]$update.MsrcSeverity
+                updateId = $updateId.ToLowerInvariant()
+                revisionNumber = $revisionNumber
             }
         }
     )
