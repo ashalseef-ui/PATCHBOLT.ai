@@ -641,6 +641,56 @@ public static class SqliteSchemaInitializer
                 packageRepositoryLifecycle.ExecuteNonQuery();
             }
 
+
+            if (currentVersion < 20)
+            {
+                using var deploymentRequests = connection.CreateCommand();
+                deploymentRequests.Transaction = transaction;
+                deploymentRequests.CommandText = """
+                    CREATE TABLE IF NOT EXISTS deployment_requests (
+                        id TEXT PRIMARY KEY,
+                        package_artifact_id TEXT NOT NULL REFERENCES package_artifacts(id),
+                        requested_by TEXT NOT NULL,
+                        requested_utc TEXT NOT NULL,
+                        state TEXT NOT NULL CHECK (state IN ('Blocked', 'PendingApproval', 'Approved', 'Rejected')),
+                        targets_json TEXT NOT NULL,
+                        updates_json TEXT NOT NULL,
+                        blockers_json TEXT NOT NULL,
+                        evidence_json TEXT NOT NULL,
+                        reviewed_by TEXT NULL,
+                        reviewed_utc TEXT NULL,
+                        review_reason TEXT NULL
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_deployment_requests_requested
+                    ON deployment_requests(requested_utc DESC);
+
+                    CREATE INDEX IF NOT EXISTS ix_deployment_requests_state
+                    ON deployment_requests(state, requested_utc DESC);
+
+                    CREATE TRIGGER IF NOT EXISTS trg_deployment_requests_immutable_evidence
+                    BEFORE UPDATE OF package_artifact_id, requested_by, requested_utc,
+                                     targets_json, updates_json, blockers_json, evidence_json
+                    ON deployment_requests
+                    BEGIN
+                        SELECT RAISE(ABORT, 'deployment request evidence is immutable');
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_deployment_requests_terminal_review
+                    BEFORE UPDATE OF state ON deployment_requests
+                    WHEN NOT (OLD.state IN ('Blocked', 'PendingApproval')
+                              AND NEW.state IN ('Approved', 'Rejected'))
+                    BEGIN
+                        SELECT RAISE(ABORT, 'invalid deployment request state transition');
+                    END;
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (20, $applied);
+                    """;
+                deploymentRequests.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                deploymentRequests.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
