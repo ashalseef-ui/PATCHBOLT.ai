@@ -49,8 +49,8 @@ public sealed class AuditQueryRulesTests
     [Fact]
     public void Control_characters_in_filters_are_rejected()
     {
-        Assert.False(Create(out _, out _, action: "Inventory\\u0000import"));
-        Assert.False(Create(out _, out _, resource: "endpoint\\u0000name"));
+        Assert.False(Create(out _, out _, action: "Inventory\u0000import"));
+        Assert.False(Create(out _, out _, resource: "endpoint\u0000name"));
     }
 
     [Theory]
