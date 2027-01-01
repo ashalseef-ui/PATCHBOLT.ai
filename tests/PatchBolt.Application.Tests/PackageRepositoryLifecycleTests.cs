@@ -28,6 +28,13 @@ public sealed class PackageRepositoryLifecycleTests
             await File.WriteAllBytesAsync(orphanPath, orphanBytes);
             File.SetLastWriteTimeUtc(orphanPath, DateTime.UtcNow.AddDays(-2));
 
+            var lateReferenceBytes = System.Text.Encoding.UTF8.GetBytes("late metadata reference");
+            var lateReferenceHash = Convert.ToHexString(SHA256.HashData(lateReferenceBytes));
+            var lateReferencePath = Path.Combine(packages, "sha256", lateReferenceHash[..2], lateReferenceHash);
+            Directory.CreateDirectory(Path.GetDirectoryName(lateReferencePath)!);
+            await File.WriteAllBytesAsync(lateReferencePath, lateReferenceBytes);
+            File.SetLastWriteTimeUtc(lateReferencePath, DateTime.UtcNow.AddDays(-2));
+
             var stagingName = Guid.NewGuid().ToString("N") + ".part";
             var stagingRelative = ".staging/" + stagingName;
             var stagingPath = Path.Combine(packages, ".staging", stagingName);
@@ -43,14 +50,48 @@ public sealed class PackageRepositoryLifecycleTests
             var preview = await secondInstance.CreateCleanupPreviewAsync(@"DOMAIN\admin", CancellationToken.None);
             Assert.Contains(preview.Candidates, x => x.RelativePath == orphanPath.Substring(packages.Length + 1).Replace('\\', '/'));
             Assert.Contains(preview.Candidates, x => x.RelativePath == stagingRelative);
+            Assert.Contains(preview.Candidates, x => x.RelativePath == Path.GetRelativePath(packages, lateReferencePath).Replace('\\', '/'));
+
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var insert = connection.CreateCommand();
+                insert.CommandText = """
+                    INSERT INTO package_artifacts
+                        (id, file_name, sha256, size_bytes, package_extension, stored_relative_path,
+                         imported_by, imported_utc, signature_status)
+                    VALUES ($id, 'late-reference.cab', $sha, $size, '.cab', $path,
+                            'DOMAIN\operator', $now, 'Pending');
+                    """;
+                insert.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("N"));
+                insert.Parameters.AddWithValue("$sha", lateReferenceHash);
+                insert.Parameters.AddWithValue("$size", lateReferenceBytes.Length);
+                insert.Parameters.AddWithValue("$path", Path.GetRelativePath(packages, lateReferencePath).Replace('\\', '/'));
+                insert.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                await insert.ExecuteNonQueryAsync();
+            }
 
             var result = await secondInstance.ExecuteCleanupAsync(preview.Id, @"DOMAIN\admin", CancellationToken.None);
 
             Assert.Equal(1, result.DeletedCount);
-            Assert.Equal(1, result.PreservedCount);
+            Assert.Equal(2, result.PreservedCount);
             Assert.False(File.Exists(orphanPath));
             Assert.True(File.Exists(stagingPath));
+            Assert.True(File.Exists(lateReferencePath));
             Assert.True(File.Exists(Path.Combine(packages, artifact.StoredRelativePath.Replace('/', Path.DirectorySeparatorChar))));
+            await using (var auditConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await auditConnection.OpenAsync();
+                await using var auditQuery = auditConnection.CreateCommand();
+                auditQuery.CommandText = "SELECT COUNT(*) FROM audit_events WHERE action = 'Package repository cleanup deletion';";
+                Assert.Equal(1L, (long)(await auditQuery.ExecuteScalarAsync())!);
+            }
 
             await firstInstance.CompleteOperationAsync(lease, CancellationToken.None);
         }
@@ -90,4 +131,42 @@ public sealed class PackageRepositoryLifecycleTests
             catch (UnauthorizedAccessException) { }
         }
     }
+    [Fact]
+    public async Task Expired_operation_lease_cannot_be_renewed()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-lifecycle-expiry-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var database = Path.Combine(root, "patchbolt.db");
+        var packages = Path.Combine(root, "packages");
+        try
+        {
+            var lifecycle = new SqlitePackageRepositoryLifecycleService(database, packages);
+            var stagingRelative = ".staging/" + Guid.NewGuid().ToString("N") + ".part";
+            var lease = await lifecycle.BeginOperationAsync("Upload", null, stagingRelative, CancellationToken.None);
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            await connection.OpenAsync();
+            await using var expire = connection.CreateCommand();
+            expire.CommandText = "UPDATE package_repository_operations SET expires_utc = $expired WHERE id = $id;";
+            expire.Parameters.AddWithValue("$expired", DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"));
+            expire.Parameters.AddWithValue("$id", lease);
+            await expire.ExecuteNonQueryAsync();
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                lifecycle.RenewOperationAsync(lease, CancellationToken.None));
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
 }
