@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "SAMPLE-KB-2026-001",
+      "name": "Sample cumulative update",
+      "version": "2026.12",
+      "fileName": "sample-kb-2026-001.msu",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "publisher": "Sample Vendor Signing Authority",
+      "operatingSystems": [
+        "Windows 11 24H2",
+        "Windows 11 25H2"
+      ],
+      "publishedUtc": "2026-12-01T09:15:00-05:00",
+      "updatedUtc": "2026-12-03T11:45:00+01:00"
+    }
+  ]
+}

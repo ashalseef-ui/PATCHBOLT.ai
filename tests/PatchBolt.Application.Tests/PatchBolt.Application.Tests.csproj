@@ -8,4 +8,7 @@
     <ProjectReference Include="..\..\src\PatchBolt.Infrastructure\PatchBolt.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\PatchBolt.Web\PatchBolt.Web.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="Fixtures\catalogue-sample.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
