@@ -240,7 +240,7 @@ public sealed class SqliteEndpointScanResultRepository
         await SqliteAuditTransactionWriter.InsertAsync(
             connection, transaction, actor, "Endpoint scan result persisted",
             $"Job {jobId}; target {hostname}; result {id}; lifecycle {lifecycleAssessment.Status}; catalogue snapshot {lifecycleSnapshotId}.",
-            now, cancellationToken);
+            now, cancellationToken, $"endpoint:{hostname}");
 
         await transaction.CommitAsync(cancellationToken);
         return id;

@@ -169,7 +169,7 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
             "Package repository cleanup preview",
             $"Preview {preview.Id}; candidates {preview.CandidateCount}; expires {preview.ExpiresUtc:O}. No files deleted.",
-            now, cancellationToken);
+            now, cancellationToken, $"cleanup-preview:{preview.Id}");
         await transaction.CommitAsync(cancellationToken);
         return preview;
     }
@@ -234,7 +234,7 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
             await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
                 "Package repository cleanup deletion",
                 $"{candidate.Kind}; {candidate.RelativePath}.",
-                DateTimeOffset.UtcNow, cancellationToken);
+                DateTimeOffset.UtcNow, cancellationToken, $"repository-path:{candidate.RelativePath}");
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -256,7 +256,7 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
             "Package repository cleanup completed",
             $"Preview {previewId}; files deleted {deleted}; preserved {preserved}; already absent {absent}.",
-            now, cancellationToken);
+            now, cancellationToken, $"cleanup-preview:{previewId}");
         await transaction.CommitAsync(cancellationToken);
         return new PackageRepositoryCleanupResult(previewId, deleted, preserved, absent);
     }

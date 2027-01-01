@@ -78,7 +78,7 @@ public sealed class SqliteDeploymentRequestReviewRepository
         await SqliteAuditTransactionWriter.InsertAsync(
             connection, transaction, normalizedActor, "Deployment request administrator review",
             $"Request {requestId}; outcome {input.Outcome}; message: {message}; suggested action: {suggestedAction ?? "None"}. Review does not change request state or bypass blockers.",
-            now, cancellationToken);
+            now, cancellationToken, $"deployment-request:{requestId}");
         await transaction.CommitAsync(cancellationToken);
 
         return new DeploymentRequestReviewRecord(

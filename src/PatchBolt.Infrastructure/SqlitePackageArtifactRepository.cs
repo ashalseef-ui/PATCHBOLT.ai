@@ -164,7 +164,7 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
                 connection, transaction, importedBy,
                 inserted ? "Package artifact stored" : "Package artifact deduplicated",
                 $"SHA-256 {saved.Sha256}; bytes {saved.SizeBytes}; existing content reused {(!inserted)}. Signature status Pending; not approved for deployment.",
-                now, cancellationToken);
+                now, cancellationToken, $"package-artifact:{saved.Id}");
             await transaction.CommitAsync(cancellationToken);
             return saved;
         }

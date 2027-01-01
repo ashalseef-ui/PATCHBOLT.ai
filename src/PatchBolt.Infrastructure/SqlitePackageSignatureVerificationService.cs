@@ -166,7 +166,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
             verified ? "Package signature verified" : "Package signature rejected",
             $"Artifact {artifactId}; status {status}; code {result.Code}; OS trust {result.OperatingSystemTrustValid}; bytes unchanged {result.ArtifactBytesUnchanged}; publisher accepted {publisherAccepted}; signer {acceptedThumbprint ?? "unavailable"}.",
-            checkedUtc, cancellationToken);
+            checkedUtc, cancellationToken, $"package-artifact:{artifactId}");
         await transaction.CommitAsync(cancellationToken);
 
         return new PackageSignatureVerificationOutcome(artifactId, status, result.Code, result.Message,
