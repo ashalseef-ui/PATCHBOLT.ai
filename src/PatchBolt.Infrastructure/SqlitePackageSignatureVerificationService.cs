@@ -71,7 +71,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            result = Reject("ArtifactPathUnsafe", "Stored package path could not be safely opened.");
+            result = Reject("ArtifactPathUnsafe", "Stored package path could not be safely opened.", false);
             return await PersistAsync(artifact.Id, actor, result, false, null, cancellationToken);
         }
 
