@@ -256,7 +256,16 @@ public sealed class WebSecurityIntegrationTests
         using var duplicateRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
         duplicateRequest.Headers.Add("RequestVerificationToken", requestToken);
         using var duplicate = await client.SendAsync(duplicateRequest);
-        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, duplicate.StatusCode);
+        using var duplicateJson = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync());
+        Assert.Equal("StopRequested", duplicateJson.RootElement.GetProperty("state").GetString());
+        Assert.Contains("already pending", duplicateJson.RootElement.GetProperty("outcome").GetString(),
+            StringComparison.OrdinalIgnoreCase);
+
+        var afterDuplicate = await jobs.GetAsync(created.Id, CancellationToken.None);
+        Assert.NotNull(afterDuplicate);
+        Assert.Equal(ManualJobState.StopRequested, afterDuplicate.State);
+        Assert.Equal(ManualJobState.Running, Assert.Single(afterDuplicate.Targets).State);
     }
 
     [Fact]
