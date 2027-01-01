@@ -37,7 +37,7 @@ public sealed class InventoryCapacityTests
             });
             var results = await Task.WhenAll(reads);
 
-            Assert.All(results, result => Assert.NotEmpty(result));
+            Assert.All(results, result => Assert.Equal(1000, result.Count));
             Assert.Equal(2000, (await repository.GetDevicesAsync(null, CancellationToken.None)).Count);
             Assert.Equal(1000, (await repository.GetDevicesAsync(
                 new DeviceFilter(OperatingSystem: "Windows 11"), CancellationToken.None)).Count);
