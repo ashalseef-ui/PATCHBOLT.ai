@@ -119,9 +119,9 @@ async function loadDevices() {
       const scanCell = document.createElement('td');
       const scanButton = document.createElement('button');
       scanButton.type = 'button'; scanButton.className = 'history-button';
-      scanButton.textContent = device.latestScanId ? 'View latest scan' : 'No scan report';
-      scanButton.disabled = !device.latestScanId;
-      if (device.latestScanId) scanButton.addEventListener('click', () => loadLatestScan(device.hostname));
+      scanButton.textContent = device.lastSuccessfulScanId ? 'View latest scan' : 'No scan report';
+      scanButton.disabled = !device.lastSuccessfulScanId;
+      if (device.lastSuccessfulScanId) scanButton.addEventListener('click', () => loadLatestScan(device.hostname));
       scanCell.append(scanButton); row.append(scanCell);
       const historyCell = document.createElement('td');
       if (currentSession?.isAdministrator) {
