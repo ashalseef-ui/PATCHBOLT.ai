@@ -50,7 +50,7 @@ public sealed class AuditCsvFormatterTests
     }
 
     [Fact]
-    public void Export_contains_only_the_five_audit_columns()
+    public void Export_contains_all_six_audit_columns()
     {
         var csv = System.Text.Encoding.UTF8.GetString(AuditCsvFormatter.Format(new[]
         {
