@@ -66,6 +66,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
             var isCatalogPackage = request.PackageExtension.Equals(".cab", StringComparison.OrdinalIgnoreCase) ||
                 request.PackageExtension.Equals(".msu", StringComparison.OrdinalIgnoreCase);
+            SignerIdentity? signerIdentity;
             if (isCatalogPackage)
             {
                 // The initial managed SHA-256 pass leaves the shared file pointer at EOF.
@@ -85,6 +86,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 if (catalogResult.TrustStatus != 0)
                     return Task.FromResult(Reject("CatalogTrustFailed",
                         $"Windows catalog trust provider rejected every matching catalog (0x{catalogResult.TrustStatus:X8})."));
+                signerIdentity = catalogResult.Signer;
             }
             else
             {
@@ -102,6 +104,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 if (!nativeResult.SignatureCountWithinLimit)
                     return Task.FromResult(Reject("EmbeddedSignatureCountExceeded",
                         $"The package contains more than {MaxEmbeddedSignatures} embedded signatures; verification was stopped."));
+                signerIdentity = nativeResult.Signer;
             }
 
             file.Position = 0;
@@ -114,11 +117,15 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var result = new PackageSignatureVerificationResult(
                 true, true, isCatalogPackage ? "CatalogTrusted" : "AuthenticodeTrusted",
                 isCatalogPackage
-                    ? "Windows catalog trust provider accepted a catalog member matching the exact package hash; signer identity is withheld until it can be bound to the trusted catalog signature."
-                    : "Windows Authenticode trust provider accepted every enumerated embedded signature; signer identity is withheld until it can be bound to the exact verified signature.",
-                isCatalogPackage ? catalogResult.Signer?.Subject : nativeResult.Signer?.Subject,
-                isCatalogPackage ? catalogResult.Signer?.ThumbprintSha1 : nativeResult.Signer?.ThumbprintSha1,
-                isCatalogPackage ? catalogResult.Signer?.ThumbprintSha256 : nativeResult.Signer?.ThumbprintSha256,
+                    ? signerIdentity is null
+                        ? "Windows accepted a catalog containing the exact package hash, but the verified catalog signer certificate could not be read; publisher policy must reject this package."
+                        : "Windows accepted a catalog containing the exact package hash and the signer certificate was read from that same trust session."
+                    : signerIdentity is null
+                        ? "Windows accepted every enumerated embedded signature, but the primary signer certificate could not be read; publisher policy must reject this package."
+                        : "Windows accepted every enumerated embedded signature and the primary signer certificate was read from that same trust session.",
+                signerIdentity?.Subject,
+                signerIdentity?.ThumbprintSha1,
+                signerIdentity?.ThumbprintSha256,
                 DateTimeOffset.UtcNow);
             return Task.FromResult(result);
         }
