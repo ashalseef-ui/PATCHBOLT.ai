@@ -68,6 +68,78 @@ public sealed class LifecycleCatalogSyncTests
     }
 
     [Fact]
+    public async Task Scan_refresh_uses_a_fresh_administrator_upload_when_online_refresh_fails()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-lifecycle-fallback-{Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new SqliteLifecycleCatalogStore(path);
+            var uploadRun = await store.StartRunAsync(
+                "Administrator-uploaded Microsoft lifecycle export", CancellationToken.None);
+            await store.ActivateSnapshotAsync(uploadRun,
+                "Administrator-uploaded Microsoft lifecycle export: current.xlsx",
+                new string('a', 64), CompleteWindowsWorkbook(), CancellationToken.None);
+
+            var service = new MicrosoftLifecycleCatalogSyncService(new FailingLifecycleHttpClientFactory(), store);
+            var status = await service.RefreshForScanAsync(CancellationToken.None);
+
+            Assert.True(status.HasActiveSnapshot);
+            Assert.StartsWith("Administrator-uploaded Microsoft lifecycle export:", status.SourceUrl);
+            Assert.Equal(new string('a', 64), status.Sha256);
+            Assert.Equal("Failed", status.LastSyncOutcome);
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate,
+                Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Scan_refresh_blocks_when_online_refresh_fails_and_only_an_online_snapshot_exists()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-lifecycle-no-fallback-{Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new SqliteLifecycleCatalogStore(path);
+            var run = await store.StartRunAsync(
+                MicrosoftLifecycleCatalogSyncService.SourcePageUrl, CancellationToken.None);
+            await store.ActivateSnapshotAsync(run, "https://download.microsoft.com/current.xlsx",
+                new string('b', 64), CompleteWindowsWorkbook(), CancellationToken.None);
+
+            var service = new MicrosoftLifecycleCatalogSyncService(new FailingLifecycleHttpClientFactory(), store);
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.RefreshForScanAsync(CancellationToken.None));
+
+            Assert.Contains("no administrator-uploaded official export", exception.Message);
+            var status = await store.GetStatusAsync(CancellationToken.None);
+            Assert.True(status.HasActiveSnapshot);
+            Assert.Equal("https://download.microsoft.com/current.xlsx", status.SourceUrl);
+            Assert.Equal("Failed", status.LastSyncOutcome);
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate,
+                Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
     public async Task Active_record_reader_returns_only_the_active_snapshot()
     {
         var path = Path.Combine(Path.GetTempPath(), $"patchbolt-lifecycle-reader-{Guid.NewGuid():N}.db");
@@ -137,6 +209,18 @@ public sealed class LifecycleCatalogSyncTests
             WindowsServerRecordCount: 1);
 
         Assert.Throws<InvalidDataException>(() => MicrosoftLifecycleExportReader.ValidateCoverage(workbook));
+    }
+
+    private sealed class FailingLifecycleHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(new FailingLifecycleHttpMessageHandler());
+    }
+
+    private sealed class FailingLifecycleHttpMessageHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(new HttpRequestException("Simulated Microsoft export outage."));
     }
 
     private static MicrosoftLifecycleWorkbook CompleteWindowsWorkbook() =>
