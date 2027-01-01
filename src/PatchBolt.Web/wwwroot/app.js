@@ -871,35 +871,106 @@ async function uploadLifecycleCatalog(event) {
     button.disabled = false; button.textContent = 'Upload validated export';
   }
 }
-async function loadAudit() {
+// Filters that produced the rows currently on screen. Export and "load older"
+// use this snapshot, never unsubmitted input values, so the CSV always matches the table.
+let appliedAuditFilters = {};
+let auditNextBeforeId = null;
+let auditShownCount = 0;
+const AUDIT_PAGE_SIZE = 100;
+const AUDIT_EXPORT_LIMIT = 5000;
+function nextUtcDay(dateValue) {
+  const date = new Date(dateValue + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString();
+}
+function readAuditFilters() {
+  const filters = {};
+  const actor = byId('audit-actor').value.trim();
+  const action = byId('audit-action').value.trim();
+  const outcome = byId('audit-outcome').value.trim();
+  const from = byId('audit-from').value;
+  const to = byId('audit-to').value;
+  if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a valid "From" date.');
+  if (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Enter a valid "To" date.');
+  if (from && to && from > to) throw new Error('The "From" date must be on or before the "To" date.');
+  if (actor) filters.actor = actor;
+  if (action) filters.action = action;
+  if (outcome) filters.outcome = outcome;
+  if (from) filters.from = from + 'T00:00:00Z';
+  if (to) filters.to = nextUtcDay(to);
+  return filters;
+}
+function auditExportHref() {
+  const query = new URLSearchParams({ take: String(AUDIT_EXPORT_LIMIT), ...appliedAuditFilters });
+  return '/api/audit/export?' + query.toString();
+}
+function describeAuditFilters() {
+  const parts = [];
+  if (appliedAuditFilters.actor) parts.push('actor “' + appliedAuditFilters.actor + '”');
+  if (appliedAuditFilters.action) parts.push('action “' + appliedAuditFilters.action + '”');
+  if (appliedAuditFilters.outcome) parts.push('result “' + appliedAuditFilters.outcome + '”');
+  if (appliedAuditFilters.from) parts.push('from ' + appliedAuditFilters.from.slice(0, 10));
+  if (appliedAuditFilters.to) { const d = new Date(appliedAuditFilters.to); d.setUTCDate(d.getUTCDate() - 1); parts.push('to ' + d.toISOString().slice(0, 10)); }
+  return parts.length ? 'Filtered by ' + parts.join(', ') : 'No filters';
+}
+function auditRow(event) {
+  const row = document.createElement('tr');
+  const id = document.createElement('td'); id.className = 'audit-id'; id.textContent = event.id; row.append(id);
+  for (const value of [new Date(event.occurredUtc).toISOString().replace('T', ' ').replace('Z', ''), event.actor, event.action]) {
+    const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+  }
+  const outcome = document.createElement('td'); outcome.className = 'audit-outcome';
+  const text = event.outcome || '—';
+  if (text.length > 160) {
+    const details = document.createElement('details'), summary = document.createElement('summary');
+    summary.textContent = text.slice(0, 160) + '…';
+    const full = document.createElement('div'); full.textContent = text;
+    details.append(summary, full); outcome.append(details);
+  } else outcome.textContent = text;
+  row.append(outcome);
+  return row;
+}
+async function loadAudit(options = {}) {
   if (!currentSession?.isAdministrator) return;
+  const append = options.append === true;
   const message = byId('audit-message');
-  message.textContent = 'Loading audit events…';
+  const older = byId('load-older-audit');
+  if (!append) {
+    try { appliedAuditFilters = readAuditFilters(); }
+    catch (error) { message.textContent = error.message; return; }
+  }
+  message.textContent = append ? 'Loading older audit events…' : 'Loading audit events…';
+  older.disabled = true;
   try {
-    const params = new URLSearchParams({ take: '200' });
-    const actor = byId('audit-actor').value.trim();
-    const action = byId('audit-action').value.trim();
-    if (actor) params.set('actor', actor);
-    if (action) params.set('action', action);
-    const events = await json('/api/audit?' + params.toString());
-    const body = byId('audit-events'); body.replaceChildren();
-    for (const event of events) {
-      const row = document.createElement('tr');
-      for (const value of [new Date(event.occurredUtc).toISOString().replace('T',' ').replace('Z',''),
-        event.actor, event.action, event.outcome]) {
-        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
-      }
-      body.append(row);
-    }
-    if (!events.length) {
+    const params = new URLSearchParams({ take: String(AUDIT_PAGE_SIZE), ...appliedAuditFilters });
+    if (append && auditNextBeforeId) params.set('beforeId', String(auditNextBeforeId));
+    const page = await json('/api/audit?' + params.toString());
+    const body = byId('audit-events');
+    if (!append) { body.replaceChildren(); auditShownCount = 0; }
+    for (const event of page.events) body.append(auditRow(event));
+    auditShownCount += page.events.length;
+    auditNextBeforeId = page.hasMore ? page.nextBeforeId : null;
+    older.hidden = !page.hasMore;
+    if (!auditShownCount) {
       const row = document.createElement('tr'), cell = document.createElement('td');
-      cell.colSpan = 4; cell.className = 'empty'; cell.textContent = 'No matching audit events.';
+      cell.colSpan = 5; cell.className = 'empty'; cell.textContent = 'No matching audit events.';
       row.append(cell); body.append(row);
     }
-    message.textContent = events.length + ' event(s) shown · maximum 200 · newest first.';
+    byId('export-audit').href = auditExportHref();
+    message.textContent = describeAuditFilters() + ' · ' + auditShownCount + ' event(s) shown' +
+      (page.hasMore ? ' · older events available' : ' · all matching events shown') +
+      ' · CSV export includes up to ' + AUDIT_EXPORT_LIMIT.toLocaleString() + ' newest matching events.';
   } catch (error) { message.textContent = error.message; }
+  finally { older.disabled = false; }
 }
-byId('refresh-audit').addEventListener('click', loadAudit);
+function clearAuditFilters() {
+  for (const id of ['audit-actor', 'audit-action', 'audit-outcome', 'audit-from', 'audit-to']) byId(id).value = '';
+  loadAudit();
+}
+byId('refresh-audit').addEventListener('click', () => loadAudit());
+byId('load-older-audit').addEventListener('click', () => loadAudit({ append: true }));
+byId('clear-audit-filter').addEventListener('click', clearAuditFilters);
+byId('audit-filter-form').addEventListener('submit', event => { event.preventDefault(); loadAudit(); });
 byId('refresh-jobs').addEventListener('click', loadJobs);
 byId('refresh-scan-center').addEventListener('click', loadJobs);
 byId('queue-scan').addEventListener('click', queueManualScan);
@@ -917,15 +988,6 @@ byId('saved-inventory-views').addEventListener('change', event => applySavedInve
 byId('save-inventory-view').addEventListener('click', saveInventoryView);
 byId('saved-view-name').addEventListener('input', () => byId('saved-view-name').setCustomValidity(''));
 byId('delete-inventory-view').addEventListener('click', deleteInventoryView);
-byId('apply-audit-filter').addEventListener('click', loadAudit);
-byId('export-audit').addEventListener('click', () => {
-  const query = new URLSearchParams({ take: '1000' });
-  const actor = byId('audit-actor').value.trim();
-  const action = byId('audit-action').value.trim();
-  if (actor) query.set('actor', actor);
-  if (action) query.set('action', action);
-  byId('export-audit').href = '/api/audit/export?' + query.toString();
-});
 byId('export-inventory').addEventListener('click', () => {
   const query = new URLSearchParams();
   const values = {
@@ -944,8 +1006,6 @@ byId('export-inventory').addEventListener('click', () => {
   for (const [key, value] of Object.entries(values)) if (value.trim()) query.set(key, value.trim());
   byId('export-inventory').href = '/api/devices/export?' + query.toString();
 });
-byId('audit-actor').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
-byId('audit-action').addEventListener('keydown', event => { if (event.key === 'Enter') loadAudit(); });
 byId('refresh').addEventListener('click', load);
 byId('inventory-search').addEventListener('input', () => { clearTimeout(window.inventoryFilterTimer); window.inventoryFilterTimer = setTimeout(loadDevices, 250); });
 for (const id of ['inventory-os','inventory-subnet','inventory-build','inventory-edition','inventory-lifecycle','inventory-role','inventory-status','inventory-identity','inventory-scan-state','inventory-scan-age','inventory-group']) byId(id).addEventListener('change', loadDevices);

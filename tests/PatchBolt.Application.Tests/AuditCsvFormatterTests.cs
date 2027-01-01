@@ -33,4 +33,31 @@ public sealed class AuditCsvFormatterTests
         var csv = System.Text.Encoding.UTF8.GetString(AuditCsvFormatter.Format(Array.Empty<AuditEvent>()));
         Assert.Contains("Id,OccurredUtc,Actor,Action,Outcome", csv);
     }
+
+    [Theory]
+    [InlineData("-2+3", "\"'-2+3\"")]
+    [InlineData("@SUM(A1)", "\"'@SUM(A1)\"")]
+    [InlineData("\t=cmd", "\"'\t=cmd\"")]
+    [InlineData("\r=cmd", "\"'\r=cmd\"")]
+    [InlineData("Plain text", "\"Plain text\"")]
+    public void Export_neutralizes_every_formula_leading_character(string outcome, string expectedCell)
+    {
+        var csv = System.Text.Encoding.UTF8.GetString(AuditCsvFormatter.Format(new[]
+        {
+            new AuditEvent(1, DateTimeOffset.Parse("2027-01-01T00:00:00Z"), "DOMAIN\\alice", "Test", outcome)
+        }));
+        Assert.EndsWith(expectedCell + Environment.NewLine, csv);
+    }
+
+    [Fact]
+    public void Export_contains_only_the_five_audit_columns()
+    {
+        var csv = System.Text.Encoding.UTF8.GetString(AuditCsvFormatter.Format(new[]
+        {
+            new AuditEvent(1, DateTimeOffset.Parse("2027-01-01T00:00:00+03:00"), "DOMAIN\\alice", "Test", "ok")
+        }));
+        var lines = csv.TrimStart('\uFEFF').Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("Id,OccurredUtc,Actor,Action,Outcome", lines[0]);
+        Assert.Equal("1,\"2026-12-31T21:00:00.0000000+00:00\",\"DOMAIN\\alice\",\"Test\",\"ok\"", lines[1]);
+    }
 }

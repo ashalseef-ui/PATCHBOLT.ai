@@ -110,3 +110,10 @@ footer{display:flex;justify-content:space-between;color:#9aa5b6;font-size:9px;le
 .scan-queue-controls select{min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:white;color:var(--ink)}
 .scan-queue-controls span{color:var(--muted);font-size:13px;font-weight:650;padding:10px 0}
 @media(max-width:760px){.scan-queue-controls{align-items:stretch;flex-direction:column}.scan-queue-controls label{min-width:0}.scan-queue-controls button{width:100%}}
+.audit-date{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#68768d}
+.audit-date input{min-width:140px}
+.audit-table td.audit-outcome{white-space:pre-wrap;overflow-wrap:anywhere;max-width:520px}
+.audit-table td.audit-id{color:#98a3b4;font-variant-numeric:tabular-nums}
+.audit-table details summary{cursor:pointer;color:#4054c7}
+.audit-pager{display:flex;justify-content:center;margin-top:12px}
+@media(max-width:480px){.audit-date{flex-direction:column;align-items:stretch}.audit-filters button{width:100%}}

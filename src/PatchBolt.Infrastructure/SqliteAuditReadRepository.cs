@@ -22,34 +22,47 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
 
     public async Task<IReadOnlyList<AuditEvent>> GetRecentAsync(
         int take, string? actor, string? action, CancellationToken cancellationToken,
-        DateOnly? fromDate = null, DateOnly? toDate = null, string? outcome = null)
+        DateOnly? fromDate = null, DateOnly? toDate = null, string? outcome = null) =>
+        (await QueryAsync(
+            new AuditQuery(
+                take, actor?.Trim() ?? "", action?.Trim() ?? "", outcome?.Trim() ?? "",
+                StartOfUtcDay(fromDate),
+                // toDate is an inclusive calendar day; the query bound is exclusive.
+                StartOfUtcDay(toDate?.AddDays(1)),
+                null),
+            cancellationToken)).Events;
+
+    public async Task<AuditPage> QueryAsync(AuditQuery query, CancellationToken cancellationToken)
     {
-        take = Math.Clamp(take, 1, 5000);
+        ArgumentNullException.ThrowIfNull(query);
+        var take = Math.Clamp(query.Take, 1, AuditQueryRules.MaxExportTake);
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        // Timestamps are normalized to UTC millisecond text by SQLite so that stored
+        // ISO-8601 values with any offset compare correctly against the bounds.
         command.CommandText = """
             SELECT id, occurred_utc, actor, action, outcome
             FROM audit_events
             WHERE ($actor = '' OR actor LIKE $actor ESCAPE '\')
               AND ($action = '' OR action LIKE $action ESCAPE '\')
               AND ($outcome = '' OR outcome LIKE $outcome ESCAPE '\')
-              AND ($fromDate = '' OR date(occurred_utc) >= $fromDate)
-              AND ($toDate = '' OR date(occurred_utc) <= $toDate)
+              AND ($from IS NULL OR strftime('%Y-%m-%dT%H:%M:%f', occurred_utc) >= $from)
+              AND ($to IS NULL OR strftime('%Y-%m-%dT%H:%M:%f', occurred_utc) < $to)
+              AND ($beforeId IS NULL OR id < $beforeId)
             ORDER BY id DESC
             LIMIT $take;
             """;
-        var actorFilter = EscapeLike(actor?.Trim() ?? "");
-        var actionFilter = EscapeLike(action?.Trim() ?? "");
-        var outcomeFilter = EscapeLike(outcome?.Trim() ?? "");
-        command.Parameters.AddWithValue("$actor", actorFilter.Length > 0 ? $"%{actorFilter}%" : "");
-        command.Parameters.AddWithValue("$action", actionFilter.Length > 0 ? $"%{actionFilter}%" : "");
-        command.Parameters.AddWithValue("$outcome", outcomeFilter.Length > 0 ? $"%{outcomeFilter}%" : "");
-        command.Parameters.AddWithValue("$fromDate", fromDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "");
-        command.Parameters.AddWithValue("$toDate", toDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "");
-        command.Parameters.AddWithValue("$take", take);
+        command.Parameters.AddWithValue("$actor", ContainsPattern(query.Actor));
+        command.Parameters.AddWithValue("$action", ContainsPattern(query.Action));
+        command.Parameters.AddWithValue("$outcome", ContainsPattern(query.Outcome));
+        command.Parameters.AddWithValue("$from", FormatBound(query.FromUtc));
+        command.Parameters.AddWithValue("$to", FormatBound(query.ToUtc));
+        command.Parameters.AddWithValue("$beforeId", query.BeforeId is { } beforeId ? beforeId : DBNull.Value);
+        // One extra row tells the caller whether older matching events exist.
+        command.Parameters.AddWithValue("$take", take + 1);
 
-        var events = new List<AuditEvent>();
+        var events = new List<AuditEvent>(Math.Min(take + 1, 256));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
             events.Add(new AuditEvent(
@@ -58,8 +71,25 @@ public sealed class SqliteAuditReadRepository : IAuditReadRepository
                 reader.GetString(2),
                 reader.GetString(3),
                 reader.GetString(4)));
-        return events;
+
+        var hasMore = events.Count > take;
+        if (hasMore) events.RemoveAt(events.Count - 1);
+        return new AuditPage(events, hasMore, hasMore ? events[^1].Id : null);
     }
+
+    private static DateTimeOffset? StartOfUtcDay(DateOnly? day) =>
+        day is { } d ? new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null;
+
+    private static string ContainsPattern(string? value)
+    {
+        var escaped = EscapeLike(value?.Trim() ?? "");
+        return escaped.Length > 0 ? $"%{escaped}%" : "";
+    }
+
+    private static object FormatBound(DateTimeOffset? value) =>
+        value is { } instant
+            ? instant.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture)
+            : DBNull.Value;
 
     private static string EscapeLike(string value) =>
         value.Replace("\\", "\\\\", StringComparison.Ordinal)
