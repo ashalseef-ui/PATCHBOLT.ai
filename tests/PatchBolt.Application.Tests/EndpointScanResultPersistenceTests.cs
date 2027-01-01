@@ -43,7 +43,7 @@ public sealed class EndpointScanResultPersistenceTests
 
             var deviceRead = new SqliteDeviceReadRepository(path);
             var scanned = Assert.Single(await deviceRead.GetDevicesAsync(new DeviceFilter(Build: "26100"), CancellationToken.None));
-            Assert.Equal("Windows 11 Enterprise", scanned.ScanOperatingSystem);
+            Assert.Equal("Microsoft Windows 11 Enterprise", scanned.ScanOperatingSystem);
             Assert.Equal("Enterprise", scanned.ScanEdition);
             Assert.Equal("26100", scanned.ScanBuild);
             Assert.Equal("Online", scanned.ScanMode);
@@ -58,7 +58,7 @@ public sealed class EndpointScanResultPersistenceTests
 
             var csv = System.Text.Encoding.UTF8.GetString(InventoryCsvFormatter.Format([assessed]));
             Assert.Contains("ScanVerifiedOperatingSystem", csv);
-            Assert.Contains("Windows 11 Enterprise", csv);
+            Assert.Contains("Microsoft Windows 11 Enterprise", csv);
             Assert.Contains("Windows 10 Pro", csv);
 
             var report = await new SqliteEndpointScanResultReadRepository(path)
