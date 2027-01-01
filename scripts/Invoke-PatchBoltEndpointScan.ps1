@@ -192,7 +192,7 @@ try {
     [Console]::Out.WriteLine($json)
 } catch {
     $failure = [ordered]@{
-        schemaVersion = 2
+        schemaVersion = 3
         ok = $false
         error = $_.Exception.Message
         scanMode = $scanMode
