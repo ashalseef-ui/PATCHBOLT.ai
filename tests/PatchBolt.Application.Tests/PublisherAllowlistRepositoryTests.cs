@@ -33,6 +33,11 @@ public sealed class PublisherAllowlistRepositoryTests
         var all = await repository.GetAllAsync(CancellationToken.None);
         Assert.Single(all);
         Assert.NotNull(all[0].RevokedUtc);
+        var audit = new SqliteAuditReadRepository(database);
+        var events = await audit.GetRecentAsync(10, null, null, CancellationToken.None);
+        Assert.Contains(events, x => x.Action == "Publisher allowlist entry added");
+        Assert.Contains(events, x => x.Action == "Publisher allowlist entry updated");
+        Assert.Contains(events, x => x.Action == "Publisher allowlist entry revoked");
     }
 
     [Fact]

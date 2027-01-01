@@ -55,6 +55,14 @@ A separate cleanup operation may be considered only after the read-only report i
 
 Capacity controls must also account for both staging and final content, concurrent uploads, deduplicated bytes, backup space and temporary restore copies. A full disk must fail safely without changing existing package metadata or deleting unrelated files.
 
+## Administrator publisher allowlist management
+
+Schema migration 18 adds a persistent publisher allowlist with an active-thumbprint uniqueness constraint. Administrators can add, edit and revoke SHA-1 or SHA-256 certificate thumbprints and select exact package extensions (.EXE, .MSI, .MSP, .CAB and .MSU). Thumbprints are normalized; malformed values, unsupported extensions, duplicate extensions and duplicate active certificates are rejected. A revoked certificate can be re-added as a new entry if required.
+
+The management API is administrator-only and all state-changing requests are protected by the application's antiforgery middleware. Add, update and revoke operations write their audit event in the same SQLite transaction as the allowlist change, and require a non-empty authenticated actor identity. The administrator console exposes the same operations and displays active and revoked entries.
+
+**Important trust boundary:** this module stores administrative policy only. It is not yet connected to the Windows signer-verification workflow, does not mark packages Verified, and does not enable download or deployment. An allowlist entry alone is never proof that a package's signer has been correctly identified. All uploaded packages remain Pending until exact signer binding and server-side policy evaluation are implemented and validated.
+
 ## Publisher policy decision rules
 
 The application layer now has a pure, fail-closed publisher policy decision component. It requires a successful operating-system Authenticode trust result, an exact certificate thumbprint (40- or 64-hex form), an explicitly configured non-empty allowlist entry, and an exact allowed package extension. Wildcards, malformed entries, unsupported extensions and an empty allowlist reject the package. A malformed allowlist entry invalidates the policy rather than being silently ignored.

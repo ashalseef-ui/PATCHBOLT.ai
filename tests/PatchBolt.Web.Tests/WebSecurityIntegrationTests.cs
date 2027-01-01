@@ -128,6 +128,9 @@ public sealed class WebSecurityIntegrationTests
     [InlineData("POST", "/api/inventory/import")]
     [InlineData("POST", "/api/lifecycle-catalog/sync")]
     [InlineData("POST", "/api/lifecycle-catalog/upload")]
+    [InlineData("POST", "/api/publisher-allowlist")]
+    [InlineData("PUT", "/api/publisher-allowlist/missing-entry")]
+    [InlineData("POST", "/api/publisher-allowlist/missing-entry/revoke")]
     public async Task Every_state_changing_api_route_rejects_missing_token(string method, string path)
     {
         using var factory = new PatchBoltWebApplicationFactory();
@@ -139,6 +142,18 @@ public sealed class WebSecurityIntegrationTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+
+    [Fact]
+    public async Task Publisher_allowlist_is_administrator_only()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var administrator = factory.CreateAdministratorClient();
+        using var operatorClient = factory.CreateOperatorClient();
+        using var adminResponse = await administrator.GetAsync("/api/publisher-allowlist");
+        using var operatorResponse = await operatorClient.GetAsync("/api/publisher-allowlist");
+        Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, operatorResponse.StatusCode);
+    }
 
     [Fact]
     public async Task Lifecycle_catalog_status_is_administrator_only_and_starts_without_an_active_snapshot()
