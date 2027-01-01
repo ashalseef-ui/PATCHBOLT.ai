@@ -72,9 +72,9 @@ public static class EndpointScanResultParser
                 throw new FormatException("Endpoint scan build must contain only decimal digits.");
 
             var architecture = schemaVersion == 1 ? "Unknown" : RequiredString(root, "architecture", 16);
-            if (schemaVersion == 2 && !IsSupportedArchitecture(architecture))
+            if (schemaVersion >= 2 && !IsSupportedArchitecture(architecture))
                 throw new FormatException("Endpoint scan architecture is missing or unsupported.");
-            if (schemaVersion == 2)
+            if (schemaVersion >= 2)
                 architecture = architecture.Equals("arm64", StringComparison.OrdinalIgnoreCase)
                     ? "ARM64" : architecture.ToLowerInvariant();
 
