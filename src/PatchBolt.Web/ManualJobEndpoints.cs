@@ -10,7 +10,7 @@ public static class ManualJobEndpoints
         app.MapPost("/api/jobs/manual-scan", async (
             CreateManualScanRequest request, HttpContext context,
             IDeviceReadRepository devices, IManualJobRepository jobs,
-            MicrosoftLifecycleCatalogSyncService lifecycleCatalog,
+            PatchBolt.Infrastructure.MicrosoftLifecycleCatalogSyncService lifecycleCatalog,
             IAuditWriter audit, CancellationToken ct) =>
         {
             var actor = context.User.Identity?.Name ?? "Unknown";
