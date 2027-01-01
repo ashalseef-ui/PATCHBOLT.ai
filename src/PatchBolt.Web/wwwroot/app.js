@@ -67,7 +67,7 @@ async function loadDevices() {
   const body = byId('devices'); body.replaceChildren();
   if (!devices.length) {
     const row = document.createElement('tr'), cell = document.createElement('td');
-    cell.colSpan = 8; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
+    cell.colSpan = 9; cell.className = 'empty'; cell.textContent = 'No devices match these filters.';
     row.append(cell); body.append(row); return;
   }
   const groupBy = byId('inventory-group').value;
@@ -87,7 +87,7 @@ async function loadDevices() {
       const groupRow = document.createElement('tr');
       groupRow.className = 'inventory-group-row';
       const groupCell = document.createElement('td');
-      groupCell.colSpan = 8;
+      groupCell.colSpan = 9;
       groupCell.textContent = groupName + ' · ' + grouped.get(groupName).length + ' endpoint(s)';
       groupRow.append(groupCell); body.append(groupRow);
     }
@@ -116,6 +116,13 @@ async function loadDevices() {
         device.lastScanUtc ? new Date(device.lastScanUtc).toISOString().replace('T',' ').replace('Z','') : '—']) {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
+      const scanCell = document.createElement('td');
+      const scanButton = document.createElement('button');
+      scanButton.type = 'button'; scanButton.className = 'history-button';
+      scanButton.textContent = device.latestScanId ? 'View latest scan' : 'No scan report';
+      scanButton.disabled = !device.latestScanId;
+      if (device.latestScanId) scanButton.addEventListener('click', () => loadLatestScan(device.hostname));
+      scanCell.append(scanButton); row.append(scanCell);
       const historyCell = document.createElement('td');
       if (currentSession?.isAdministrator) {
         const historyButton = document.createElement('button');
@@ -129,6 +136,69 @@ async function loadDevices() {
       row.append(historyCell);
       body.append(row);
     }
+  }
+}
+async function loadLatestScan(hostname) {
+  const panel = byId('latest-scan-panel');
+  const message = byId('latest-scan-message');
+  const updatesBody = byId('latest-scan-updates');
+  panel.hidden = false;
+  byId('latest-scan-title').textContent = 'Latest successful scan · ' + hostname;
+  message.textContent = 'Loading persisted scan result and lifecycle provenance…';
+  updatesBody.replaceChildren();
+  byId('latest-scan-summary').replaceChildren();
+  byId('latest-scan-policy').textContent = 'Update policy evidence not loaded.';
+  try {
+    const report = await json('/api/devices/' + encodeURIComponent(hostname) + '/latest-scan');
+    const result = report.result;
+    const summary = [
+      ['Collected (UTC)', new Date(report.collectedUtc).toISOString()],
+      ['Persisted (UTC)', new Date(report.persistedUtc).toISOString()],
+      ['Scan mode', report.scanMode],
+      ['Operating system', result.operatingSystem + ' · ' + result.edition],
+      ['Version / build', result.version + ' · ' + result.build],
+      ['Pending reboot', result.pendingReboot ? 'Yes' : 'No'],
+      ['Missing updates', String(result.updates.length)],
+      ['Lifecycle assessment', report.lifecycleStatus + ' · ' + (report.lifecycleSupportEndDate || 'no support end date')],
+      ['Catalogue snapshot', report.lifecycleSnapshotId + ' · SHA-256 ' + report.lifecycleSnapshotSha256],
+      ['Catalogue retrieved (UTC)', new Date(report.lifecycleSnapshotRetrievedUtc).toISOString()],
+      ['Catalogue source', report.lifecycleSnapshotSourceUrl]
+    ];
+    for (const [label, value] of summary) {
+      const row = document.createElement('tr');
+      const heading = document.createElement('th'); heading.textContent = label;
+      const cell = document.createElement('td'); cell.textContent = value || '—';
+      row.append(heading, cell); byId('latest-scan-summary').append(row);
+    }
+    const policy = result.updatePolicy;
+    byId('latest-scan-policy').textContent = policy
+      ? 'Status: ' + policy.status + ' · Windows Update service: ' + policy.serviceState +
+        ' (' + policy.serviceStartMode + ') · WSUS: ' + (policy.useWsus == null ? 'unknown' : policy.useWsus ? 'enabled' : 'not configured') +
+        ' · Execution identity: ' + policy.executionIdentity +
+        ' · Elevated: ' + (policy.executionTokenElevated == null ? 'unknown' : policy.executionTokenElevated ? 'yes' : 'no') +
+        ' · Automatic updates disabled: ' + (policy.automaticUpdatesDisabled == null ? 'unknown' : policy.automaticUpdatesDisabled ? 'yes' : 'no') +
+        ' · Windows Update access disabled: ' + (policy.windowsUpdateAccessDisabled == null ? 'unknown' : policy.windowsUpdateAccessDisabled ? 'yes' : 'no')
+      : 'No Windows Update policy snapshot was included in this scan.';
+    for (const update of result.updates.slice(0, 100)) {
+      const row = document.createElement('tr');
+      for (const value of [update.knowledgeBase || '—', update.title, update.severity || '—']) {
+        const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+      }
+      updatesBody.append(row);
+    }
+    if (!result.updates.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 3; cell.className = 'empty'; cell.textContent = 'No missing updates were reported by this scan.';
+      row.append(cell); updatesBody.append(row);
+    }
+    message.textContent = result.updates.length > 100
+      ? 'Showing the first 100 of ' + result.updates.length + ' missing updates. This is a persisted successful scan report, not a live endpoint query.'
+      : result.updates.length + ' missing update(s) · persisted successful scan report, not a live endpoint query.';
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    message.textContent = error.message === 'Request failed: 404'
+      ? 'No successful scan report is available for this endpoint.'
+      : error.message;
   }
 }
 async function loadIdentityHistory(hostname) {
