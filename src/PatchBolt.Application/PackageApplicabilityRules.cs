@@ -1,10 +1,5 @@
 namespace PatchBolt.Application;
 
-using System.Runtime.CompilerServices;
-
-[assembly: InternalsVisibleTo("PatchBolt.Infrastructure")]
-[assembly: InternalsVisibleTo("PatchBolt.Application.Tests")]
-
 /// <summary>
 /// Endpoint facts captured by a successful scan. These values are observations,
 /// not identity proof; callers must bind them to the persisted verified scan.
