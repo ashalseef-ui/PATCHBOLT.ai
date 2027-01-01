@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.ComponentModel;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Win32.SafeHandles;
 using PatchBolt.Application;
 
@@ -115,9 +116,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 isCatalogPackage
                     ? "Windows catalog trust provider accepted a catalog member matching the exact package hash; signer identity is withheld until it can be bound to the trusted catalog signature."
                     : "Windows Authenticode trust provider accepted every enumerated embedded signature; signer identity is withheld until it can be bound to the exact verified signature.",
-                null,
-                null,
-                null,
+                isCatalogPackage ? catalogResult.Signer?.Subject : nativeResult.Signer?.Subject,
+                isCatalogPackage ? catalogResult.Signer?.ThumbprintSha1 : nativeResult.Signer?.ThumbprintSha1,
+                isCatalogPackage ? catalogResult.Signer?.ThumbprintSha256 : nativeResult.Signer?.ThumbprintSha256,
                 DateTimeOffset.UtcNow);
             return Task.FromResult(result);
         }
@@ -129,7 +130,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
     }
 
-    private static (int TrustStatus, int CloseStatus, bool CatalogFound, bool CandidateLimitExceeded) VerifyCatalogNative(
+    private static (int TrustStatus, int CloseStatus, bool CatalogFound, bool CandidateLimitExceeded, SignerIdentity? Signer) VerifyCatalogNative(
         string path, SafeFileHandle fileHandle)
     {
         IntPtr admin = IntPtr.Zero;
@@ -168,7 +169,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 previousCatalogContext = catalogContext;
                 candidateCount++;
                 if (candidateCount > MaxCatalogCandidates)
-                    return (lastTrustStatus, closeStatus, catalogFound, true);
+                    return (lastTrustStatus, closeStatus, catalogFound, true, null);
 
                 var catalogFile = new CatalogFileInfo
                 {
@@ -184,13 +185,13 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 var verification = VerifyCatalogMember(
                     catalogFile.CatalogFile, tag, path, fileHandle, hashPointer, hashLength, admin);
                 if (verification.CloseStatus != 0)
-                    return (verification.TrustStatus, verification.CloseStatus, true, false);
+                    return (verification.TrustStatus, verification.CloseStatus, true, false, null);
                 lastTrustStatus = verification.TrustStatus;
                 if (lastTrustStatus == 0)
-                    return (0, 0, true, false);
+                    return (0, 0, true, false, verification.Signer);
             }
 
-            return (lastTrustStatus, closeStatus, catalogFound, false);
+            return (lastTrustStatus, closeStatus, catalogFound, false, null);
         }
         finally
         {
@@ -207,7 +208,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
     }
 
-    private static (int TrustStatus, int CloseStatus) VerifyCatalogMember(
+    private static (int TrustStatus, int CloseStatus, SignerIdentity? Signer) VerifyCatalogMember(
         string catalogPath, string memberTag, string memberPath, SafeFileHandle memberHandle,
         IntPtr hashPointer, uint hashLength, IntPtr admin)
     {
@@ -251,12 +252,14 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             Marshal.StructureToPtr(data, dataPointer, false);
             var action = AuthenticodePolicy;
             var trustStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
+            data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
+            var signer = trustStatus == 0 ? ReadVerifiedSigner(data.StateData) : null;
 
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
             data.StateAction = StateActionClose;
             Marshal.StructureToPtr(data, dataPointer, false);
             var stateCloseStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
-            return (trustStatus, stateCloseStatus);
+            return (trustStatus, stateCloseStatus, signer);
         }
         finally
         {
@@ -268,7 +271,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         }
     }
 
-    private static (int TrustStatus, int CloseStatus, bool SignatureCountWithinLimit, bool SignatureIndexMatches) VerifyNative(
+    private static (int TrustStatus, int CloseStatus, bool SignatureCountWithinLimit, bool SignatureIndexMatches, SignerIdentity? Signer) VerifyNative(
         string path, SafeFileHandle fileHandle)
     {
         var fileInfo = new WinTrustFileInfo
@@ -292,23 +295,23 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
             var initial = RunSignatureVerification(0, VerifySpecificSignature | GetSecondarySignatureCount);
             if (initial.CloseStatus != 0 || initial.TrustStatus != 0)
-                return (initial.TrustStatus, initial.CloseStatus, true, initial.VerifiedSignatureIndex == 0);
+                return (initial.TrustStatus, initial.CloseStatus, true, initial.VerifiedSignatureIndex == 0, null);
             if (initial.VerifiedSignatureIndex != 0)
-                return (0, 0, true, false);
+                return (0, 0, true, false, null);
             if (initial.SecondarySignatureCount >= MaxEmbeddedSignatures)
-                return (0, 0, false, true);
+                return (0, 0, false, true, null);
 
             for (uint signatureIndex = 1; signatureIndex <= initial.SecondarySignatureCount; signatureIndex++)
             {
                 var secondary = RunSignatureVerification(signatureIndex, VerifySpecificSignature);
                 if (secondary.CloseStatus != 0 || secondary.TrustStatus != 0)
                     return (secondary.TrustStatus, secondary.CloseStatus, true,
-                        secondary.VerifiedSignatureIndex == signatureIndex);
+                        secondary.VerifiedSignatureIndex == signatureIndex, initial.Signer);
                 if (secondary.VerifiedSignatureIndex != signatureIndex)
-                    return (0, 0, true, false);
+                    return (0, 0, true, false, initial.Signer);
             }
 
-            return (0, 0, true, true);
+            return (0, 0, true, true, initial.Signer);
         }
         finally
         {
@@ -322,7 +325,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 Marshal.FreeHGlobal(fileInfoPointer);
         }
 
-        (int TrustStatus, int CloseStatus, uint SecondarySignatureCount, uint VerifiedSignatureIndex) RunSignatureVerification(
+        (int TrustStatus, int CloseStatus, uint SecondarySignatureCount, uint VerifiedSignatureIndex, SignerIdentity? Signer) RunSignatureVerification(
             uint signatureIndex, uint signatureFlags)
         {
             var settings = new WinTrustSignatureSettings
@@ -347,6 +350,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             Marshal.StructureToPtr(data, dataPointer, false);
             var action = AuthenticodePolicy;
             var status = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
+            data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
+            var signer = status == 0 && signatureIndex == 0 ? ReadVerifiedSigner(data.StateData) : null;
 
             // WinVerifyTrust writes hWVTStateData back into the native structure.
             // Preserve it for STATEACTION_CLOSE before preparing the next signature.
@@ -355,10 +360,70 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             data.StateAction = StateActionClose;
             Marshal.StructureToPtr(data, dataPointer, false);
             var closeStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
-            return (status, closeStatus, settings.SecondarySignatures, settings.VerifiedSignatureIndex);
+            return (status, closeStatus, settings.SecondarySignatures, settings.VerifiedSignatureIndex, signer);
         }
     }
 
+
+    private sealed record SignerIdentity(string Subject, string ThumbprintSha1, string ThumbprintSha256);
+
+    // Read the end-entity signer certificate from the live WinTrust provider state.
+    // The caller closes that state only after this method returns.
+    private static SignerIdentity? ReadVerifiedSigner(IntPtr stateData)
+    {
+        if (stateData == IntPtr.Zero)
+            return null;
+
+        var providerData = WTHelperProvDataFromStateData(stateData);
+        if (providerData == IntPtr.Zero)
+            return null;
+
+        var providerSigner = WTHelperGetProvSignerFromChain(providerData, 0, false, 0);
+        if (providerSigner == IntPtr.Zero)
+            return null;
+
+        var providerCertificate = WTHelperGetProvCertFromChain(providerSigner, 0);
+        if (providerCertificate == IntPtr.Zero)
+            return null;
+
+        var providerCert = Marshal.PtrToStructure<CryptProviderCertPrefix>(providerCertificate);
+        if (providerCert.Size < Marshal.SizeOf<CryptProviderCertPrefix>() ||
+            providerCert.CertificateContext == IntPtr.Zero)
+            return null;
+
+        var certificateContext = Marshal.PtrToStructure<CertContext>(providerCert.CertificateContext);
+        if (certificateContext.EncodedCertificate == IntPtr.Zero ||
+            certificateContext.EncodedCertificateLength == 0 ||
+            certificateContext.EncodedCertificateLength > 1024 * 1024)
+            return null;
+
+        var encoded = new byte[checked((int)certificateContext.EncodedCertificateLength)];
+        Marshal.Copy(certificateContext.EncodedCertificate, encoded, 0, encoded.Length);
+        using var certificate = new X509Certificate2(encoded);
+        var sha1 = certificate.Thumbprint;
+        var sha256 = Convert.ToHexString(SHA256.HashData(encoded));
+        if (string.IsNullOrWhiteSpace(sha1) || sha256.Length != 64)
+            return null;
+
+        return new SignerIdentity(certificate.Subject, sha1, sha256);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CryptProviderCertPrefix
+    {
+        public uint Size;
+        public IntPtr CertificateContext;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CertContext
+    {
+        public uint EncodingType;
+        public IntPtr EncodedCertificate;
+        public uint EncodedCertificateLength;
+        public IntPtr CertificateInfo;
+        public IntPtr CertificateStore;
+    }
 
     private static PackageSignatureVerificationResult Reject(string code, string message) =>
         new(false, false, code, message, null, null, null, DateTimeOffset.UtcNow);
@@ -423,6 +488,16 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         public uint VerifiedSignatureIndex;
         public IntPtr CryptoPolicy;
     }
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperGetProvSignerFromChain(
+        IntPtr providerData, uint signerIndex, [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr providerSigner, uint certificateIndex);
 
     [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
