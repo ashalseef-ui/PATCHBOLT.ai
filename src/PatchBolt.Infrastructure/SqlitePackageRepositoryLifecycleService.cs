@@ -91,12 +91,13 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
         command.CommandText = """
             UPDATE package_repository_operations
             SET heartbeat_utc = $now, expires_utc = $expires
-            WHERE id = $id AND state = 'Active';
+            WHERE id = $id AND state = 'Active' AND expires_utc > $now;
             """;
         command.Parameters.AddWithValue("$now", now.ToString("O"));
         command.Parameters.AddWithValue("$expires", (now + LeaseDuration).ToString("O"));
         command.Parameters.AddWithValue("$id", operationId);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+            throw new InvalidOperationException("Package repository operation lease expired or is no longer active.");
     }
 
     public async Task CompleteOperationAsync(string operationId, CancellationToken cancellationToken)
