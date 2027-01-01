@@ -135,14 +135,14 @@ async function loadDevices() {
         historyCell.textContent = 'Admin only';
       }
       row.append(historyCell);
-      const scanCell = document.createElement('td');
-      const scanButton = document.createElement('button');
-      scanButton.type = 'button'; scanButton.className = 'history-button';
+      const queueCell = document.createElement('td');
+      const queueButton = document.createElement('button');
+      queueButton.type = 'button'; queueButton.className = 'history-button';
       const canSelect = currentSession?.canOperate && device.objectGuid;
-      scanButton.disabled = !canSelect;
-      scanButton.textContent = selectedScanTargets.has(device.hostname) ? 'Remove from scan' : canSelect ? 'Add to scan' : 'Identity unavailable';
-      if (canSelect) scanButton.addEventListener('click', () => toggleScanTarget(device));
-      scanCell.append(scanButton); row.append(scanCell);
+      queueButton.disabled = !canSelect;
+      queueButton.textContent = selectedScanTargets.has(device.hostname) ? 'Remove from scan' : canSelect ? 'Add to scan' : 'Identity unavailable';
+      if (canSelect) queueButton.addEventListener('click', () => toggleScanTarget(device));
+      queueCell.append(queueButton); row.append(queueCell);
       body.append(row);
     }
   }
