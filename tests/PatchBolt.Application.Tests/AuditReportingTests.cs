@@ -183,10 +183,10 @@ public sealed class AuditReportingRepositoryTests
     }
 
     private static AuditQuery Query(int take = 200, string? actor = null, string? action = null,
-        string? outcome = null, string? from = null, string? to = null, long? beforeId = null)
+        string? outcome = null, string? from = null, string? to = null, long? beforeId = null, string? resource = null)
     {
         Assert.True(AuditQueryRules.TryCreate(take, AuditQueryRules.DefaultPageTake, AuditQueryRules.MaxExportTake,
-            actor, action, outcome, from, to, beforeId, out var query, out var error), error);
+            actor, action, outcome, from, to, beforeId, resource, out var query, out var error), error);
         return query;
     }
 }
