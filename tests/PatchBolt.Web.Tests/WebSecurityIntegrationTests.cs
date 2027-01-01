@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
@@ -77,6 +78,43 @@ public sealed class WebSecurityIntegrationTests
         using var response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Manual_scan_does_not_queue_a_job_when_lifecycle_refresh_fails()
+    {
+        using var factory = new PatchBoltWebApplicationFactory(failLifecycleRefresh: true);
+        using var client = factory.CreateOperatorClient();
+
+        using var tokenResponse = await client.GetAsync("/api/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs/manual-scan")
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new
+            {
+                type = "OnlineScan",
+                targets = new[]
+                {
+                    new { hostname = "PC-LIFECYCLE-FAIL", adObjectGuid = Guid.NewGuid().ToString("D") }
+                }
+            })
+        };
+        request.Headers.Add("RequestVerificationToken", requestToken);
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        Assert.Empty(await jobs.GetRecentAsync(10, "integration-test", CancellationToken.None));
+
+        var audit = factory.Services.GetRequiredService<IAuditReadRepository>();
+        var events = await audit.GetRecentAsync(
+            10, "integration-test", "Manual scan blocked", CancellationToken.None);
+        Assert.Contains(events, entry =>
+            entry.Outcome.Contains("no scan job was queued", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]
@@ -343,7 +381,7 @@ public sealed class WebSecurityIntegrationTests
     }
 }
 
-internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Program>
+internal sealed class PatchBoltWebApplicationFactory(bool failLifecycleRefresh = false) : WebApplicationFactory<Program>
 {
     private readonly string _dataDirectory = Path.Combine(
         Path.GetTempPath(), "PatchBolt.Web.Tests", Guid.NewGuid().ToString("N"));
@@ -377,6 +415,12 @@ internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Pro
             }).AddScheme<AuthenticationSchemeOptions, TestAuthenticationHandler>(
                 TestAuthenticationHandler.SchemeName, _ => { });
 
+            if (failLifecycleRefresh)
+            {
+                services.RemoveAll<IHttpClientFactory>();
+                services.AddSingleton<IHttpClientFactory, FailingLifecycleHttpClientFactory>();
+            }
+
             services.AddAuthorization(options =>
             {
                 options.AddPolicy(PatchBoltRoles.Viewer, policy =>
@@ -401,6 +445,19 @@ internal sealed class PatchBoltWebApplicationFactory : WebApplicationFactory<Pro
                 Directory.Delete(_dataDirectory, recursive: true);
         }
     }
+}
+
+internal sealed class FailingLifecycleHttpClientFactory : IHttpClientFactory
+{
+    public HttpClient CreateClient(string name) =>
+        new(new FailingLifecycleHttpMessageHandler());
+}
+
+internal sealed class FailingLifecycleHttpMessageHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
 }
 
 internal sealed class TestAuthenticationHandler(
