@@ -9,7 +9,7 @@ namespace PatchBolt.Infrastructure;
 
 /// <summary>
 /// Verifies embedded Authenticode signatures for EXE/MSI/MSP and catalog signatures for CAB/MSU on Windows.
-/// Signer identity is deliberately withheld until it can be bound to the exact trusted signature.
+/// Embedded single-signature signer identity is bound through the corresponding PKCS#7 message; catalog promotion remains fail-closed.
 /// </summary>
 public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignatureVerifier
 {
@@ -113,20 +113,34 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 !string.Equals(afterHash, request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult(Reject("ArtifactChangedDuringVerification",
                     "Package bytes changed during signature verification."));
+            if (signerIdentity is { CertificateChainTrusted: false })
+                return Task.FromResult(Reject("SignerCertificateChainUntrusted",
+                    "Windows trust accepted the signature, but the signer certificate chain could not be built to a trusted code-signing root from the PKCS#7 certificates and local trust stores."));
 
             var result = new PackageSignatureVerificationResult(
                 true, true, isCatalogPackage ? "CatalogTrusted" : "AuthenticodeTrusted",
                 isCatalogPackage
                     ? signerIdentity is null
                         ? "Windows accepted a catalog containing the exact package hash, but the verified catalog signer certificate could not be read; publisher policy must reject this package."
-                        : "Windows accepted a catalog containing the exact package hash and the signer certificate was read from that same trust session."
+                        : "Windows accepted a catalog containing the exact package hash and its PKCS#7 signer certificate was read; catalog signer binding remains disabled pending controlled catalog fixtures."
                     : signerIdentity is null
                         ? "Windows accepted every enumerated embedded signature, but the primary signer certificate could not be read; publisher policy must reject this package."
                         : "Windows accepted every enumerated embedded signature and the primary signer certificate was read from that same trust session.",
                 signerIdentity?.Subject,
                 signerIdentity?.ThumbprintSha1,
                 signerIdentity?.ThumbprintSha256,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                signerIdentity is { CertificateChainTrusted: true } && !isCatalogPackage,
+                signerIdentity?.Issuer,
+                signerIdentity?.SerialNumber,
+                signerIdentity?.NotBeforeUtc,
+                signerIdentity?.NotAfterUtc,
+                isCatalogPackage ? "CatalogAuthenticode" : "EmbeddedAuthenticode",
+                0,
+                isCatalogPackage ? "CatalogTrusted" : "AuthenticodeTrusted",
+                signerIdentity?.CertificateChainJson,
+                signerIdentity?.ChainStatusJson,
+                signerIdentity?.CertificateChainTrusted);
             return Task.FromResult(result);
         }
         catch (OperationCanceledException) { throw; }
@@ -226,6 +240,14 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         IntPtr memberPathPointer = IntPtr.Zero;
         try
         {
+            // Hold the catalog file against replacement while WinVerifyTrust and
+            // PKCS#7 signer extraction inspect the same catalog bytes.
+            using var catalogLease = new FileStream(
+                catalogPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                64 * 1024, FileOptions.SequentialScan);
+            var catalogHashBefore = SHA256.HashData(catalogLease);
+            catalogLease.Position = 0;
+
             catalogPathPointer = Marshal.StringToHGlobalUni(catalogPath);
             memberTagPointer = Marshal.StringToHGlobalUni(memberTag);
             memberPathPointer = Marshal.StringToHGlobalUni(memberPath);
@@ -260,7 +282,11 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var action = AuthenticodePolicy;
             var trustStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
-            var signer = trustStatus == 0 ? TryReadVerifiedSigner(data.StateData) : null;
+            var signer = trustStatus == 0 ? TryReadVerifiedSigner(catalogPath, embeddedSignature: false) : null;
+            catalogLease.Position = 0;
+            var catalogHashAfter = SHA256.HashData(catalogLease);
+            if (!CryptographicOperations.FixedTimeEquals(catalogHashBefore, catalogHashAfter))
+                signer = null;
 
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
             data.StateAction = StateActionClose;
@@ -365,7 +391,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var action = AuthenticodePolicy;
             var status = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
-            var signer = status == 0 && signatureIndex == 0 ? ReadVerifiedSigner(data.StateData) : null;
+            var signer = status == 0 && signatureIndex == 0 ? TryReadVerifiedSigner(path, embeddedSignature: true) : null;
 
             // WinVerifyTrust writes hWVTStateData back into the native structure.
             // Preserve it for STATEACTION_CLOSE before preparing the next signature.
@@ -379,78 +405,55 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     }
 
 
-    private sealed record SignerIdentity(string Subject, string ThumbprintSha1, string ThumbprintSha256);
+    private sealed record SignerIdentity(
+        string Subject,
+        string ThumbprintSha1,
+        string ThumbprintSha256,
+        string Issuer,
+        string SerialNumber,
+        DateTimeOffset NotBeforeUtc,
+        DateTimeOffset NotAfterUtc,
+        string CertificateChainJson,
+        string ChainStatusJson,
+        bool CertificateChainTrusted);
 
-    // Read the end-entity signer certificate from the live WinTrust provider state.
-    // The caller closes that state only after this method returns.
-    private static SignerIdentity? TryReadVerifiedSigner(IntPtr stateData)
+    // Read the signer certificate and its chain from the exact PKCS#7 message
+    // accepted by the immediately preceding WinVerifyTrust call.
+    private static SignerIdentity? TryReadVerifiedSigner(string signedFilePath, bool embeddedSignature)
     {
         try
         {
-            return ReadVerifiedSigner(stateData);
+            // CryptQueryObject and CryptMsgGetParam read the PKCS#7 signer from the
+            // exact embedded file or catalog file that the immediately preceding
+            // WinVerifyTrust call accepted. Ambiguous/multi-signer messages fail closed.
+            using var signerInfo = WindowsPkcs7SignerReader.TryReadSingleSigner(
+                signedFilePath, embeddedSignature);
+            if (signerInfo is null)
+                return null;
+
+            var certificate = signerInfo.SignerCertificate;
+            var encoded = certificate.RawData;
+            var sha1 = certificate.Thumbprint;
+            var sha256 = Convert.ToHexString(SHA256.HashData(encoded));
+            if (string.IsNullOrWhiteSpace(sha1) || sha256.Length != 64)
+                return null;
+
+            return new SignerIdentity(
+                certificate.Subject,
+                sha1,
+                sha256,
+                certificate.Issuer,
+                certificate.SerialNumber,
+                certificate.NotBefore.ToUniversalTime(),
+                certificate.NotAfter.ToUniversalTime(),
+                signerInfo.CertificateChainJson,
+                signerInfo.ChainStatusJson,
+                signerInfo.CertificateChainTrusted);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
         {
-            // Signer extraction is additional policy evidence. Failure to read it must
-            // not prevent the caller from closing the live WinTrust state.
             return null;
         }
-    }
-
-    private static SignerIdentity? ReadVerifiedSigner(IntPtr stateData)
-    {
-        if (stateData == IntPtr.Zero)
-            return null;
-
-        var providerData = WTHelperProvDataFromStateData(stateData);
-        if (providerData == IntPtr.Zero)
-            return null;
-
-        var providerSigner = WTHelperGetProvSignerFromChain(providerData, 0, false, 0);
-        if (providerSigner == IntPtr.Zero)
-            return null;
-
-        var providerCertificate = WTHelperGetProvCertFromChain(providerSigner, 0);
-        if (providerCertificate == IntPtr.Zero)
-            return null;
-
-        var providerCert = Marshal.PtrToStructure<CryptProviderCertPrefix>(providerCertificate);
-        if (providerCert.Size < Marshal.SizeOf<CryptProviderCertPrefix>() ||
-            providerCert.CertificateContext == IntPtr.Zero)
-            return null;
-
-        var certificateContext = Marshal.PtrToStructure<CertContext>(providerCert.CertificateContext);
-        if (certificateContext.EncodedCertificate == IntPtr.Zero ||
-            certificateContext.EncodedCertificateLength == 0 ||
-            certificateContext.EncodedCertificateLength > 1024 * 1024)
-            return null;
-
-        var encoded = new byte[checked((int)certificateContext.EncodedCertificateLength)];
-        Marshal.Copy(certificateContext.EncodedCertificate, encoded, 0, encoded.Length);
-        using var certificate = new X509Certificate2(encoded);
-        var sha1 = certificate.Thumbprint;
-        var sha256 = Convert.ToHexString(SHA256.HashData(encoded));
-        if (string.IsNullOrWhiteSpace(sha1) || sha256.Length != 64)
-            return null;
-
-        return new SignerIdentity(certificate.Subject, sha1, sha256);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CryptProviderCertPrefix
-    {
-        public uint Size;
-        public IntPtr CertificateContext;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CertContext
-    {
-        public uint EncodingType;
-        public IntPtr EncodedCertificate;
-        public uint EncodedCertificateLength;
-        public IntPtr CertificateInfo;
-        public IntPtr CertificateStore;
     }
 
     private static PackageSignatureVerificationResult Reject(string code, string message) =>
@@ -516,16 +519,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         public uint VerifiedSignatureIndex;
         public IntPtr CryptoPolicy;
     }
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperGetProvSignerFromChain(
-        IntPtr providerData, uint signerIndex, [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr providerSigner, uint certificateIndex);
 
     [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -23,12 +23,34 @@ public sealed class SqliteReadinessProbeTests
             }
 
             SqliteSchemaInitializer.Initialize(database);
-            var probe = new SqliteReadinessProbe(database, packages);
+            var probe = new SqliteReadinessProbe(database, packages, PackageSignerEvidenceTestSupport.CreateProtector());
             Assert.True(await probe.IsReadyAsync(CancellationToken.None));
             Assert.Empty(Directory.GetFiles(packages, ".patchbolt-readiness-*"));
 
-            var missingStorage = new SqliteReadinessProbe(database, Path.Combine(root, "missing"));
+            var missingStorage = new SqliteReadinessProbe(database, Path.Combine(root, "missing"), PackageSignerEvidenceTestSupport.CreateProtector());
             Assert.False(await missingStorage.IsReadyAsync(CancellationToken.None));
+        }
+        finally
+        {
+            ClearPool(database);
+            try { Directory.Delete(root, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Readiness_fails_closed_without_external_signer_evidence_hmac_key()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-ready-{Guid.NewGuid():N}");
+        var database = Path.Combine(root, "data.db");
+        var packages = Path.Combine(root, "packages");
+        Directory.CreateDirectory(packages);
+        try
+        {
+            SqliteSchemaInitializer.Initialize(database);
+            var probe = new SqliteReadinessProbe(database, packages);
+            Assert.False(await probe.IsReadyAsync(CancellationToken.None));
         }
         finally
         {
@@ -47,7 +69,7 @@ public sealed class SqliteReadinessProbeTests
         Directory.CreateDirectory(packages);
         try
         {
-            var probe = new SqliteReadinessProbe(Path.Combine(root, "missing.db"), packages);
+            var probe = new SqliteReadinessProbe(Path.Combine(root, "missing.db"), packages, PackageSignerEvidenceTestSupport.CreateProtector());
             Assert.False(await probe.IsReadyAsync(CancellationToken.None));
         }
         finally
@@ -63,6 +85,7 @@ public sealed class SqliteReadinessProbeTests
     [InlineData("endpoint_identity_baselines")]
     [InlineData("endpoint_scan_results")]
     [InlineData("publisher_allowlist")]
+    [InlineData("package_signer_evidence")]
     [InlineData("package_repository_operations")]
     [InlineData("package_repository_cleanup_previews")]
     [InlineData("deployment_requests")]
@@ -89,7 +112,7 @@ public sealed class SqliteReadinessProbeTests
                 await command.ExecuteNonQueryAsync();
             }
 
-            var probe = new SqliteReadinessProbe(database, packages);
+            var probe = new SqliteReadinessProbe(database, packages, PackageSignerEvidenceTestSupport.CreateProtector());
             Assert.False(await probe.IsReadyAsync(CancellationToken.None));
         }
         finally
@@ -116,11 +139,43 @@ public sealed class SqliteReadinessProbeTests
             {
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
-                command.CommandText = "DELETE FROM schema_migrations WHERE version = 23;";
+                command.CommandText = "DELETE FROM schema_migrations WHERE version = 27;";
                 await command.ExecuteNonQueryAsync();
             }
 
-            var probe = new SqliteReadinessProbe(database, packages);
+            var probe = new SqliteReadinessProbe(database, packages, PackageSignerEvidenceTestSupport.CreateProtector());
+            Assert.False(await probe.IsReadyAsync(CancellationToken.None));
+        }
+        finally
+        {
+            ClearPool(database);
+            try { Directory.Delete(root, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+
+    [Fact]
+    public async Task Readiness_fails_closed_when_signer_chain_schema_is_missing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-ready-{Guid.NewGuid():N}");
+        var database = Path.Combine(root, "data.db");
+        var packages = Path.Combine(root, "packages");
+        Directory.CreateDirectory(packages);
+        try
+        {
+            SqliteSchemaInitializer.Initialize(database);
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = database }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "ALTER TABLE package_signer_evidence DROP COLUMN signer_certificate_chain_json;";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var probe = new SqliteReadinessProbe(database, packages, PackageSignerEvidenceTestSupport.CreateProtector());
             Assert.False(await probe.IsReadyAsync(CancellationToken.None));
         }
         finally

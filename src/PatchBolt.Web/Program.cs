@@ -32,19 +32,35 @@ builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
     new SqlitePackageArtifactRepository(databasePath, packageDirectory));
 builder.Services.AddSingleton<IPackageSignatureVerifier, WindowsAuthenticodePackageSignatureVerifier>();
 builder.Services.AddSingleton<IPublisherAllowlistRepository>(_ => new SqlitePublisherAllowlistRepository(databasePath));
+builder.Services.AddSingleton<IPackageSignerEvidenceIntegrityProtector>(_ =>
+    new EnvironmentPackageSignerEvidenceIntegrityProtector(
+        builder.Configuration["PatchBolt:SignerEvidenceHmacKeys"] ??
+            Environment.GetEnvironmentVariable("PATCHBOLT_PACKAGE_SIGNER_EVIDENCE_HMAC_KEYS"),
+        builder.Configuration["PatchBolt:SignerEvidenceHmacActiveKeyId"] ??
+            Environment.GetEnvironmentVariable("PATCHBOLT_PACKAGE_SIGNER_EVIDENCE_HMAC_ACTIVE_KEY_ID")));
 builder.Services.AddSingleton<IPackageSignatureVerificationService>(sp =>
     new SqlitePackageSignatureVerificationService(databasePath, packageDirectory,
         sp.GetRequiredService<IPackageArtifactRepository>(),
         sp.GetRequiredService<IPackageSignatureVerifier>(),
-        sp.GetRequiredService<IPublisherAllowlistRepository>()));
+        sp.GetRequiredService<IPublisherAllowlistRepository>(),
+        sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>()));
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
-builder.Services.AddSingleton<IDeploymentRequestRepository>(_ => new SqliteDeploymentRequestRepository(databasePath));
+builder.Services.AddSingleton<IPackageSignerEvidenceValidator>(sp =>
+    new SqlitePackageSignerEvidenceValidator(databasePath, packageDirectory,
+        sp.GetRequiredService<IPackageArtifactRepository>(),
+        sp.GetRequiredService<IPackageSignatureVerifier>(),
+        sp.GetRequiredService<IPublisherAllowlistRepository>(),
+        sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>()));
+builder.Services.AddSingleton<IDeploymentRequestRepository>(sp =>
+    new SqliteDeploymentRequestRepository(databasePath,
+        sp.GetRequiredService<IPackageSignerEvidenceValidator>(), packageDirectory));
 builder.Services.AddSingleton(_ => new SqliteDeploymentRequestReviewRepository(databasePath));
 builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
     new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
         sp.GetRequiredService<IPackageRepositoryReconciler>()));
-builder.Services.AddSingleton(_ => new SqliteReadinessProbe(databasePath, packageDirectory));
+builder.Services.AddSingleton(sp => new SqliteReadinessProbe(databasePath, packageDirectory,
+    sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>()));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
