@@ -20,7 +20,7 @@ try {
     Assert-True ($sourceInventory.Directories.Count -eq 2) 'Directory inventory should include nested and empty directories.'
     Assert-True ($sourceInventory.SecurityDescriptors.Count -eq 4) 'ACL inventory must include root, both nested directories and file.'
     Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $backup -Recurse -Force
-    $backupInventory = Get-PBTreeInventory -Root $backup
+    $backupInventory = Get-PBTreeInventory -Root $backup -AllowManifest
     $manifest = [pscustomobject]@{
         FormatVersion = 2; BackupId = 'test-backup'; CreatedUtc = [DateTime]::UtcNow.ToString('O')
         SourceDirectory = $source; FileCount = $sourceInventory.Files.Count; DirectoryCount = $sourceInventory.Directories.Count
@@ -40,6 +40,11 @@ try {
     $badAclManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
     $badAclManifest.SecurityDescriptors[0].Sddl = 'not-a-security-descriptor'
     Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $badAclManifest -VerifyHashes } 'Malformed ACL SDDL must be rejected during preflight before restore changes the live tree.'
+
+    $reservedNameTree = Join-Path $temp 'reserved-name'
+    New-Item -ItemType Directory -Path $reservedNameTree | Out-Null
+    Set-Content -LiteralPath (Join-Path $reservedNameTree '.patchbolt-backup-manifest.json') -Value 'not a PatchBolt manifest'
+    Assert-Throws { Get-PBTreeInventory -Root $reservedNameTree } 'A live data tree may not contain the reserved manifest filename.'
 
     $empty = Join-Path $temp 'empty'; New-Item -ItemType Directory -Path $empty | Out-Null
     Assert-Throws { Assert-PBManifestMatchesTree -Root $empty -Manifest $manifest -VerifyHashes } 'Empty/incomplete backup must be rejected.'
@@ -67,9 +72,9 @@ try {
 
     $corrupt = '{ invalid manifest'
     Assert-Throws { $corrupt | ConvertFrom-Json -ErrorAction Stop } 'Corrupt manifest JSON must be rejected.'
-    $aclBefore = Get-PBTreeInventory -Root $backup -CaptureSecurity
+    $aclBefore = Get-PBTreeInventory -Root $backup -CaptureSecurity -AllowManifest
     Set-PBSecurityDescriptors -Root $backup -Descriptors @($aclBefore.SecurityDescriptors)
-    $aclAfter = Get-PBTreeInventory -Root $backup -CaptureSecurity
+    $aclAfter = Get-PBTreeInventory -Root $backup -CaptureSecurity -AllowManifest
     Assert-True ($aclAfter.SecurityDescriptors.Count -eq $aclBefore.SecurityDescriptors.Count) 'ACL restore must leave a complete descriptor inventory.'
     Assert-Throws { Write-PBAtomicJson -Value $manifest -Path (Join-Path $temp 'missing-parent\manifest.json') } 'Atomic manifest write must fail when parent is unavailable.'
 
@@ -106,7 +111,7 @@ try {
         Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $changedDescriptor)) 'Different security descriptors must not compare equal.'
     }
     $sameTree = Get-PBTreeInventory -Root $source
-    $sameTreeCopy = Get-PBTreeInventory -Root $backup
+    $sameTreeCopy = Get-PBTreeInventory -Root $backup -AllowManifest
     Assert-PBTreeInventoriesEqual -Expected $sameTree -Actual $sameTreeCopy -Context 'Test copy' | Out-Null
     $badTreeCopy = [pscustomobject]@{ Files = @(); Directories = @($sameTreeCopy.Directories) }
     Assert-Throws { Assert-PBTreeInventoriesEqual -Expected $sameTree -Actual $badTreeCopy -Context 'Tampered rollback copy' } 'Rollback inventory mismatch must be rejected.'
