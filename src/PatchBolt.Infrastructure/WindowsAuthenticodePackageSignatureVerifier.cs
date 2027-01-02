@@ -9,7 +9,7 @@ namespace PatchBolt.Infrastructure;
 
 /// <summary>
 /// Verifies embedded Authenticode signatures for EXE/MSI/MSP and catalog signatures for CAB/MSU on Windows.
-/// Signer identity is deliberately withheld until it can be bound to the exact trusted signature.
+/// Embedded single-signature signer identity is bound through the corresponding PKCS#7 message; catalog promotion remains fail-closed.
 /// </summary>
 public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignatureVerifier
 {
