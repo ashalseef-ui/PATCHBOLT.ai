@@ -59,16 +59,16 @@ Request creation and approval revalidate evidence, artifact hash/size, current a
 
 ## Windows compatibility matrix
 
-The branch adds `.github/workflows/windows-authenticode-matrix.yml`, which runs the embedded signer, catalog-member, and verifier ABI tests on GitHub-hosted `windows-2022` and `windows-2025` runners. Matrix run #1 passed all 9 selected tests on each runner at head `2dc32ed81f054e9d0a9553d203e6df8be1d8c5e3`. These are hosted Windows Server 2022/2025 runner images, not customer Windows Server/IIS hosts.
+The branch adds `.github/workflows/windows-authenticode-matrix.yml`, which runs the embedded signer, catalog-member, and verifier ABI tests on GitHub-hosted `windows-2022` and `windows-2025` runners. Matrix run #4 passed all 9 selected tests on each runner at head `d22e05099b9d2cdd2922b4b8336dfd33af864dcf`. These are hosted Windows Server 2022/2025 runner images, not customer Windows Server/IIS hosts.
 
 ## Verification recorded on the branch
 
-- Full Windows CI run #1247: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53313796869
-- Exact tested head: `2dc32ed81f054e9d0a9553d203e6df8be1d8c5e3`.
+- Full Windows CI run #1252: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53314075359
+- Exact tested head: `d22e05099b9d2cdd2922b4b8336dfd33af864dcf`.
 - Application tests: 526 passed.
 - Web tests: 57 passed.
 - The application suite includes the real Microsoft-signed embedded EXE fixture, installed DriverStore catalog-member signer extraction fixture, and modified-member rejection check.
-- Windows Authenticode matrix run #1: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53313790709; 9 targeted tests passed on `windows-2022` and 9 passed on `windows-2025`.
+- Windows Authenticode matrix run #4: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53314075253; 9 targeted tests passed on `windows-2022` and 9 passed on `windows-2025`.
 - Build, JavaScript syntax, PowerShell syntax, and PowerShell path-safety checks passed.
 - Earlier custom catalog fixture attempts using `New-FileCatalog` could not load `Microsoft.PowerShell.Security` on the runner, including when explicitly invoking Windows PowerShell 5.1. Those attempts were replaced by the installed DriverStore catalog-member fixture above.
 
