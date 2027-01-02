@@ -419,26 +419,22 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         if (stateData == IntPtr.Zero)
             return null;
 
-        var helpers = WinTrustHelpers.Value;
-        if (helpers is null)
-            return null;
-
-        var providerData = helpers.GetProviderData(stateData);
+        var providerData = GetProviderDataFromState(stateData);
         if (providerData == IntPtr.Zero)
             return null;
 
         // Publisher policy is only implemented for one signer. Probe the next
         // signer through the provider helper rather than interpreting unstable
         // provider-data structure offsets.
-        var providerSigner = helpers.GetSignerFromChain(providerData, 0, false, 0);
+        var providerSigner = GetProviderSignerFromChain(providerData, 0, false, 0);
         if (providerSigner == IntPtr.Zero)
             return null;
 
-        var secondSigner = helpers.GetSignerFromChain(providerData, 1, false, 0);
+        var secondSigner = GetProviderSignerFromChain(providerData, 1, false, 0);
         if (secondSigner != IntPtr.Zero && secondSigner != providerSigner)
             return null;
 
-        var providerCertificate = helpers.GetCertFromChain(providerSigner, 0);
+        var providerCertificate = GetProviderCertificateFromChain(providerSigner, 0);
         if (providerCertificate == IntPtr.Zero)
             return null;
 
@@ -524,6 +520,52 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             return null;
         }
     }
+
+    private static IntPtr GetProviderDataFromState(IntPtr stateData)
+    {
+        try
+        {
+            var dynamicResult = WinTrustHelpers.Value?.GetProviderData(stateData) ?? IntPtr.Zero;
+            if (dynamicResult != IntPtr.Zero) return dynamicResult;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException) { }
+        return WTHelperProvDataFromStateData(stateData);
+    }
+
+    private static IntPtr GetProviderSignerFromChain(
+        IntPtr providerData, uint signerIndex, bool counterSigner, uint counterSignerIndex)
+    {
+        try
+        {
+            var dynamicResult = WinTrustHelpers.Value?.GetSignerFromChain(
+                providerData, signerIndex, counterSigner, counterSignerIndex) ?? IntPtr.Zero;
+            if (dynamicResult != IntPtr.Zero) return dynamicResult;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException) { }
+        return WTHelperGetProvSignerFromChain(providerData, signerIndex, counterSigner, counterSignerIndex);
+    }
+
+    private static IntPtr GetProviderCertificateFromChain(IntPtr providerSigner, uint certificateIndex)
+    {
+        try
+        {
+            var dynamicResult = WinTrustHelpers.Value?.GetCertFromChain(providerSigner, certificateIndex) ?? IntPtr.Zero;
+            if (dynamicResult != IntPtr.Zero) return dynamicResult;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException) { }
+        return WTHelperGetProvCertFromChain(providerSigner, certificateIndex);
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperGetProvSignerFromChain(
+        IntPtr providerData, uint signerIndex,
+        [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr providerSigner, uint certificateIndex);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CertContext
