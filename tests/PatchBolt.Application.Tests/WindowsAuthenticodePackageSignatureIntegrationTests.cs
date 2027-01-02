@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Security.Cryptography.X509Certificates;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
@@ -78,6 +79,16 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
             Assert.Equal(expectedSigner.GetCertHashString(), result.SignerThumbprintSha1);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(expectedSigner.RawData)),
                 result.SignerThumbprintSha256);
+            Assert.True(result.SignerCertificateChainTrusted);
+            Assert.NotNull(result.SignerCertificateChainJson);
+            Assert.NotNull(result.SignerChainStatusJson);
+            using var chainDocument = JsonDocument.Parse(result.SignerCertificateChainJson!);
+            var chainElements = chainDocument.RootElement.EnumerateArray().ToArray();
+            Assert.NotEmpty(chainElements);
+            Assert.Equal(result.SignerThumbprintSha256,
+                chainElements[0].GetProperty("CertificateSha256").GetString());
+            using var statusDocument = JsonDocument.Parse(result.SignerChainStatusJson!);
+            Assert.Equal(JsonValueKind.Array, statusDocument.RootElement.ValueKind);
         }
     }
 
