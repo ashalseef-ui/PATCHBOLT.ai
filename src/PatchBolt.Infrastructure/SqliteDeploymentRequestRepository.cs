@@ -702,7 +702,13 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                                        ',' || lower(pa.package_extension) || ',') > 0
                        )
                 FROM package_artifacts pa
-                LEFT JOIN package_signer_evidence se ON se.artifact_id = pa.id
+                LEFT JOIN package_signer_evidence se ON se.id = (
+                    SELECT latest.id
+                    FROM package_signer_evidence latest
+                    WHERE latest.artifact_id = pa.id
+                    ORDER BY latest.captured_utc DESC, latest.id DESC
+                    LIMIT 1
+                )
                 WHERE pa.id = $id;
                 """;
             command.Parameters.AddWithValue("$id", artifactId);
