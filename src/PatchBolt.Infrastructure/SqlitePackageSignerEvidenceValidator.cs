@@ -18,13 +18,15 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
     private readonly IPackageArtifactRepository _packages;
     private readonly IPackageSignatureVerifier _verifier;
     private readonly IPublisherAllowlistRepository _allowlist;
+    private readonly IPackageSignerEvidenceIntegrityProtector? _integrityProtector;
 
     public SqlitePackageSignerEvidenceValidator(
         string databasePath,
         string packageDirectory,
         IPackageArtifactRepository packages,
         IPackageSignatureVerifier verifier,
-        IPublisherAllowlistRepository allowlist)
+        IPublisherAllowlistRepository allowlist,
+        IPackageSignerEvidenceIntegrityProtector? integrityProtector = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
@@ -32,6 +34,7 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
         _packages = packages;
         _verifier = verifier;
         _allowlist = allowlist;
+        _integrityProtector = integrityProtector;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.GetFullPath(databasePath),
@@ -68,6 +71,9 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
         CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
+        if (_integrityProtector is null || !_integrityProtector.IsReady)
+            return Reject("SignerEvidenceIntegrityKeyUnavailable",
+                "A separately configured package signer evidence HMAC key is required for authoritative revalidation.", now);
         if (!Guid.TryParseExact(artifactId, "N", out _))
             return Reject("ArtifactIdInvalid", "A valid package artifact identifier is required.", now);
 
@@ -176,6 +182,8 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
         string? evidenceActor = null;
         string? evidenceCapturedText = null;
         string? evidenceDigest = null;
+        string? evidenceHmacKeyId = null;
+        string? evidenceHmacSha256 = null;
         await using (var evidenceConnection = new SqliteConnection(_connectionString))
         {
             await evidenceConnection.OpenAsync(cancellationToken);
@@ -184,7 +192,8 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
                 SELECT artifact_sha256, signer_certificate_sha256, signer_subject, signer_issuer,
                        signer_serial_number, signer_not_before_utc, signer_not_after_utc,
                        signature_kind, verified_signature_index, windows_trust_result,
-                       revocation_policy, captured_by, captured_utc, evidence_digest_sha256
+                       revocation_policy, captured_by, captured_utc, evidence_digest_sha256,
+                       evidence_hmac_key_id, evidence_hmac_sha256
                 FROM package_signer_evidence WHERE artifact_id = $id;
                 """;
             evidenceCommand.Parameters.AddWithValue("$id", artifact.Id);
@@ -205,6 +214,8 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
                 evidenceActor = evidenceReader.GetString(11);
                 evidenceCapturedText = evidenceReader.GetString(12);
                 evidenceDigest = evidenceReader.GetString(13);
+                evidenceHmacKeyId = evidenceReader.GetString(14);
+                evidenceHmacSha256 = evidenceReader.GetString(15);
             }
         }
 
@@ -213,7 +224,8 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             evidenceNotBeforeText is null || evidenceNotAfterText is null ||
             evidenceKind is null || evidenceSignatureIndex is null ||
             evidenceTrustResult is null || evidenceRevocationPolicy is null ||
-            evidenceActor is null || evidenceCapturedText is null || evidenceDigest is null)
+            evidenceActor is null || evidenceCapturedText is null || evidenceDigest is null ||
+            string.IsNullOrWhiteSpace(evidenceHmacKeyId) || string.IsNullOrWhiteSpace(evidenceHmacSha256))
             return Reject("PersistedSignerCertificateEvidenceMissing",
                 "The package has no complete append-only signer certificate evidence record.", fresh.CheckedUtc);
 
@@ -249,7 +261,17 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             capturedBy = evidenceActor,
             capturedUtc = evidenceCaptured
         });
-        var expectedEvidenceDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(expectedEvidencePayload)));
+        if (!_integrityProtector.Verify(evidenceHmacKeyId!, expectedEvidencePayload, evidenceHmacSha256!))
+            return Reject("PersistedSignerEvidenceHmacInvalid",
+                "The persisted signer evidence HMAC is invalid or its key is unavailable.", fresh.CheckedUtc);
+
+        var evidenceDigestPayload = JsonSerializer.Serialize(new
+        {
+            evidencePayload = expectedEvidencePayload,
+            KeyId = evidenceHmacKeyId,
+            HmacSha256 = evidenceHmacSha256
+        });
+        var expectedEvidenceDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(evidenceDigestPayload)));
         if (!string.Equals(expectedEvidenceDigest, evidenceDigest, StringComparison.Ordinal) ||
             !string.Equals(evidenceArtifactHash, artifact.Sha256, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(evidenceCertificateHash, freshThumbprint, StringComparison.Ordinal) ||
