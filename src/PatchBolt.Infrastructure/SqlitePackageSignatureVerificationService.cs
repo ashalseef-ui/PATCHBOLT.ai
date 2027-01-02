@@ -81,6 +81,16 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         if (!result.OperatingSystemTrustValid || !result.ArtifactBytesUnchanged)
             return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, result, false, null, cancellationToken);
 
+        if (!result.SignerIdentityBoundToVerifiedSignature)
+        {
+            var unbound = result with
+            {
+                Code = "SignerBindingNotAuthoritative",
+                Message = "Windows trust succeeded, but the signer certificate has not been proven to belong to the exact signature accepted by the trust provider."
+            };
+            return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, unbound, false, null, cancellationToken);
+        }
+
         var activeEntries = (await _allowlist.GetAllAsync(cancellationToken))
             .Where(entry => entry.RevokedUtc is null)
             .Select(entry => new PublisherAllowlistEntry(entry.Thumbprint, entry.AllowedExtensions))
