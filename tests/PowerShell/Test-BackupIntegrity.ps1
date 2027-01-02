@@ -56,6 +56,9 @@ try {
 
     $sameDescriptor = (Get-Acl -LiteralPath $source).Sddl
     Assert-True (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $sameDescriptor) 'Identical security descriptors must compare semantically equal.'
+    $unprotectedSddl = 'O:SYG:SYD:(A;;FA;;;SY)'
+    $protectedSddl = 'O:SYG:SYD:P(A;;FA;;;SY)'
+    Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $unprotectedSddl -ActualSddl $protectedSddl)) 'DACL protection differences must not be ignored during semantic comparison.'
     $changedDescriptor = (Get-Acl -LiteralPath $empty).Sddl
     if ($sameDescriptor -cne $changedDescriptor) {
         Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $changedDescriptor)) 'Different security descriptors must not compare equal.'
