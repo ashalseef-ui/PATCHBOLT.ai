@@ -126,7 +126,14 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 signerIdentity?.Subject,
                 signerIdentity?.ThumbprintSha1,
                 signerIdentity?.ThumbprintSha256,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                false,
+                signerIdentity?.Issuer,
+                signerIdentity?.SerialNumber,
+                signerIdentity?.NotBeforeUtc,
+                signerIdentity?.NotAfterUtc,
+                isCatalogPackage ? "CatalogAuthenticode" : "EmbeddedAuthenticode",
+                0);
             return Task.FromResult(result);
         }
         catch (OperationCanceledException) { throw; }
@@ -379,7 +386,14 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     }
 
 
-    private sealed record SignerIdentity(string Subject, string ThumbprintSha1, string ThumbprintSha256);
+    private sealed record SignerIdentity(
+        string Subject,
+        string ThumbprintSha1,
+        string ThumbprintSha256,
+        string Issuer,
+        string SerialNumber,
+        DateTimeOffset NotBeforeUtc,
+        DateTimeOffset NotAfterUtc);
 
     // Read the end-entity signer certificate from the live WinTrust provider state.
     // The caller closes that state only after this method returns.
@@ -433,7 +447,14 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         if (string.IsNullOrWhiteSpace(sha1) || sha256.Length != 64)
             return null;
 
-        return new SignerIdentity(certificate.Subject, sha1, sha256);
+        return new SignerIdentity(
+            certificate.Subject,
+            sha1,
+            sha256,
+            certificate.Issuer,
+            certificate.SerialNumber,
+            certificate.NotBefore.ToUniversalTime(),
+            certificate.NotAfter.ToUniversalTime());
     }
 
     [StructLayout(LayoutKind.Sequential)]
