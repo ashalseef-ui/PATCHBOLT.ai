@@ -768,7 +768,6 @@ public static class SqliteSchemaInitializer
                 cleanupJournal.ExecuteNonQuery();
             }
 
-            if (currentVersion < 24)
             {
                 using var signerEvidence = connection.CreateCommand();
                 signerEvidence.Transaction = transaction;
@@ -808,12 +807,11 @@ public static class SqliteSchemaInitializer
                         SELECT RAISE(ABORT, 'package signer evidence is append-only');
                     END;
 
-                    INSERT INTO schema_migrations(version, applied_utc)
+                    INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
                     VALUES (24, $applied);
                     """;
                 signerEvidence.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
                 signerEvidence.ExecuteNonQuery();
-            }
 
             if (currentVersion < 25)
             {
