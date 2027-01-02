@@ -43,7 +43,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         var signerEvidence = _signerEvidenceValidator is null
             ? new PackageSignerEvidenceValidationResult(false, "ValidatorUnavailable",
                 "Fresh package signer evidence validation is not configured.", null, now)
-            : await _signerEvidenceValidator.ValidateAsync(input.PackageArtifactId, cancellationToken);
+            : await _signerEvidenceValidator.ValidateAsync(input.PackageArtifactId, actor, cancellationToken);
         string signatureStatus = "Missing";
         string? packageSha256 = null;
         long? packageSizeBytes = null;
@@ -300,7 +300,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         if (packageArtifactId is null) return null;
         if (_signerEvidenceValidator is null)
             throw new InvalidOperationException("Approval is blocked because fresh package signer evidence validation is not configured.");
-        var signerEvidence = await _signerEvidenceValidator.ValidateAsync(packageArtifactId, cancellationToken);
+        var signerEvidence = await _signerEvidenceValidator.ValidateAsync(packageArtifactId, actor, cancellationToken);
         if (!signerEvidence.Accepted)
             throw new InvalidOperationException("Approval is blocked because package signer evidence could not be revalidated: " + signerEvidence.Code + ".");
 
