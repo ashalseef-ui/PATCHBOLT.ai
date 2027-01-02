@@ -37,12 +37,17 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
 
             try
             {
-                using var embeddedCertificate = new X509Certificate2(X509Certificate.CreateFromSignedFile(candidate!));
-                if (string.IsNullOrWhiteSpace(embeddedCertificate.Thumbprint))
+                // LoadCertificateFromFile expects a certificate blob, not a PE
+                // executable. CreateFromSignedFile extracts the Authenticode signer
+                // certificate from the signed PE image.
+#pragma warning disable SYSLIB0057 // Test-only oracle: extract the signer from a known signed PE fixture.
+                using var embeddedCertificate = X509Certificate.CreateFromSignedFile(candidate!);
+#pragma warning restore SYSLIB0057
+                if (string.IsNullOrWhiteSpace(embeddedCertificate.GetCertHashString()))
                     continue;
 
                 sourcePath = candidate;
-                expectedSigner = new X509Certificate2(embeddedCertificate);
+                expectedSigner = X509CertificateLoader.LoadCertificate(embeddedCertificate.GetRawCertData());
                 break;
             }
             catch (CryptographicException)
@@ -66,7 +71,10 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
             Assert.True(result.OperatingSystemTrustValid, result.Message);
             Assert.True(result.ArtifactBytesUnchanged, result.Message);
             Assert.Equal("AuthenticodeTrusted", result.Code);
-            Assert.Equal(expectedSigner.Thumbprint, result.SignerThumbprintSha1);
+            Assert.True(result.SignerIdentityBoundToVerifiedSignature,
+                "The production verifier must bind the signer from the exact single-signature PKCS#7 message accepted by WinVerifyTrust.");
+            Assert.Equal(0, result.VerifiedSignatureIndex);
+            Assert.Equal(expectedSigner.GetCertHashString(), result.SignerThumbprintSha1);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(expectedSigner.RawData)),
                 result.SignerThumbprintSha256);
         }
