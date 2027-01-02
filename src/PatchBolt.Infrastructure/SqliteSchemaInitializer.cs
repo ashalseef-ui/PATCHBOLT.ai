@@ -768,6 +768,7 @@ public static class SqliteSchemaInitializer
                 cleanupJournal.ExecuteNonQuery();
             }
 
+            if (currentVersion < 24)
             {
                 using var signerEvidence = connection.CreateCommand();
                 signerEvidence.Transaction = transaction;
@@ -812,6 +813,7 @@ public static class SqliteSchemaInitializer
                     """;
                 signerEvidence.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
                 signerEvidence.ExecuteNonQuery();
+            }
 
             if (currentVersion < 25)
             {
