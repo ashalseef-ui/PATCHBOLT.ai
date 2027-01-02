@@ -25,7 +25,7 @@ public sealed class SignedJsonPackageApplicabilityEvidenceProvider : IPackageApp
         if (!Uri.TryCreate(sourceUriPrefix, UriKind.Absolute, out var prefix) ||
             prefix.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(prefix.UserInfo) ||
             !string.Equals(prefix.Host, parsed.Host, StringComparison.OrdinalIgnoreCase) ||
-            prefix.Port != parsed.Port)
+            prefix.Port != parsed.Port || !parsed.AbsolutePath.StartsWith(prefix.AbsolutePath, StringComparison.Ordinal))
             throw new ArgumentException("The endpoint must be inside the configured HTTPS provenance prefix.", nameof(sourceUriPrefix));
         _endpoint = parsed;
         _sourceUriPrefix = sourceUriPrefix;
