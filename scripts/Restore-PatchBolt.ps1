@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)] [string] $BackupDirectory,
     [Parameter(Mandatory)] [string] $DataDirectory,
     [Parameter(Mandatory)] [string] $RollbackRoot,
+    [ValidateRange(1,600)] [int] $IisTransitionTimeoutSeconds = 120,
     [Parameter(Mandatory)] [switch] $ConfirmRestore
 )
 $ErrorActionPreference = 'Stop'
@@ -51,7 +52,7 @@ try {
     $pool = Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop
     $poolStarted = $pool.Value -eq 'Started'
     if ($poolStarted) {
-        Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped
+        Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped -TimeoutSeconds $IisTransitionTimeoutSeconds
     }
     if (Test-Path -LiteralPath $data -PathType Container) {
         & robocopy.exe $data $rollback /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
@@ -98,7 +99,7 @@ finally {
         # If no destructive mirror began, recover the original running state even
         # when stopping IIS or creating the rollback copy failed.
         try {
-            Set-PBAppPoolState -Name $AppPoolName -DesiredState Started
+            Set-PBAppPoolState -Name $AppPoolName -DesiredState Started -TimeoutSeconds $IisTransitionTimeoutSeconds
         } catch { $outcome = 'Failed'; $failureReason = if ($failureReason) { "$failureReason; IIS restart: $($_.Exception.Message)" } else { "IIS restart: $($_.Exception.Message)" } }
     } elseif ($poolStarted) {
         Write-Warning "Restore failed after live-data modification began. IIS application pool '$AppPoolName' is intentionally left stopped. Preserve rollback copy: $rollback"
@@ -109,7 +110,7 @@ finally {
         $failureReason = "Mandatory audit write failed: $($_.Exception.Message)"
         if ($poolStarted -and $restoreSucceeded) {
             try {
-                Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped
+                Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped -TimeoutSeconds $IisTransitionTimeoutSeconds
             } catch { $failureReason += "; failed to stop IIS after audit failure: $($_.Exception.Message)" }
         }
     }
