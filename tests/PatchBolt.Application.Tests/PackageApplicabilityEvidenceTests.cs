@@ -115,6 +115,23 @@ public sealed class PackageApplicabilityEvidenceTests
     }
 
     [Fact]
+    public void Source_uri_prefix_requires_a_path_segment_boundary()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var fixture = Sign(key, sourceReference: "https://updates.example.test/v1evil/metadata");
+        var trust = fixture.Trust with { SourceUriPrefix = "https://updates.example.test/v1" };
+        var result = PackageApplicabilityEvidenceValidator.Validate(
+            fixture.Signed, trust, Hash, Update, Now, TimeSpan.FromHours(24));
+        Assert.Equal("ApplicabilityEvidenceSchemaInvalid", result.Code);
+
+        using var client = new HttpClient();
+        Assert.Throws<ArgumentException>(() =>
+            new SignedJsonPackageApplicabilityEvidenceProvider(
+                client, "https://updates.example.test/v1evil/evidence",
+                "https://updates.example.test/v1"));
+    }
+
+    [Fact]
     public void Missing_evidence_and_non_exact_update_identity_are_blocked()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
