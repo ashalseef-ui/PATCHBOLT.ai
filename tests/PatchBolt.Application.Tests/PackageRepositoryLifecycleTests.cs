@@ -249,4 +249,107 @@ await using (var auditConnection = new SqliteConnection(new SqliteConnectionStri
     }
 
 
+    [Fact]
+    public async Task Expired_cleanup_preview_without_prior_delete_intent_cannot_delete_files()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-cleanup-expired-{Guid.NewGuid():N}");
+        var database = Path.Combine(root, "patchbolt.db");
+        var packages = Path.Combine(root, "packages");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes("expired preview content");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var relative = $"sha256/{hash[..2]}/{hash}";
+            var full = Path.Combine(packages, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            await File.WriteAllBytesAsync(full, bytes);
+            File.SetLastWriteTimeUtc(full, DateTime.UtcNow.AddDays(-2));
+
+            var lifecycle = new SqlitePackageRepositoryLifecycleService(database, packages);
+            var preview = await lifecycle.CreateCleanupPreviewAsync(@"DOMAIN\admin", CancellationToken.None);
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var expire = connection.CreateCommand();
+                expire.CommandText = "UPDATE package_repository_cleanup_previews SET expires_utc = $expired WHERE id = $id;";
+                expire.Parameters.AddWithValue("$expired", DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"));
+                expire.Parameters.AddWithValue("$id", preview.Id);
+                await expire.ExecuteNonQueryAsync();
+            }
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                lifecycle.ExecuteCleanupAsync(preview.Id, @"DOMAIN\admin", CancellationToken.None));
+            Assert.True(File.Exists(full));
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Expired_cleanup_preview_can_resume_only_an_already_journaled_deletion()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-cleanup-resume-{Guid.NewGuid():N}");
+        var database = Path.Combine(root, "patchbolt.db");
+        var packages = Path.Combine(root, "packages");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes("interrupted delete content");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var relative = $"sha256/{hash[..2]}/{hash}";
+            var full = Path.Combine(packages, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            await File.WriteAllBytesAsync(full, bytes);
+            File.SetLastWriteTimeUtc(full, DateTime.UtcNow.AddDays(-2));
+
+            var lifecycle = new SqlitePackageRepositoryLifecycleService(database, packages);
+            var preview = await lifecycle.CreateCleanupPreviewAsync(@"DOMAIN\admin", CancellationToken.None);
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var journal = connection.CreateCommand();
+                journal.CommandText = """
+                    INSERT INTO package_repository_cleanup_items
+                        (preview_id, relative_path, kind, state, updated_utc)
+                    VALUES ($preview, $path, 'OrphanedContent', 'Deleting', $now);
+                    UPDATE package_repository_cleanup_previews SET expires_utc = $expired WHERE id = $preview;
+                    """;
+                journal.Parameters.AddWithValue("$preview", preview.Id);
+                journal.Parameters.AddWithValue("$path", relative);
+                journal.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                journal.Parameters.AddWithValue("$expired", DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"));
+                await journal.ExecuteNonQueryAsync();
+            }
+
+            var result = await lifecycle.ExecuteCleanupAsync(preview.Id, @"DOMAIN\admin", CancellationToken.None);
+            Assert.Equal(1, result.DeletedCount);
+            Assert.False(File.Exists(full));
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
 }
