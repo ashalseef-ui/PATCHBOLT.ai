@@ -5,7 +5,10 @@ public sealed record PackageSignerEvidenceValidationResult(
     string Code,
     string Message,
     string? SignerThumbprintSha256,
-    DateTimeOffset CheckedUtc);
+    DateTimeOffset CheckedUtc,
+    string? ArtifactSha256 = null,
+    long? ArtifactSizeBytes = null,
+    string? EvidenceDigestSha256 = null);
 
 public interface IPackageSignerEvidenceValidator
 {
