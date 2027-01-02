@@ -67,6 +67,16 @@ public sealed class WindowsCatalogSignatureIntegrationTests
                         "Catalog promotion must remain fail-closed until a controlled CAB/MSU fixture proves the full catalog binding contract.");
                     Assert.Equal("CatalogAuthenticode", result.SignatureKind);
                     Assert.Equal(0, result.VerifiedSignatureIndex);
+
+                    await File.AppendAllTextAsync(packagePath, "tampered");
+                    var tamperedInfo = new FileInfo(packagePath);
+                    var tamperedHash = await ComputeSha256Async(packagePath);
+                    var tampered = await verifier.VerifyAsync(
+                        new PackageSignatureVerificationRequest(packagePath, ".cab", tamperedHash, tamperedInfo.Length),
+                        CancellationToken.None);
+                    Assert.False(tampered.OperatingSystemTrustValid, tampered.Message);
+                    Assert.Null(tampered.SignerThumbprintSha1);
+                    Assert.Null(tampered.SignerThumbprintSha256);
                     return;
                 }
                 catch (IOException)
