@@ -83,6 +83,9 @@ try {
     $unprotectedSddl = 'O:SYG:SYD:(A;;FA;;;SY)'
     $protectedSddl = 'O:SYG:SYD:P(A;;FA;;;SY)'
     Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $unprotectedSddl -ActualSddl $protectedSddl)) 'DACL protection differences must not be ignored during semantic comparison.'
+    $allowThenDeny = 'O:SYG:SYD:(A;;FA;;;SY)(D;;FA;;;WD)'
+    $denyThenAllow = 'O:SYG:SYD:(D;;FA;;;WD)(A;;FA;;;SY)'
+    Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $allowThenDeny -ActualSddl $denyThenAllow)) 'Reordered allow/deny ACEs must remain a mismatch because ACE order affects access checks.'
 
     # Windows can set the DACL auto-inherited bookkeeping bit during Set-Acl.
     # The ACE inventory must still match; only that metadata bit is normalized.
