@@ -33,7 +33,7 @@ A Robocopy exit code of 4 or higher is treated as failure; codes 4–7 indicate 
 
 ## Restore a backup
 
-Restore is destructive and requires the explicit `-ConfirmRestore` switch. Review the source backup and target path first.
+Restore is destructive and requires the explicit `-ConfirmRestore` switch. Review the source backup and target path first. The optional `-IisTransitionTimeoutSeconds` parameter bounds each IIS stop/start state transition (default 120 seconds; accepted range 1–600). If the requested state is not observed before the timeout, the restore fails closed; before the destructive mirror begins, it attempts to restore the pool's original running state.
 
 ```powershell
 .\scripts\Restore-PatchBolt.ps1 `
@@ -41,6 +41,7 @@ Restore is destructive and requires the explicit `-ConfirmRestore` switch. Revie
   -BackupDirectory 'E:\PatchBolt-Backups\PatchBolt-YYYYMMDD-HHMMSS' `
   -DataDirectory 'D:\ProgramData\PatchBolt.ai' `
   -RollbackRoot 'E:\PatchBolt-Rollback' `
+  -IisTransitionTimeoutSeconds 120 `
   -ConfirmRestore
 ```
 
