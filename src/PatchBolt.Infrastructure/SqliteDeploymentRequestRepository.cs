@@ -8,8 +8,10 @@ namespace PatchBolt.Infrastructure;
 public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestRepository
 {
     private readonly string _connectionString;
+    private readonly IPackageApplicabilityAssessmentService? _applicability;
 
-    public SqliteDeploymentRequestRepository(string databasePath)
+    public SqliteDeploymentRequestRepository(
+        string databasePath, IPackageApplicabilityAssessmentService? applicability = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         _connectionString = new SqliteConnectionStringBuilder
@@ -17,6 +19,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             DataSource = databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared, ForeignKeys = true, DefaultTimeout = 10
         }.ToString();
+        _applicability = applicability;
         SqliteSchemaInitializer.Initialize(databasePath);
     }
 
@@ -31,6 +34,10 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         var targets = input.Targets.Select(x => x.Trim().ToUpperInvariant()).ToArray();
         var updates = input.Updates.Select(x => x.Trim()).ToArray();
         var blockers = new List<string>();
+        // Fetch and append signed source evidence before taking the deployment-request
+        // write lock. The transactional preflight below revalidates the persisted record.
+        if (_applicability is not null)
+            await IngestApplicabilityEvidenceAsync(input.PackageArtifactId, targets, updates, now, cancellationToken);
         string signatureStatus = "Missing";
         string? packageSha256 = null;
         long? packageSizeBytes = null;
@@ -95,6 +102,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         }
 
         var endpointEvidence = new List<string>();
+        var applicabilityEvidence = new List<string>();
         foreach (var hostname in targets)
         {
             string? collectedText = null;
@@ -163,11 +171,41 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                     if (scan.PendingReboot) blockers.Add("PendingReboot:" + hostname);
 
                     var selectedUpdatesPresent = updates.All(selected =>
-                        scan.Updates.Any(observed =>
-                            string.Equals(observed.KnowledgeBase, selected, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(observed.UpdateId, selected, StringComparison.OrdinalIgnoreCase)));
+                        UpdateIdentityRules.IsValid(selected) &&
+                        scan.Updates.Any(observed => observed.UpdateId is not null &&
+                            observed.RevisionNumber is not null &&
+                            string.Equals(observed.UpdateId + ":" + observed.RevisionNumber.Value.ToString(
+                                System.Globalization.CultureInfo.InvariantCulture),
+                                UpdateIdentityRules.Normalize(selected), StringComparison.OrdinalIgnoreCase)));
                     if (!selectedUpdatesPresent)
                         blockers.Add("SelectedUpdateEvidenceMissing:" + hostname);
+
+                    var windowsProduct = scan.OperatingSystem.StartsWith("Microsoft Windows 10 ", StringComparison.Ordinal)
+                        ? "Windows 10"
+                        : scan.OperatingSystem.StartsWith("Microsoft Windows 11 ", StringComparison.Ordinal)
+                            ? "Windows 11" : "";
+                    var endpointProfile = new EndpointApplicabilityProfile(
+                        windowsProduct, scan.Edition, scan.Architecture, scan.Build);
+                    foreach (var selectedUpdate in updates)
+                    {
+                        if (!UpdateIdentityRules.IsValid(selectedUpdate))
+                        {
+                            blockers.Add("UpdateIdentityNotExact:" + hostname + ":" + selectedUpdate);
+                            continue;
+                        }
+                        if (_applicability is null)
+                        {
+                            blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable:" + hostname + ":" + selectedUpdate);
+                            continue;
+                        }
+                        var evaluation = await _applicability.RevalidateAsync(
+                            packageSha256!, selectedUpdate, endpointProfile, now, cancellationToken);
+                        if (evaluation.Assessment.Status != PackageApplicabilityStatus.Applicable)
+                            blockers.Add("PackageApplicability:" + hostname + ":" + selectedUpdate + ":" + evaluation.Assessment.Code);
+                        else
+                            applicabilityEvidence.Add(hostname + "|" + selectedUpdate + "|" +
+                                evaluation.EvidenceId + "|" + evaluation.PayloadSha256);
+                    }
 
                     // Inventory/scan evidence is not a live identity probe. No remote transport is
                     // permitted in this workflow, so identity remains explicitly unverified.
@@ -203,7 +241,8 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
 
         // These are hard blockers until independently verifiable, persisted evidence sources exist.
         // Catalogue observations are never promoted into package trust or applicability evidence.
-        blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable");
+        if (applicabilityEvidence.Count != targets.Length * updates.Length)
+            blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable");
         blockers.Add("PersistedSuccessfulPilotEvidenceUnavailable");
 
         var state = blockers.Count == 0 ? "PendingApproval" : "Blocked";
@@ -228,7 +267,9 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             },
             endpointEvidence,
             endpointScanFreshnessLimitMinutes = 30,
-            trustedOsBuildApplicabilityAvailable = false,
+            applicabilityEvidence,
+            trustedOsBuildApplicabilityAvailable = updates.Length > 0 &&
+                applicabilityEvidence.Count == targets.Length * updates.Length,
             successfulPilotEvidenceAvailable = false,
             evaluatedUtc = now
         });
@@ -290,11 +331,29 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         await using var transaction = connection.BeginTransaction(deferred: false);
         var current = await ReadOneAsync(connection, transaction, id, cancellationToken);
         if (current is null) return null;
+        var now = DateTimeOffset.UtcNow;
+        var applicabilityBlockers = await RevalidateApplicabilityAsync(
+            connection, transaction, current, now, cancellationToken);
+        if (applicabilityBlockers.Count > 0)
+        {
+            await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
+                "Deployment request approval denied",
+                $"Request {id}; applicability revalidation failed; blockers: {string.Join(",", applicabilityBlockers)}.",
+                now, cancellationToken, $"deployment-request:{id}");
+            await transaction.CommitAsync(cancellationToken);
+            throw new InvalidOperationException("Applicability evidence revalidation failed: " +
+                string.Join(",", applicabilityBlockers));
+        }
         if (!DeploymentRequestRules.CanApprove(current.Blockers, current.RequestedBy, actor) ||
             current.State != "PendingApproval")
+        {
+            await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
+                "Deployment request approval denied",
+                $"Request {id}; approval policy denied the transition; state: {current.State}.",
+                now, cancellationToken, $"deployment-request:{id}");
+            await transaction.CommitAsync(cancellationToken);
             throw new InvalidOperationException("Approval is blocked because one or more required evidence gates are missing, or self-approval was attempted.");
-
-        var now = DateTimeOffset.UtcNow;
+        }
         await using var update = connection.CreateCommand();
         update.Transaction = transaction;
         update.CommandText = """
@@ -344,6 +403,182 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             "Deployment request rejected", $"Request {id}; reason: {reason.Trim()}.", now, cancellationToken, $"deployment-request:{id}");
         await transaction.CommitAsync(cancellationToken);
         return current with { State = "Rejected", ReviewedBy = actor.Trim(), ReviewedUtc = now, ReviewReason = reason.Trim() };
+    }
+
+    private async Task IngestApplicabilityEvidenceAsync(
+        string packageArtifactId, IReadOnlyList<string> targets, IReadOnlyList<string> updates,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        string? packageHash;
+        await using (var connection = new SqliteConnection(_connectionString))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using var package = connection.CreateCommand();
+            package.CommandText = "SELECT sha256 FROM package_artifacts WHERE id = $id;";
+            package.Parameters.AddWithValue("$id", packageArtifactId);
+            packageHash = await package.ExecuteScalarAsync(cancellationToken) as string;
+        }
+        if (!PackageArtifactRules.IsValidSha256(packageHash)) return;
+
+        foreach (var hostname in targets)
+        {
+            string? resultJson = null;
+            string? collectedText = null;
+            await using (var connection = new SqliteConnection(_connectionString))
+            {
+                await connection.OpenAsync(cancellationToken);
+                await using var scanCommand = connection.CreateCommand();
+                scanCommand.CommandText = """
+                    SELECT scan.result_json, scan.collected_utc
+                    FROM endpoint_scan_results scan
+                    JOIN endpoint_identity_baselines baseline
+                      ON baseline.id = scan.identity_baseline_id
+                     AND baseline.hostname = scan.hostname COLLATE NOCASE
+                     AND baseline.ad_object_guid = scan.ad_object_guid
+                     AND baseline.lifecycle_state = 'Current'
+                    JOIN devices device
+                      ON device.hostname = scan.hostname COLLATE NOCASE
+                     AND device.object_guid = scan.ad_object_guid
+                     AND device.identity_status = 'AD identity matched'
+                    WHERE scan.hostname = $hostname COLLATE NOCASE
+                      AND scan.collected_utc >= $minimum AND scan.collected_utc <= $maximum
+                    ORDER BY scan.collected_utc DESC LIMIT 1;
+                    """;
+                scanCommand.Parameters.AddWithValue("$hostname", hostname);
+                scanCommand.Parameters.AddWithValue("$minimum", now.AddMinutes(-30).ToString("O"));
+                scanCommand.Parameters.AddWithValue("$maximum", now.AddMinutes(2).ToString("O"));
+                await using var reader = await scanCommand.ExecuteReaderAsync(cancellationToken);
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    resultJson = reader.GetString(0);
+                    collectedText = reader.GetString(1);
+                }
+            }
+            if (resultJson is null ||
+                !DateTimeOffset.TryParse(collectedText, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var collected) ||
+                now - collected > TimeSpan.FromMinutes(30) || collected > now.AddMinutes(2))
+                continue;
+
+            EndpointScanResult scan;
+            try { scan = EndpointScanResultParser.Parse(resultJson); }
+            catch (Exception exception) when (exception is FormatException or InvalidOperationException) { continue; }
+            var product = scan.OperatingSystem.StartsWith("Microsoft Windows 10 ", StringComparison.Ordinal)
+                ? "Windows 10"
+                : scan.OperatingSystem.StartsWith("Microsoft Windows 11 ", StringComparison.Ordinal)
+                    ? "Windows 11" : "";
+            var profile = new EndpointApplicabilityProfile(product, scan.Edition, scan.Architecture, scan.Build);
+            foreach (var update in updates)
+            {
+                if (!UpdateIdentityRules.IsValid(update)) continue;
+                await _applicability!.EvaluateAndPersistAsync(
+                    packageHash, update, profile, now, cancellationToken);
+            }
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> RevalidateApplicabilityAsync(
+        SqliteConnection connection, SqliteTransaction transaction,
+        DeploymentRequestRecord request, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var blockers = new List<string>();
+        if (_applicability is null)
+        {
+            blockers.Add("ApplicabilityEvidenceProviderUnavailable");
+            return blockers;
+        }
+
+        string? packageHash = null;
+        await using (var package = connection.CreateCommand())
+        {
+            package.Transaction = transaction;
+            package.CommandText = "SELECT sha256 FROM package_artifacts WHERE id = $id;";
+            package.Parameters.AddWithValue("$id", request.PackageArtifactId);
+            packageHash = await package.ExecuteScalarAsync(cancellationToken) as string;
+        }
+        if (!PackageArtifactRules.IsValidSha256(packageHash))
+        {
+            blockers.Add("PackageHashInvalid");
+            return blockers;
+        }
+
+        foreach (var hostname in request.Targets)
+        {
+            string? resultJson = null;
+            string? collectedText = null;
+            await using (var scanCommand = connection.CreateCommand())
+            {
+                scanCommand.Transaction = transaction;
+                scanCommand.CommandText = """
+                    SELECT scan.result_json, scan.collected_utc
+                    FROM endpoint_scan_results scan
+                    JOIN endpoint_identity_baselines baseline
+                      ON baseline.id = scan.identity_baseline_id
+                     AND baseline.hostname = scan.hostname COLLATE NOCASE
+                     AND baseline.ad_object_guid = scan.ad_object_guid
+                     AND baseline.lifecycle_state = 'Current'
+                    JOIN devices device
+                      ON device.hostname = scan.hostname COLLATE NOCASE
+                     AND device.object_guid = scan.ad_object_guid
+                     AND device.identity_status = 'AD identity matched'
+                    WHERE scan.hostname = $hostname COLLATE NOCASE
+                    ORDER BY scan.collected_utc DESC LIMIT 1;
+                    """;
+                scanCommand.Parameters.AddWithValue("$hostname", hostname);
+                await using var reader = await scanCommand.ExecuteReaderAsync(cancellationToken);
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    resultJson = reader.GetString(0);
+                    collectedText = reader.GetString(1);
+                }
+            }
+            if (resultJson is null || !DateTimeOffset.TryParse(collectedText,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var collected) ||
+                now - collected > TimeSpan.FromMinutes(30) || collected > now.AddMinutes(2))
+            {
+                blockers.Add("EndpointScanStaleOrMissing:" + hostname);
+                continue;
+            }
+
+            EndpointScanResult scan;
+            try { scan = EndpointScanResultParser.Parse(resultJson); }
+            catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+            {
+                blockers.Add("EndpointScanEvidenceInvalid:" + hostname);
+                continue;
+            }
+
+            var product = scan.OperatingSystem.StartsWith("Microsoft Windows 10 ", StringComparison.Ordinal)
+                ? "Windows 10"
+                : scan.OperatingSystem.StartsWith("Microsoft Windows 11 ", StringComparison.Ordinal)
+                    ? "Windows 11" : "";
+            var profile = new EndpointApplicabilityProfile(product, scan.Edition, scan.Architecture, scan.Build);
+            foreach (var update in request.Updates)
+            {
+                if (!UpdateIdentityRules.IsValid(update))
+                {
+                    blockers.Add("UpdateIdentityNotExact:" + hostname + ":" + update);
+                    continue;
+                }
+                var exactScanIdentity = scan.Updates.Any(observed => observed.UpdateId is not null &&
+                    observed.RevisionNumber is not null &&
+                    string.Equals(observed.UpdateId + ":" + observed.RevisionNumber.Value.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture),
+                        UpdateIdentityRules.Normalize(update), StringComparison.OrdinalIgnoreCase));
+                if (!exactScanIdentity)
+                {
+                    blockers.Add("SelectedUpdateEvidenceMissing:" + hostname + ":" + update);
+                    continue;
+                }
+                var evaluation = await _applicability.RevalidateAsync(
+                    packageHash, update, profile, now, cancellationToken);
+                if (evaluation.Assessment.Status != PackageApplicabilityStatus.Applicable)
+                    blockers.Add("PackageApplicabilityRevalidation:" + hostname + ":" + update + ":" +
+                        evaluation.Assessment.Code);
+            }
+        }
+        return blockers;
     }
 
     private static async Task<DeploymentRequestRecord?> ReadOneAsync(

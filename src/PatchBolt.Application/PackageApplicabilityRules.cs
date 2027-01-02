@@ -48,6 +48,11 @@ public sealed class ValidatedPackageApplicabilityEvidence
     public int MaximumBuild { get; }
     public string SourceReference { get; }
     public DateTimeOffset RetrievedUtc { get; }
+    public string SourceId { get; init; } = "";
+    public string EvidenceId { get; init; } = "";
+    public DateTimeOffset ExpiresUtc { get; init; } = DateTimeOffset.MaxValue;
+    public string SourceKeyId { get; init; } = "";
+    public string PayloadSha256 { get; init; } = "";
 }
 
 public enum PackageApplicabilityStatus
@@ -103,8 +108,8 @@ public static class PackageApplicabilityRules
             return Block("ApplicabilityEvidenceInvalid", "Applicability evidence is incomplete or has invalid provenance metadata.");
         if (evidence.RetrievedUtc > nowUtc + MaximumFutureClockSkew)
             return Block("ApplicabilityEvidenceTimestampInvalid", "Applicability evidence has a future retrieval timestamp.");
-        if (nowUtc - evidence.RetrievedUtc > maximumEvidenceAge)
-            return Block("ApplicabilityEvidenceStale", "Applicability evidence is older than the configured freshness limit.");
+        if (nowUtc - evidence.RetrievedUtc > maximumEvidenceAge || evidence.ExpiresUtc <= nowUtc)
+            return Block("ApplicabilityEvidenceStale", "Applicability evidence is older than the configured freshness limit or has expired.");
 
         if (!string.Equals(packageSha256, evidence.PackageSha256, StringComparison.OrdinalIgnoreCase))
             return NotApplicable("PackageEvidenceMismatch", "Applicability evidence is for a different package hash.");

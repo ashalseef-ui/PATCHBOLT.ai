@@ -768,6 +768,47 @@ public static class SqliteSchemaInitializer
                 cleanupJournal.ExecuteNonQuery();
             }
 
+            {
+                using var applicabilityEvidence = connection.CreateCommand();
+                applicabilityEvidence.Transaction = transaction;
+                applicabilityEvidence.CommandText = """
+                    CREATE TABLE IF NOT EXISTS package_applicability_evidence (
+                        evidence_id TEXT PRIMARY KEY,
+                        package_sha256 TEXT NOT NULL CHECK (length(package_sha256) = 64),
+                        update_identity TEXT NOT NULL,
+                        key_id TEXT NOT NULL,
+                        payload_base64 TEXT NOT NULL,
+                        signature_base64 TEXT NOT NULL,
+                        retrieved_from TEXT NOT NULL,
+                        payload_sha256 TEXT NOT NULL CHECK (length(payload_sha256) = 64),
+                        record_hmac TEXT NOT NULL CHECK (length(record_hmac) = 64),
+                        retrieved_utc TEXT NOT NULL,
+                        expires_utc TEXT NOT NULL,
+                        UNIQUE(evidence_id, package_sha256, update_identity)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_package_applicability_lookup
+                    ON package_applicability_evidence(package_sha256, update_identity, retrieved_utc DESC);
+
+                    CREATE TRIGGER IF NOT EXISTS trg_package_applicability_evidence_no_update
+                    BEFORE UPDATE ON package_applicability_evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'package applicability evidence is append-only');
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_package_applicability_evidence_no_delete
+                    BEFORE DELETE ON package_applicability_evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'package applicability evidence is append-only');
+                    END;
+
+                    INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
+                    VALUES (24, $applied);
+                    """;
+                applicabilityEvidence.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                applicabilityEvidence.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
