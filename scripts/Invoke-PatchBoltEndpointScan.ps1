@@ -19,14 +19,18 @@ function Get-UpdatePolicySnapshot {
     # cannot be inspected, fail the scan instead of reporting an unknown state as safe.
     $startValue = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\wuauserv' -ErrorAction Stop).Start
 
-    $identityName = 'unknown'
-    $elevated = $false
-    try {
-        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-        $identityName = $identity.Name
-        $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-        $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    } catch { }
+    # Execution identity is part of the scan evidence. Do not emit a successful
+    # policy snapshot with a guessed identity or elevation state.
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    if ($null -eq $identity -or [string]::IsNullOrWhiteSpace($identity.Name)) {
+        throw 'Windows execution identity could not be established.'
+    }
+    $identityName = $identity.Name
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $elevated) {
+        throw 'Endpoint scan is not running with an elevated Windows token.'
+    }
 
     $useWsus = ($null -ne $au -and $null -ne $au.UseWUServer -and [int]$au.UseWUServer -eq 1)
     $accessDisabled = ($null -ne $wu -and $null -ne $wu.DisableWindowsUpdateAccess -and [int]$wu.DisableWindowsUpdateAccess -eq 1)
