@@ -209,4 +209,4 @@ function Set-PBSecurityDescriptors {
         }
     }
 }
-Export-ModuleMember -Function Get-PBTreeInventory,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors,Assert-PBTreeInventoriesEqual
+Export-ModuleMember -Function Get-PBTreeInventory,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors,Assert-PBTreeInventoriesEqual,Test-PBSecurityDescriptorEquivalent
