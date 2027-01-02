@@ -144,3 +144,33 @@ Observed evidence:
 - The current production-readiness register on main reports 0/8 production gates passed. This audit does not change that score.
 - **Recommendation: do not merge or deploy.** Continue on isolated workstream branches, close RB-01 and RB-05 first, then perform the combined integration and independent review.
 
+## 9. Addendum — live branch and CI revalidation (2027-01-02)
+
+This addendum supersedes the head-SHA and CI-status snapshots above where they differ. Historical findings and release blockers remain in force unless explicitly closed here.
+
+### 9.1 Current pull-request heads
+
+| Workstream | PR | Current observed head | Draft / state | Latest exact-head CI |
+|---|---:|---|---|---|
+| PB-ASG-001 signer binding | #18 | `7ccb18371cf9e4cb341b60273edb5c7d2f0b2f5c` | Draft / open | No run returned for this exact head at recheck; earlier run #1129 was on a preceding head and is not evidence for this SHA |
+| PB-ASG-002 applicability | #13 | `5636f7eb5749eb0e0c4fee8d1e0ab704f67d7d3f` | Ready for review / open | Run #1130 (`53307705396`) completed successfully on this exact head |
+| PB-ASG-003 manual job management | #14 | `051ab250517f40c987c4fbafc4b7a7eddb848710` | Draft / open | Run #1061 (`53306637592`) completed successfully on this exact head |
+| PB-REL-001 backup/restore | #19 | `c51d52bc3c57082d5fb8382be5b65af31cf1538b` | Draft / open | Run #1140 (`53307970052`) was in progress at recheck; do not infer success |
+| PB-ARCH-001 integration register | #17 | `ad0f75e9130ad1c21f7c85fdac6a6a21b29bf4dc` | Draft / open | Run #1043 (`53306385942`) completed successfully on this exact head |
+
+### 9.2 Migration collision — remains open
+
+The earlier collision finding is **not closed**. PR #13 and PR #18 still originate from independently developed schema changes that both claim migration version 24 for different evidence tables. The missing-brace compile issue previously observed on intermediate heads is no longer present in the latest PR #13 head; PR #13's exact-head CI run #1130 passed. PR #18 has advanced again since its prior CI run, and no exact-head CI result was returned for its current SHA.
+
+Do not merge either branch into the other or into `main` until migration ownership and ordering are resolved. Required proof remains: both migration application orders, populated-v23 upgrade, already-v24 upgrade with the other evidence table absent, and repeat-startup idempotency. A green PR #13 CI run alone does not test the combined migration sequence.
+
+### 9.3 Current delivery decision
+
+- PR #13: exact-head CI is green, but authoritative source/key provisioning and independent security review remain release blockers.
+- PR #18: draft remains fail-closed; exact-head CI evidence is missing at this recheck. Signer-to-exact-artifact association and evidence authenticity remain unaccepted.
+- PR #14: exact-head CI is green; independent review remains outstanding. Its UI reports persisted manual job state only and does not execute endpoint work.
+- PR #19: latest exact-head CI was still running at recheck; controlled Windows Server/IIS recovery evidence and independent review remain outstanding.
+- PR #17: remains a draft integration register, not an integrated candidate. No combined branch has been built or tested.
+- No PR was merged, `main` was not changed, and no endpoint execution or deployment was authorized by this audit.
+
+**Recommendation remains: do not merge or deploy.** Obtain exact-head CI for PR #18, close the shared migration design with both-order regression tests, and retain independent review and operational recovery gates.
