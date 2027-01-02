@@ -2,7 +2,7 @@ name: .NET build and test
 
 on:
   push:
-    branches: [ main, hardening/package-cleanup-recovery ]
+    branches: [ main, hardening/package-cleanup-recovery, reliability/enterprise-backup-restore-integrity ]
   pull_request:
     branches: [ main ]
 
@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           $errors = @()
-          Get-ChildItem .\scripts\*.ps1 | ForEach-Object {
+          Get-ChildItem .\scripts\*.ps1, .\scripts\*.psm1 | ForEach-Object {
             $tokens = $null
             $parseErrors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
@@ -46,6 +46,9 @@ jobs:
       - name: Test PowerShell path safety
         shell: pwsh
         run: ./tests/PowerShell/Test-PathSafety.ps1
+      - name: Test PowerShell backup integrity
+        shell: pwsh
+        run: ./tests/PowerShell/Test-BackupIntegrity.ps1
       - name: Build
         run: dotnet build .\PatchBolt.ai.sln --configuration Release --no-restore
       - name: Test
