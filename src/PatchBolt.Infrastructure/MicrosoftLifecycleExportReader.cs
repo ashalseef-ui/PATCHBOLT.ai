@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.RegularExpressions;
 using ExcelDataReader;
 
@@ -38,6 +39,7 @@ public static class MicrosoftLifecycleExportReader
     public static MicrosoftLifecycleWorkbook Read(Stream workbookStream)
     {
         ArgumentNullException.ThrowIfNull(workbookStream);
+        XlsxArchiveSafetyValidator.Validate(workbookStream);
         using var reader = ExcelReaderFactory.CreateReader(workbookStream);
         var headers = ReadHeaders(reader);
         var rows = new List<MicrosoftLifecycleRecord>();
@@ -209,5 +211,65 @@ public static class MicrosoftLifecycleExportReader
             return DateOnly.FromDateTime(parsedDateTime);
 
         throw new InvalidDataException($"Invalid date '{text}' in '{name}' at source row {rowNumber + 1}.");
+    }
+}
+
+
+internal static class XlsxArchiveSafetyValidator
+{
+    private const int MaximumEntryCount = 512;
+    private const long MaximumExpandedBytes = 64L * 1024 * 1024;
+    private const long MaximumEntryBytes = 32L * 1024 * 1024;
+
+    public static void Validate(Stream stream)
+    {
+        if (!stream.CanSeek)
+            throw new InvalidDataException("The XLSX workbook stream must be seekable for bounded archive validation.");
+
+        stream.Position = 0;
+        try
+        {
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            if (archive.Entries.Count == 0 || archive.Entries.Count > MaximumEntryCount)
+                throw new InvalidDataException("The XLSX archive contains an unsafe number of ZIP entries.");
+
+            long expandedBytes = 0;
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hasContentTypes = false;
+            var hasWorkbook = false;
+
+            foreach (var entry in archive.Entries)
+            {
+                if (string.IsNullOrWhiteSpace(entry.FullName) || !names.Add(entry.FullName))
+                    throw new InvalidDataException("The XLSX archive contains an empty or duplicate ZIP entry name.");
+
+                if (entry.Length < 0 || entry.CompressedLength < 0 ||
+                    entry.Length > MaximumEntryBytes ||
+                    entry.Length > MaximumExpandedBytes - expandedBytes)
+                    throw new InvalidDataException("The XLSX archive exceeds the expanded-size safety limits.");
+
+                if (entry.Length > 0 && entry.CompressedLength == 0)
+                    throw new InvalidDataException("The XLSX archive contains an invalid compressed entry.");
+
+                expandedBytes += entry.Length;
+                hasContentTypes |= string.Equals(entry.FullName, "[Content_Types].xml", StringComparison.Ordinal);
+                hasWorkbook |= string.Equals(entry.FullName, "xl/workbook.xml", StringComparison.Ordinal);
+            }
+
+            if (!hasContentTypes || !hasWorkbook)
+                throw new InvalidDataException("The uploaded file is not a valid XLSX workbook package.");
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (IOException ex)
+        {
+            throw new InvalidDataException("The XLSX archive could not be safely inspected.", ex);
+        }
+        finally
+        {
+            stream.Position = 0;
+        }
     }
 }
