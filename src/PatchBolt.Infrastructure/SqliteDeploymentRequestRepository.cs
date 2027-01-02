@@ -8,8 +8,10 @@ namespace PatchBolt.Infrastructure;
 public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestRepository
 {
     private readonly string _connectionString;
+    private readonly IPackageApplicabilityAssessmentService? _applicability;
 
-    public SqliteDeploymentRequestRepository(string databasePath)
+    public SqliteDeploymentRequestRepository(
+        string databasePath, IPackageApplicabilityAssessmentService? applicability = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         _connectionString = new SqliteConnectionStringBuilder
@@ -17,6 +19,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             DataSource = databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared, ForeignKeys = true, DefaultTimeout = 10
         }.ToString();
+        _applicability = applicability;
         SqliteSchemaInitializer.Initialize(databasePath);
     }
 
@@ -95,6 +98,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         }
 
         var endpointEvidence = new List<string>();
+        var applicabilityEvidence = new List<string>();
         foreach (var hostname in targets)
         {
             string? collectedText = null;
@@ -163,11 +167,41 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                     if (scan.PendingReboot) blockers.Add("PendingReboot:" + hostname);
 
                     var selectedUpdatesPresent = updates.All(selected =>
-                        scan.Updates.Any(observed =>
-                            string.Equals(observed.KnowledgeBase, selected, StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(observed.UpdateId, selected, StringComparison.OrdinalIgnoreCase)));
+                        UpdateIdentityRules.IsValid(selected) &&
+                        scan.Updates.Any(observed => observed.UpdateId is not null &&
+                            observed.RevisionNumber is not null &&
+                            string.Equals(observed.UpdateId + ":" + observed.RevisionNumber.Value.ToString(
+                                System.Globalization.CultureInfo.InvariantCulture),
+                                UpdateIdentityRules.Normalize(selected), StringComparison.Ordinal)));
                     if (!selectedUpdatesPresent)
                         blockers.Add("SelectedUpdateEvidenceMissing:" + hostname);
+
+                    var windowsProduct = scan.OperatingSystem.StartsWith("Microsoft Windows 10 ", StringComparison.Ordinal)
+                        ? "Windows 10"
+                        : scan.OperatingSystem.StartsWith("Microsoft Windows 11 ", StringComparison.Ordinal)
+                            ? "Windows 11" : "";
+                    var endpointProfile = new EndpointApplicabilityProfile(
+                        windowsProduct, scan.Edition, scan.Architecture, scan.Build);
+                    foreach (var selectedUpdate in updates)
+                    {
+                        if (!UpdateIdentityRules.IsValid(selectedUpdate))
+                        {
+                            blockers.Add("UpdateIdentityNotExact:" + hostname + ":" + selectedUpdate);
+                            continue;
+                        }
+                        if (_applicability is null)
+                        {
+                            blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable:" + hostname + ":" + selectedUpdate);
+                            continue;
+                        }
+                        var evaluation = await _applicability.EvaluateAndPersistAsync(
+                            packageSha256!, selectedUpdate, endpointProfile, now, cancellationToken);
+                        if (evaluation.Assessment.Status != PackageApplicabilityStatus.Applicable)
+                            blockers.Add("PackageApplicability:" + hostname + ":" + selectedUpdate + ":" + evaluation.Assessment.Code);
+                        else
+                            applicabilityEvidence.Add(hostname + "|" + selectedUpdate + "|" +
+                                evaluation.EvidenceId + "|" + evaluation.PayloadSha256);
+                    }
 
                     // Inventory/scan evidence is not a live identity probe. No remote transport is
                     // permitted in this workflow, so identity remains explicitly unverified.
@@ -203,7 +237,6 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
 
         // These are hard blockers until independently verifiable, persisted evidence sources exist.
         // Catalogue observations are never promoted into package trust or applicability evidence.
-        blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable");
         blockers.Add("PersistedSuccessfulPilotEvidenceUnavailable");
 
         var state = blockers.Count == 0 ? "PendingApproval" : "Blocked";
@@ -228,7 +261,9 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             },
             endpointEvidence,
             endpointScanFreshnessLimitMinutes = 30,
-            trustedOsBuildApplicabilityAvailable = false,
+            applicabilityEvidence,
+            trustedOsBuildApplicabilityAvailable = updates.Length > 0 &&
+                applicabilityEvidence.Count == targets.Length * updates.Length,
             successfulPilotEvidenceAvailable = false,
             evaluatedUtc = now
         });
