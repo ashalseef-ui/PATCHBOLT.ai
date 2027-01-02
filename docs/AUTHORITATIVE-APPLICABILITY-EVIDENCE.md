@@ -37,7 +37,9 @@ The provider requests `packageSha256`, `updateIdentity`, `windowsProduct`, `edit
 - `MinimumBuild`, `MaximumBuild`
 - `RetrievedUtc`, `ExpiresUtc`
 
-The public key must be provisioned out-of-band only after an administrator independently validates the source owner's identity and confirms the key fingerprint through an authenticated vendor channel. The HMAC key must be a separate randomly generated secret of at least 256 bits, held in protected deployment configuration/secret storage and never in SQLite, source control, the signed payload or logs. Rotate it only with an explicit controlled migration/rehash plan; losing it causes persisted evidence verification to fail closed.
+The public key must be provisioned out-of-band only after an administrator independently validates the source owner's identity and confirms the key fingerprint through an authenticated vendor channel. The HMAC key must be a separate randomly generated secret of at least 256 bits, held in protected deployment configuration/secret storage and never in SQLite, source control, the signed payload or logs.
+
+**HMAC key rotation is not implemented.** The current store accepts one configured integrity key and verifies historical rows with that key. Do not replace it in place on a live database: doing so makes existing records fail integrity verification and blocks applicability. A future rotation feature must provide an explicit key-version field, old/new key verification during a bounded migration, transactional re-HMAC of every retained record, backup/recovery procedures, and tests for interrupted rotation and lost-key recovery. Until that work exists, treat key replacement as an offline maintenance/migration requiring a tested backup and restore plan; production use remains disabled.
 
 **No vendor/source is declared authoritative by this repository change.** The adapter provides a cryptographically pinned trust path, but the production source ID, signing key and source endpoint must be independently verified and configured before any evidence can validate. Do not use a public key copied from an unverified feed, a catalogue row, a title, or this repository.
 
@@ -48,6 +50,30 @@ Migration 24 creates `package_applicability_evidence`. Evidence rows are append-
 The store inspects the full history for the exact package/update and endpoint product/edition/architecture profile. Different endpoint profiles have separate signed evidence records; contradictory records for the same exact profile block applicability rather than silently selecting/replacing a row. A changed applicability claim can supersede the immediately prior record only when the new source-signed document explicitly names that prior EvidenceId; the full chain remains stored and checked. Malformed, stale, future-dated, missing, tampered or mismatched evidence returns a stable blocked/not-applicable reason code.
 
 Administrator review notes use the existing append-only deployment review repository. They can record the ambiguity, rationale and suggested next action; they cannot change evidence, clear a blocker, promote package trust or authorize deployment.
+
+## Transport and verification coverage
+
+The web host configures a 30-second timeout and disables automatic HTTP redirects for the evidence client. The provider rejects a response whose final request URI is outside the configured HTTPS host, port and path-segment prefix, bounds the envelope to 384 KiB, and reads the response with cancellation support. Provider request tests assert the exact package hash, UpdateID/revision and endpoint profile query values and reject off-prefix response origins and sibling paths. These tests exercise the provider boundary; they do not prove the behavior of an external production service or its network infrastructure.
+
+The current test coverage includes exact package hash and update identity mismatch, product/edition/architecture/build mismatch, expiry and future timestamps, invalid key/signature/source provenance, source path-prefix boundaries, payload tampering, append-only triggers, conflicting history, explicit supersession, separate endpoint profiles, and request-time persistence followed by approval-path revalidation.
+
+| Requirement | Current coverage / status |
+|---|---|
+| Exact package SHA-256 and UpdateID/revision binding | Validator tests; mismatch cases |
+| Windows product, edition, architecture and build | Profile mismatch theory tests |
+| Signature, provenance and freshness | Invalid signature/key/source and stale/future tests |
+| Evidence tampering and append-only persistence | SQLite trigger and HMAC tampering test |
+| Conflicting and superseded history | Conflict and explicit supersession tests |
+| Request-time persistence and approval revalidation | Assessment service test and deployment approval path |
+| Provider request binding and response origin/path boundary | Provider tests |
+| Provider timeout | Runtime maps the configured HttpClient timeout to a blocked result; dedicated deterministic timeout test still required |
+| Concurrent approval | SQLite immediate transaction and conditional state update; dedicated concurrent-approval test still required |
+| Endpoint profile change | Revalidation reads the latest stored scan profile; dedicated approval-time profile-change test still required |
+| HMAC key rotation/recovery | Not implemented; see Trust configuration |
+| Existing database migration | Migration 24 and schema/readiness tests; a dedicated populated version-23 upgrade regression test remains required |
+| Microsoft source identity and production signing-key provenance | Not established; requires independent vendor verification and a Microsoft-specific source adapter |
+
+Approval denials caused by applicability revalidation or approval-policy/state checks are written to the central audit log in the same SQLite transaction before the denial is returned. This audit event records the request resource and reason codes, not secrets or signed payloads.
 
 ## Microsoft source context
 
