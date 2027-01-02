@@ -35,6 +35,7 @@ function global:Set-Acl {
 $global:PatchBoltFakePoolState = 'Started'
 Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1
 Assert-True ($global:PatchBoltFakePoolState -eq 'Stopped') 'IIS stop transition must wait for and confirm Stopped state.'
+$global:PatchBoltFakePoolState = 'Started'
 $global:PatchBoltFakeStopFailure = $true
 Assert-Throws { Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1 } 'IIS stop command failure must be surfaced.'
 $global:PatchBoltFakeStopFailure = $false
