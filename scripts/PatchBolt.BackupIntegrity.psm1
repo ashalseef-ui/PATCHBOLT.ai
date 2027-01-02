@@ -71,6 +71,7 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 public static class PatchBoltAuditFileAppender
@@ -96,6 +97,10 @@ public static class PatchBoltAuditFileAppender
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(
         SafeFileHandle handle, out BY_HANDLE_FILE_INFORMATION info);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandle(
+        SafeFileHandle handle, StringBuilder path, uint pathLength, uint flags);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetFilePointerEx(
@@ -125,6 +130,22 @@ public static class PatchBoltAuditFileAppender
                 throw new IOException("Audit destination may not be a reparse point.");
             if ((info.FileAttributes & 0x00000010u) != 0)
                 throw new IOException("Audit destination must be a regular file.");
+
+            // Verify the path resolved by the opened handle, not only the path
+            // checked before open. This detects parent-directory redirection
+            // or a final-component reparse target before any audit bytes are written.
+            StringBuilder resolved = new StringBuilder(32768);
+            uint resolvedLength = GetFinalPathNameByHandle(handle, resolved, (uint)resolved.Capacity, 0);
+            if (resolvedLength == 0 || resolvedLength >= resolved.Capacity)
+                throw new IOException("Could not verify the resolved audit destination.", new Win32Exception(Marshal.GetLastWin32Error()));
+            string resolvedPath = resolved.ToString();
+            if (resolvedPath.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+                resolvedPath = @"\\" + resolvedPath.Substring(8);
+            else if (resolvedPath.StartsWith(@"\\?\", StringComparison.OrdinalIgnoreCase))
+                resolvedPath = resolvedPath.Substring(4);
+            string expectedPath = Path.GetFullPath(path);
+            if (!string.Equals(Path.GetFullPath(resolvedPath), expectedPath, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Audit destination resolved through a reparse point or unexpected path.");
 
             long position;
             if (!SetFilePointerEx(handle, 0L, out position, 2u))
