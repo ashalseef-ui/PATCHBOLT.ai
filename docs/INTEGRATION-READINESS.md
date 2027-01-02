@@ -277,3 +277,19 @@ The remaining PR #18 gates are exact-head CI completion, controlled catalog fixt
 - PR #17 register head `e55180322b5ac1740a760bb2b9c8e9d4764c67c4`: exact-head run #1222 (`53312155238`) is in progress. The previous #1176 success is for the preceding head and is not a substitute.
 
 No independent reviews were present for PR #19 or PR #20 at this observation. All affected PRs remain draft. Continue to require independent review, combined migration testing, and operational recovery evidence before acceptance.
+
+
+### 10.11 PR #21 combined applicability + manual-job validation
+
+A new isolated integration check is available in PR #21: [PB-ASG-002 + PB-ASG-003 combined validation](https://github.com/ashalseef-ui/PATCHBOLT.ai/pull/21).
+
+- Exact head: `e5fe2124ca91e09276b986081d04b7a10591679d`.
+- Exact-head CI run #1210 (`53311150449`) passed: 538/538 Application tests and 68/68 Web tests; build, JavaScript syntax, PowerShell syntax and path-safety checks passed.
+- Composition is based on PR #14 head `051ab250517f40c987c4fbafc4b7a7eddb848710`, with PR #13 changes overlaid and the shared `wwwroot/index.html` manually composed.
+- This is meaningful combined validation for PR #13 + #14 only. It excludes PR #18/#20 signer evidence and migration work and PR #19 backup/restore. It is not the full integration candidate and has no independent review recorded.
+
+### 10.12 Corrections to migration and latest-head claims
+
+PR #20 exact-head run #1219 passed on `611da57e09b80196c48ff1c032d3bb3a5a295853` (509 Application + 57 Web tests), but the v25 fixture branches are shadowed by preceding pattern matches and therefore do not actually construct v25 states. The issue is documented in PR comment #8309282507. Treat v25 migration-order coverage as **not yet demonstrated** despite the green CI result.
+
+PR #19 advanced to `b1aa3fcfef184e4e6004de50df7a978a683578c7`; run #1224 is in progress on that head. PR #18 remains at `f6a0596e5c31d41f8ac6139ff14ad0b739494887`; run #1220 is in progress. PR #17 register head `c836a1b81d49d5389cd7ae3c431232c7fc151d39`; run #1225 is in progress. Previous successful runs do not validate these later heads.
