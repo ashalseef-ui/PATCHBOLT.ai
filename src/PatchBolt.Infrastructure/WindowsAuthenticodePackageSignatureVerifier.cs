@@ -543,7 +543,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         GetProviderCertificateDelegate getProviderCertificate)
     {
         // Keep the native module loaded for the lifetime of the delegates.
-        private readonly IntPtr _libraryHandle = libraryHandle;
+        public IntPtr LibraryHandle { get; } = libraryHandle;
         public IntPtr GetProviderData(IntPtr stateData) => getProviderData(stateData);
         public IntPtr GetSignerFromChain(IntPtr providerData, uint index, bool counterSigner, uint counterIndex) =>
             getProviderSigner(providerData, index, counterSigner, counterIndex);
