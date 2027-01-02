@@ -296,7 +296,7 @@ public sealed class SqliteSchemaInitializerTests
 
 
     [Fact]
-    public void Version_24_database_still_creates_applicability_evidence_after_signer_migration()
+    public void Version_25_database_still_creates_applicability_evidence_after_signer_migration()
     {
         var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v24-applicability-{Guid.NewGuid():N}.db");
         try
@@ -310,7 +310,7 @@ public sealed class SqliteSchemaInitializerTests
                 using var command = connection.CreateCommand();
                 command.CommandText = """
                     CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_utc TEXT NOT NULL);
-                    INSERT INTO schema_migrations(version, applied_utc) VALUES (24, '2027-01-02T00:00:00Z');
+                    INSERT INTO schema_migrations(version, applied_utc) VALUES (25, '2027-01-02T00:00:00Z');
                     """;
                 command.ExecuteNonQuery();
             }
@@ -336,7 +336,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(1));
             Assert.Equal(1, reader.GetInt32(2));
             Assert.Equal(1, reader.GetInt32(3));
-            Assert.Equal(24, reader.GetInt32(4));
+            Assert.Equal(25, reader.GetInt32(4));
         }
         finally
         {
