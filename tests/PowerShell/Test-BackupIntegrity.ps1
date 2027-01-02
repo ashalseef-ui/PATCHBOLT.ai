@@ -156,6 +156,17 @@ try {
     $denyThenAllow = 'O:SYG:SYD:(D;;FA;;;WD)(A;;FA;;;SY)'
     Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $allowThenDeny -ActualSddl $denyThenAllow)) 'Reordered allow/deny ACEs must remain a mismatch because ACE order affects access checks.'
 
+    $saclFirst = 'O:SYG:SYD:(A;;FA;;;SY)S:(AU;SAFA;FA;;;WD)(AU;SAFA;FR;;;WD)'
+    $saclReversed = 'O:SYG:SYD:(A;;FA;;;SY)S:(AU;SAFA;FR;;;WD)(AU;SAFA;FA;;;WD)'
+    Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $saclFirst -ActualSddl $saclReversed)) 'Reordered SACL audit ACEs must remain a mismatch.'
+    Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $unprotectedSddl -ActualSddl $saclFirst)) 'A present SACL must not compare equal to an absent SACL.'
+    $inheritedAce = 'O:SYG:SYD:(A;ID;FA;;;SY)'
+    Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $unprotectedSddl -ActualSddl $inheritedAce)) 'Inherited ACE flags must remain part of semantic ACL equality.'
+    $differentOwner = 'O:BA' + 'G:SYD:(A;;FA;;;SY)'
+    $differentGroup = 'O:SYG:BA' + 'D:(A;;FA;;;SY)'
+    Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $unprotectedSddl -ActualSddl $differentOwner)) 'Owner differences must remain a mismatch.'
+    Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $unprotectedSddl -ActualSddl $differentGroup)) 'Group differences must remain a mismatch.'
+
     # Windows can set the DACL auto-inherited bookkeeping bit during Set-Acl.
     # The ACE inventory must still match; only that metadata bit is normalized.
     $rawDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($sameDescriptor)
