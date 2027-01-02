@@ -33,7 +33,7 @@ SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-002 
 | Workstream | Branch / PR | Current observed head | CI evidence | Integration status |
 |---|---|---|---|---|
 | PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; issue #15 | Same SHA as main: `2b853ef329e9782ec6e6fc7612148d41fc828484` | No implementation run identified | **BLOCKED — no implementation** |
-| PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311` | Run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150) in progress | **Review and trust configuration required** |
+| PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311` | Run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150) succeeded | **Review and trust configuration required** |
 | PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `60b2c6ebc4d2a8b285a703659fe115d614071f2b` | Run [53304186476](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304186476) succeeded | **Review findings remain open** |
 | PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `2744f81331edcfc59ddb04987666e094ea27cca2` | Run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) succeeded | **CI passed on corrected ACL comparison; operational restore drill and independent review remain** |
 
@@ -117,7 +117,7 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 ## 6. Verification record
 
 Observed evidence:
-- PB-ASG-002 latest PR head CI run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150): in progress; the previous head's run is not evidence for the current SHA.
+- PB-ASG-002 latest PR head CI run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150): completed successfully on exact head `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311`.
 - PB-ASG-003 latest PR head CI run [53304186476](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304186476): completed successfully.
 - PB-ASG-004 prior CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped. Follow-up run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) on SHA `2744f81331edcfc59ddb04987666e094ea27cca2` completed successfully, including the backup-integrity tests, build and .NET tests.
 - No combined four-workstream candidate has been built or tested in this audit.
