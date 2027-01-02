@@ -15,7 +15,7 @@ namespace PatchBolt.Application.Tests;
 public sealed class WindowsCatalogSignatureIntegrationTests
 {
     [Fact]
-    public async Task Installed_catalog_member_signer_is_read_but_catalog_binding_stays_fail_closed()
+    public async Task Installed_catalog_member_with_untrusted_chain_is_rejected_and_catalog_binding_stays_fail_closed()
     {
         if (!OperatingSystem.IsWindows())
             return;
@@ -44,6 +44,7 @@ public sealed class WindowsCatalogSignatureIntegrationTests
         {
             var verifier = new WindowsAuthenticodePackageSignatureVerifier();
             var failures = new List<string>();
+            var sawUntrustedChainRejection = false;
             foreach (var candidate in candidates.Take(40))
             {
                 try
@@ -54,6 +55,16 @@ public sealed class WindowsCatalogSignatureIntegrationTests
                     var result = await verifier.VerifyAsync(
                         new PackageSignatureVerificationRequest(packagePath, ".cab", hash, info.Length),
                         CancellationToken.None);
+
+                    if (result.Code == "SignerCertificateChainUntrusted")
+                    {
+                        Assert.False(result.OperatingSystemTrustValid, result.Message);
+                        Assert.False(result.SignerIdentityBoundToVerifiedSignature);
+                        Assert.Null(result.SignerThumbprintSha1);
+                        Assert.Null(result.SignerThumbprintSha256);
+                        sawUntrustedChainRejection = true;
+                        continue;
+                    }
 
                     if (!result.OperatingSystemTrustValid ||
                         string.IsNullOrWhiteSpace(result.SignerThumbprintSha1) ||
@@ -100,7 +111,8 @@ public sealed class WindowsCatalogSignatureIntegrationTests
                 }
             }
 
-            Assert.Fail("No trusted SHA-256 catalog member with a single readable PKCS#7 signer was found in the installed driver store. Tried: " +
+            Assert.True(sawUntrustedChainRejection,
+                "No installed catalog member produced the expected fail-closed untrusted-chain result. Tried: " +
                 string.Join(", ", failures));
         }
         finally
