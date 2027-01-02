@@ -100,6 +100,14 @@ public sealed class PackageApplicabilityEvidenceTests
             PackageApplicabilityEvidenceValidator.Validate(
                 signed with { KeyId = "untrusted-key" }, trust, Hash, Update, Now,
                 TimeSpan.FromHours(24)).Code);
+        var wrongSource = Sign(key, sourceId: "unregistered-source");
+        Assert.Equal("ApplicabilityEvidenceSchemaInvalid",
+            PackageApplicabilityEvidenceValidator.Validate(
+                wrongSource.Signed, trust, Hash, Update, Now, TimeSpan.FromHours(24)).Code);
+        var wrongReference = Sign(key, sourceReference: "https://attacker.example.test/metadata");
+        Assert.Equal("ApplicabilityEvidenceSchemaInvalid",
+            PackageApplicabilityEvidenceValidator.Validate(
+                wrongReference.Signed, trust, Hash, Update, Now, TimeSpan.FromHours(24)).Code);
         Assert.Equal("ApplicabilityEvidenceSignatureInvalid",
             PackageApplicabilityEvidenceValidator.Validate(
                 signed with { SignatureBase64 = Convert.ToBase64String(new byte[64]) },
@@ -189,6 +197,11 @@ public sealed class PackageApplicabilityEvidenceTests
             Assert.Equal(PackageApplicabilityStatus.Applicable, first.Assessment.Status);
             Assert.NotNull(first.EvidenceId);
 
+            var repeatedEndpoint = await service.EvaluateAndPersistAsync(Hash, Update,
+                Endpoint with { Build = "26101" }, Now, CancellationToken.None);
+            Assert.Equal(PackageApplicabilityStatus.Applicable, repeatedEndpoint.Assessment.Status);
+            Assert.Equal(1, provider.CallCount);
+
             var revalidated = await service.RevalidateAsync(Hash, Update, Endpoint, Now, CancellationToken.None);
             Assert.Equal(PackageApplicabilityStatus.Applicable, revalidated.Assessment.Status);
 
@@ -224,12 +237,14 @@ public sealed class PackageApplicabilityEvidenceTests
         PackageApplicabilityEvidenceDocument Document) Sign(
         ECDsa key, string product = "Windows 11", string edition = "Enterprise",
         string architecture = "x64", int minBuild = 22000, int maxBuild = 27999,
-        DateTimeOffset? retrieved = null, DateTimeOffset? expires = null, string? evidenceId = null)
+        DateTimeOffset? retrieved = null, DateTimeOffset? expires = null, string? evidenceId = null,
+        string sourceId = "fixture-source",
+        string sourceReference = "https://updates.example.test/v1/metadata/" + Update)
     {
         var retrievedUtc = retrieved ?? Now.AddHours(-1);
         var document = new PackageApplicabilityEvidenceDocument(
-            1, evidenceId ?? Guid.NewGuid().ToString("N"), "fixture-source",
-            "https://updates.example.test/v1/metadata/" + Update,
+            1, evidenceId ?? Guid.NewGuid().ToString("N"), sourceId,
+            sourceReference,
             Hash, Update, product, edition, architecture, minBuild, maxBuild,
             retrievedUtc, expires ?? retrievedUtc.AddHours(12));
         var payload = JsonSerializer.SerializeToUtf8Bytes(document);
@@ -246,9 +261,13 @@ public sealed class PackageApplicabilityEvidenceTests
     private sealed class FixedEvidenceProvider(SignedPackageApplicabilityEvidence? evidence)
         : IPackageApplicabilityEvidenceProvider
     {
+        public int CallCount { get; private set; }
         public Task<SignedPackageApplicabilityEvidence?> GetEvidenceAsync(
-            PackageApplicabilityEvidenceRequest request, CancellationToken cancellationToken) =>
-            Task.FromResult(evidence);
+            PackageApplicabilityEvidenceRequest request, CancellationToken cancellationToken)
+        {
+            CallCount++;
+            return Task.FromResult(evidence);
+        }
     }
 
     private static string NewDatabasePath() =>
