@@ -170,9 +170,18 @@ public sealed class SqlitePackageArtifactRepository : IPackageArtifactRepository
         }
         finally
         {
-            if (File.Exists(stagingPath))
-                File.Delete(stagingPath);
-            await _lifecycle.CompleteOperationAsync(operationId, CancellationToken.None);
+            // Lease completion must run even if staging-file cleanup itself fails.
+            // Otherwise a filesystem error unnecessarily leaves the operation active
+            // until lease expiry and can delay safe repository reconciliation.
+            try
+            {
+                if (File.Exists(stagingPath))
+                    File.Delete(stagingPath);
+            }
+            finally
+            {
+                await _lifecycle.CompleteOperationAsync(operationId, CancellationToken.None);
+            }
         }
     }
 

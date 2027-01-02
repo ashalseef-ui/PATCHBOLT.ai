@@ -743,6 +743,31 @@ public static class SqliteSchemaInitializer
                 auditResource.ExecuteNonQuery();
             }
 
+
+            if (currentVersion < 23)
+            {
+                using var cleanupJournal = connection.CreateCommand();
+                cleanupJournal.Transaction = transaction;
+                cleanupJournal.CommandText = """
+                    CREATE TABLE IF NOT EXISTS package_repository_cleanup_items (
+                        preview_id TEXT NOT NULL REFERENCES package_repository_cleanup_previews(id),
+                        relative_path TEXT NOT NULL,
+                        kind TEXT NOT NULL CHECK (kind IN ('OrphanedContent', 'StagingOlderThan24Hours')),
+                        state TEXT NOT NULL CHECK (state IN ('Pending', 'Deleting', 'Deleted', 'Preserved', 'AlreadyAbsent')),
+                        updated_utc TEXT NOT NULL,
+                        PRIMARY KEY (preview_id, relative_path)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_package_repository_cleanup_items_state
+                    ON package_repository_cleanup_items(preview_id, state);
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (23, $applied);
+                    """;
+                cleanupJournal.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                cleanupJournal.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }

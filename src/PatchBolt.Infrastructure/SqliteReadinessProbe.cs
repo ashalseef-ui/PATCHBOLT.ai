@@ -39,7 +39,7 @@ public sealed class SqliteReadinessProbe
             await using var schema = connection.CreateCommand();
             schema.CommandText = """
                 SELECT CASE
-                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 22
+                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 23
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'devices')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_events')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'device_identity_history')

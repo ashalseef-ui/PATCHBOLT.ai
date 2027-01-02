@@ -20,7 +20,10 @@ public interface IPackageRepositoryLifecycleService
     Task<PackageRepositoryCleanupResult> ExecuteCleanupAsync(string previewId, string actor, CancellationToken cancellationToken);
 }
 
-/// <summary>Cross-instance upload/verification leases and explicitly confirmed, path-scoped cleanup.</summary>
+/// <summary>
+/// Cross-instance operation leases and explicitly confirmed cleanup. Each filesystem
+/// deletion is preceded by a durable SQLite intent, making interrupted cleanup resumable.
+/// </summary>
 public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepositoryLifecycleService
 {
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(30);
@@ -136,7 +139,6 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
         var now = DateTimeOffset.UtcNow;
         var preview = new PackageRepositoryCleanupPreview(Guid.NewGuid().ToString("N"), now,
             now + PreviewDuration, candidates.Length, candidates);
-        var json = JsonSerializer.Serialize(candidates);
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
@@ -144,8 +146,7 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
         {
             expire.Transaction = transaction;
             expire.CommandText = """
-                UPDATE package_repository_operations
-                SET state = 'Abandoned'
+                UPDATE package_repository_operations SET state = 'Abandoned'
                 WHERE state = 'Active' AND expires_utc <= $now;
                 """;
             expire.Parameters.AddWithValue("$now", now.ToString("O"));
@@ -163,7 +164,7 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
             insert.Parameters.AddWithValue("$actor", actor);
             insert.Parameters.AddWithValue("$created", now.ToString("O"));
             insert.Parameters.AddWithValue("$expires", preview.ExpiresUtc.ToString("O"));
-            insert.Parameters.AddWithValue("$json", json);
+            insert.Parameters.AddWithValue("$json", JsonSerializer.Serialize(candidates));
             await insert.ExecuteNonQueryAsync(cancellationToken);
         }
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
@@ -174,6 +175,11 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
         return preview;
     }
 
+    /// <summary>
+    /// Executes or resumes an explicitly approved preview. A Deleting item is safe to
+    /// retry: if the file is absent, the prior delete completed before a crash; if present,
+    /// deletion is retried. No database transaction is held across filesystem I/O.
+    /// </summary>
     public async Task<PackageRepositoryCleanupResult> ExecuteCleanupAsync(
         string previewId, string actor, CancellationToken cancellationToken)
     {
@@ -181,84 +187,250 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
         if (!Guid.TryParseExact(previewId, "N", out _))
             throw new ArgumentException("Invalid cleanup preview identifier.", nameof(previewId));
 
-        await using var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken);
-        await using var transaction = connection.BeginTransaction(deferred: false);
-        string? json = null;
-        string? state = null;
-        DateTimeOffset expires = DateTimeOffset.MinValue;
-        await using (var read = connection.CreateCommand())
+        PackageRepositoryCleanupCandidate[] candidates;
+        await using (var connection = new SqliteConnection(_connectionString))
         {
-            read.Transaction = transaction;
-            read.CommandText = """
-                SELECT candidates_json, state, expires_utc
-                FROM package_repository_cleanup_previews
-                WHERE id = $id AND requested_by = $actor;
-                """;
-            read.Parameters.AddWithValue("$id", previewId);
-            read.Parameters.AddWithValue("$actor", actor);
-            await using var reader = await read.ExecuteReaderAsync(cancellationToken);
-            if (await reader.ReadAsync(cancellationToken))
+            await connection.OpenAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction(deferred: false);
+            string? json = null;
+            string? state = null;
+            DateTimeOffset expires = DateTimeOffset.MinValue;
+            await using (var read = connection.CreateCommand())
             {
-                json = reader.GetString(0);
-                state = reader.GetString(1);
-                expires = DateTimeOffset.Parse(reader.GetString(2), System.Globalization.CultureInfo.InvariantCulture);
+                read.Transaction = transaction;
+                read.CommandText = """
+                    SELECT candidates_json, state, expires_utc
+                    FROM package_repository_cleanup_previews WHERE id = $id AND requested_by = $actor;
+                    """;
+                read.Parameters.AddWithValue("$id", previewId);
+                read.Parameters.AddWithValue("$actor", actor);
+                await using var reader = await read.ExecuteReaderAsync(cancellationToken);
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    json = reader.GetString(0);
+                    state = reader.GetString(1);
+                    expires = DateTimeOffset.Parse(reader.GetString(2), System.Globalization.CultureInfo.InvariantCulture);
+                }
             }
-        }
-        if (json is null || state != "Pending")
-            throw new InvalidOperationException("Cleanup preview was not found, is not pending, or belongs to another administrator.");
-        if (expires <= DateTimeOffset.UtcNow)
-            throw new InvalidOperationException("Cleanup preview expired. Create a fresh preview.");
+            if (json is null || state != "Pending")
+                throw new InvalidOperationException("Cleanup preview was not found, is not pending, or belongs to another administrator.");
+            var expired = expires <= DateTimeOffset.UtcNow;
+            if (expired)
+            {
+                await using var recovery = connection.CreateCommand();
+                recovery.Transaction = transaction;
+                recovery.CommandText = """
+                    SELECT EXISTS (SELECT 1 FROM package_repository_cleanup_items
+                    WHERE preview_id = $id AND state = 'Deleting');
+                    """;
+                recovery.Parameters.AddWithValue("$id", previewId);
+                if (Convert.ToInt32(await recovery.ExecuteScalarAsync(cancellationToken),
+                    System.Globalization.CultureInfo.InvariantCulture) != 1)
+                    throw new InvalidOperationException("Cleanup preview expired. Create a fresh preview.");
+            }
 
-        var candidates = JsonSerializer.Deserialize<PackageRepositoryCleanupCandidate[]>(json)
-            ?? throw new InvalidDataException("Cleanup preview data is invalid.");
-        var deleted = 0;
-        var preserved = 0;
-        var absent = 0;
+            candidates = JsonSerializer.Deserialize<PackageRepositoryCleanupCandidate[]>(json)
+                ?? throw new InvalidDataException("Cleanup preview data is invalid.");
+            foreach (var candidate in candidates)
+            {
+                if (!IsOwnedCandidate(candidate))
+                    throw new InvalidDataException("Cleanup preview contains an unowned path.");
+                await using var item = connection.CreateCommand();
+                item.Transaction = transaction;
+                item.CommandText = """
+                    INSERT OR IGNORE INTO package_repository_cleanup_items
+                        (preview_id, relative_path, kind, state, updated_utc)
+                    VALUES ($preview, $path, $kind, 'Pending', $now);
+                    """;
+                item.Parameters.AddWithValue("$preview", previewId);
+                item.Parameters.AddWithValue("$path", candidate.RelativePath);
+                item.Parameters.AddWithValue("$kind", candidate.Kind);
+                item.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                await item.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await transaction.CommitAsync(cancellationToken);
+        }
+
         foreach (var candidate in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!IsOwnedCandidate(candidate))
-                throw new InvalidDataException("Cleanup preview contains an unowned path.");
             var full = ResolveOwnedPath(candidate.RelativePath);
             PackageStoragePathGuard.EnsureNoReparsePointInPath(full);
-            if (!IsPastRetention(candidate) ||
-                await HasActiveLeaseOrReferenceAsync(connection, transaction, candidate, cancellationToken))
+            var state = await ReadCleanupItemStateAsync(previewId, candidate.RelativePath, cancellationToken);
+            if (state is "Deleted" or "Preserved" or "AlreadyAbsent") continue;
+
+            if (state == "Pending")
             {
-                preserved++;
-                continue;
+                // An expired preview may only finish items whose durable delete intent
+                // was already committed; it must not authorize any new deletions.
+                if (DateTimeOffset.UtcNow >= DateTimeOffset.Parse(
+                    (await ReadPreviewExpiryAsync(previewId, cancellationToken))!,
+                    System.Globalization.CultureInfo.InvariantCulture))
+                {
+                    await using var expiredConnection = new SqliteConnection(_connectionString);
+                    await expiredConnection.OpenAsync(cancellationToken);
+                    await using var expiredTransaction = expiredConnection.BeginTransaction(deferred: false);
+                    await SetCleanupItemStateAsync(expiredConnection, expiredTransaction, previewId,
+                        candidate.RelativePath, "Preserved", cancellationToken);
+                    await expiredTransaction.CommitAsync(cancellationToken);
+                    continue;
+                }
+
+                await using var connection = new SqliteConnection(_connectionString);
+                await connection.OpenAsync(cancellationToken);
+                await using var transaction = connection.BeginTransaction(deferred: false);
+                // Recheck expiry while holding SQLite's write reservation. This closes
+                // the race where a preview expires after the earlier read but before
+                // the durable Deleting intent is committed.
+                await using var expiryCheck = connection.CreateCommand();
+                expiryCheck.Transaction = transaction;
+                expiryCheck.CommandText = "SELECT expires_utc FROM package_repository_cleanup_previews WHERE id = $id AND state = 'Pending';";
+                expiryCheck.Parameters.AddWithValue("$id", previewId);
+                var expiryValue = (string?)await expiryCheck.ExecuteScalarAsync(cancellationToken);
+                if (expiryValue is null || DateTimeOffset.Parse(expiryValue,
+                    System.Globalization.CultureInfo.InvariantCulture) <= DateTimeOffset.UtcNow)
+                {
+                    await SetCleanupItemStateAsync(connection, transaction, previewId, candidate.RelativePath,
+                        "Preserved", cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    continue;
+                }
+                if (!IsPastRetention(candidate) ||
+                    await HasActiveLeaseOrReferenceAsync(connection, transaction, candidate, cancellationToken))
+                {
+                    await SetCleanupItemStateAsync(connection, transaction, previewId, candidate.RelativePath,
+                        "Preserved", cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    continue;
+                }
+
+                if (!File.Exists(full))
+                {
+                    await SetCleanupItemStateAsync(connection, transaction, previewId, candidate.RelativePath,
+                        "AlreadyAbsent", cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    continue;
+                }
+
+                await SetCleanupItemStateAsync(connection, transaction, previewId, candidate.RelativePath,
+                    "Deleting", cancellationToken);
+                await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
+                    "Package repository cleanup deletion",
+                    $"{candidate.Kind}; {candidate.RelativePath}. Durable intent recorded before filesystem deletion.",
+                    DateTimeOffset.UtcNow, cancellationToken, $"repository-path:{candidate.RelativePath}");
+                await transaction.CommitAsync(cancellationToken);
+                state = "Deleting";
             }
-            if (!File.Exists(full)) { absent++; continue; }
-            File.Delete(full);
-            deleted++;
-            await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
-                "Package repository cleanup deletion",
-                $"{candidate.Kind}; {candidate.RelativePath}.",
-                DateTimeOffset.UtcNow, cancellationToken, $"repository-path:{candidate.RelativePath}");
+
+            // Reacquire SQLite's write reservation before the final reference/lease check.
+            // Keep this short transaction across File.Delete so lease creation and metadata
+            // insertion cannot race the final check. The durable Deleting intent was committed
+            // earlier, so a crash/rollback here leaves a retryable journal state.
+            await using (var connection = new SqliteConnection(_connectionString))
+            {
+                await connection.OpenAsync(cancellationToken);
+                await using var transaction = connection.BeginTransaction(deferred: false);
+                if (await HasActiveLeaseOrReferenceAsync(connection, transaction, candidate, cancellationToken))
+                {
+                    await SetCleanupItemStateAsync(connection, transaction, previewId, candidate.RelativePath,
+                        "Preserved", cancellationToken);
+                }
+                else
+                {
+                    PackageStoragePathGuard.EnsureNoReparsePointInPath(full);
+                    if (File.Exists(full))
+                        File.Delete(full);
+                    await SetCleanupItemStateAsync(connection, transaction, previewId, candidate.RelativePath,
+                        "Deleted", cancellationToken);
+                }
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
 
-        var now = DateTimeOffset.UtcNow;
-        await using (var update = connection.CreateCommand())
+        await using (var connection = new SqliteConnection(_connectionString))
         {
-            update.Transaction = transaction;
-            update.CommandText = """
-                UPDATE package_repository_cleanup_previews
-                SET state = 'Completed', completed_utc = $now,
-                    result_json = $result
-                WHERE id = $id AND state = 'Pending';
-                """;
-            update.Parameters.AddWithValue("$now", now.ToString("O"));
-            update.Parameters.AddWithValue("$result", JsonSerializer.Serialize(new { deleted, preserved, absent }));
-            update.Parameters.AddWithValue("$id", previewId);
-            if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
-                throw new InvalidOperationException("Cleanup preview changed while cleanup was running.");
+            await connection.OpenAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction(deferred: false);
+            await using (var update = connection.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE package_repository_cleanup_previews
+                    SET state = 'Completed', completed_utc = $now,
+                        result_json = (SELECT json_object(
+                            'deleted', SUM(CASE WHEN state = 'Deleted' THEN 1 ELSE 0 END),
+                            'preserved', SUM(CASE WHEN state = 'Preserved' THEN 1 ELSE 0 END),
+                            'absent', SUM(CASE WHEN state = 'AlreadyAbsent' THEN 1 ELSE 0 END))
+                            FROM package_repository_cleanup_items WHERE preview_id = $id)
+                    WHERE id = $id AND requested_by = $actor AND state = 'Pending';
+                    """;
+                update.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                update.Parameters.AddWithValue("$id", previewId);
+                update.Parameters.AddWithValue("$actor", actor);
+                await update.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
+                "Package repository cleanup completed",
+                $"Preview {previewId}; cleanup item states persisted and resumable.",
+                DateTimeOffset.UtcNow, cancellationToken, $"cleanup-preview:{previewId}");
+            await transaction.CommitAsync(cancellationToken);
         }
-        await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor,
-            "Package repository cleanup completed",
-            $"Preview {previewId}; files deleted {deleted}; preserved {preserved}; already absent {absent}.",
-            now, cancellationToken, $"cleanup-preview:{previewId}");
-        await transaction.CommitAsync(cancellationToken);
-        return new PackageRepositoryCleanupResult(previewId, deleted, preserved, absent);
+
+        await using var resultConnection = new SqliteConnection(_connectionString);
+        await resultConnection.OpenAsync(cancellationToken);
+        await using var resultCommand = resultConnection.CreateCommand();
+        resultCommand.CommandText = """
+            SELECT
+                SUM(CASE WHEN state = 'Deleted' THEN 1 ELSE 0 END),
+                SUM(CASE WHEN state = 'Preserved' THEN 1 ELSE 0 END),
+                SUM(CASE WHEN state = 'AlreadyAbsent' THEN 1 ELSE 0 END)
+            FROM package_repository_cleanup_items WHERE preview_id = $id;
+            """;
+        resultCommand.Parameters.AddWithValue("$id", previewId);
+        await using var resultReader = await resultCommand.ExecuteReaderAsync(cancellationToken);
+        await resultReader.ReadAsync(cancellationToken);
+        return new PackageRepositoryCleanupResult(previewId,
+            resultReader.IsDBNull(0) ? 0 : resultReader.GetInt32(0),
+            resultReader.IsDBNull(1) ? 0 : resultReader.GetInt32(1),
+            resultReader.IsDBNull(2) ? 0 : resultReader.GetInt32(2));
+    }
+
+    private async Task<string?> ReadPreviewExpiryAsync(string previewId, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT expires_utc FROM package_repository_cleanup_previews WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", previewId);
+        return (string?)await command.ExecuteScalarAsync(cancellationToken);
+    }
+
+    private async Task<string?> ReadCleanupItemStateAsync(string previewId, string path, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT state FROM package_repository_cleanup_items WHERE preview_id = $id AND relative_path = $path;";
+        command.Parameters.AddWithValue("$id", previewId);
+        command.Parameters.AddWithValue("$path", path);
+        return (string?)await command.ExecuteScalarAsync(cancellationToken);
+    }
+
+    private static async Task SetCleanupItemStateAsync(SqliteConnection connection, SqliteTransaction transaction,
+        string previewId, string path, string state, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE package_repository_cleanup_items SET state = $state, updated_utc = $now
+            WHERE preview_id = $id AND relative_path = $path;
+            """;
+        command.Parameters.AddWithValue("$state", state);
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$id", previewId);
+        command.Parameters.AddWithValue("$path", path);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+            throw new InvalidOperationException("Cleanup journal item is missing.");
     }
 
     private async Task<bool> HasActiveLeaseOrReferenceAsync(SqliteConnection connection,
@@ -270,11 +442,9 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
         {
             lease.Transaction = transaction;
             lease.CommandText = """
-                SELECT EXISTS (
-                    SELECT 1 FROM package_repository_operations
+                SELECT EXISTS (SELECT 1 FROM package_repository_operations
                     WHERE state = 'Active' AND expires_utc > $now
-                      AND (staging_relative_path = $path OR artifact_sha256 = $sha)
-                );
+                    AND (staging_relative_path = $path OR artifact_sha256 = $sha));
                 """;
             lease.Parameters.AddWithValue("$now", now);
             lease.Parameters.AddWithValue("$path", candidate.RelativePath);
