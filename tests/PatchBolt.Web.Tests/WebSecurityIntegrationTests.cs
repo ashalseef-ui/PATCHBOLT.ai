@@ -565,6 +565,27 @@ public sealed class WebSecurityIntegrationTests
         Assert.All(history, entry => Assert.True(entry.GetProperty("id").GetInt64() > 0));
     }
 
+    [Fact]
+    public async Task Operator_job_details_redact_credential_like_persisted_outcomes()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateOperatorClient();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        var created = await jobs.CreateAsync(ManualJobType.OnlineScan, "integration-test",
+            [("PC-OPERATOR-REDACT", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+        Assert.True(await jobs.TryTransitionAsync(created.Id, ManualJobState.Queued,
+            ManualJobState.Running, "integration-test", "password=topsecret Bearer abc.def.ghi",
+            CancellationToken.None));
+
+        using var response = await client.GetAsync($"/api/jobs/{created.Id}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("password=[REDACTED]", body, StringComparison.Ordinal);
+        Assert.Contains("Bearer [REDACTED]", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("topsecret", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("abc.def.ghi", body, StringComparison.Ordinal);
+    }
+
 }
 
 internal sealed class PatchBoltWebApplicationFactory(bool failLifecycleRefresh = false) : WebApplicationFactory<Program>
