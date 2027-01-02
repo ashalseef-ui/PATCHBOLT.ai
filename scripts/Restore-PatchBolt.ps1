@@ -35,7 +35,10 @@ try {
     $manifestResult = 'Verified'
 } catch {
     $failureReason = $_.Exception.Message
-    try { Write-PBAuditEvent -AuditPath $auditPath -Operation 'Restore' -BackupId $backupId -Source $backup -Destination $data -ManifestResult $manifestResult -PermissionResult $permissionResult -Outcome 'Failed' -FailureReason $failureReason } catch {}
+    $auditFailure = $null
+    try { Write-PBAuditEvent -AuditPath $auditPath -Operation 'Restore' -BackupId $backupId -Source $backup -Destination $data -ManifestResult $manifestResult -PermissionResult $permissionResult -Outcome 'Failed' -FailureReason $failureReason }
+    catch { $auditFailure = $_.Exception.Message }
+    if ($auditFailure) { throw "Backup rejected before application modification: $failureReason. Mandatory audit write also failed: $auditFailure" }
     throw "Backup rejected before application modification: $failureReason"
 }
 
