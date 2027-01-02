@@ -59,7 +59,7 @@ public interface IPackageApplicabilityEvidenceIntegrityProtector
 {
     bool IsReady { get; }
     PackageApplicabilityEvidenceMac? Protect(string canonicalPayload);
-    bool Verify(string keyId, string canonicalPayload, string hmacSha256);
+    bool Verify(string canonicalPayload, string hmacSha256);
 }
 
 public interface IPackageApplicabilityEvidenceProvider
