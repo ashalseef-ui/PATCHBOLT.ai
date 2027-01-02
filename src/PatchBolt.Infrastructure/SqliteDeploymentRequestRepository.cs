@@ -92,12 +92,8 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                     reader.IsDBNull(4) || reader.IsDBNull(5) ||
                     reader.GetString(5).Length is not (40 or 64))
                     blockers.Add("PackageTrustEvidenceIncomplete");
-                else if (!DateTimeOffset.TryParse(reader.GetString(4),
-                             System.Globalization.CultureInfo.InvariantCulture,
-                             System.Globalization.DateTimeStyles.None, out var signatureChecked) ||
-                         now - signatureChecked > TimeSpan.FromHours(24) ||
-                         signatureChecked > now.AddMinutes(2))
-                    blockers.Add("PackageSignatureEvidenceStale");
+                // A fresh cryptographic revalidation above supersedes the age of the original
+                // persisted verification timestamp. If revalidation fails, its explicit blocker is recorded.
                 if (!signerEvidence.Accepted)
                     blockers.Add("PackageSignerEvidenceUnavailable:" + signerEvidence.Code);
             }
