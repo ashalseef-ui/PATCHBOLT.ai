@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Text.RegularExpressions;
 using PatchBolt.Application;
 
 namespace PatchBolt.Infrastructure;
@@ -305,6 +306,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         string id, ManualJobState expectedState, ManualJobState nextState,
         string actor, string outcome, CancellationToken cancellationToken)
     {
+        outcome = SanitizeJobText(outcome);
         if (string.IsNullOrWhiteSpace(actor) || actor.Length > 256 ||
             !Guid.TryParseExact(id, "N", out _) ||
             !ManualJobStateRules.CanTransition(expectedState, nextState))
@@ -453,6 +455,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         string jobId, string hostname, ManualJobState expectedState, ManualJobState nextState,
         string actor, string outcome, CancellationToken cancellationToken)
     {
+        outcome = SanitizeJobText(outcome);
         if (!Guid.TryParseExact(jobId, "N", out _) ||
             !ActiveDirectoryComputerRules.IsValidComputerName(hostname) ||
             string.IsNullOrWhiteSpace(actor) || actor.Length > 256 ||
@@ -529,7 +532,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await SqliteAuditTransactionWriter.InsertAsync(
             connection, transaction, actor, action,
             $"Job {jobId}; target {hostname}; previous state {expectedState}; new state {nextState}. {outcome}",
-            now, cancellationToken, $"endpoint:{hostname}");
+            now, cancellationToken, $"manual-job:{jobId};endpoint:{hostname}");
 
         if (ManualJobStateRules.IsTerminal(nextState) && jobState is "Running" or "StopRequested")
         {
@@ -620,7 +623,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             progressPercent is < 0 or > 100)
             return false;
 
-        progressMessage ??= "";
+        progressMessage = SanitizeJobText(progressMessage);
         if (progressMessage.Length > 512)
             progressMessage = progressMessage[..512];
 
@@ -640,4 +643,15 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
+
+    private static string SanitizeJobText(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var safe = value.Length > 2000 ? value[..2000] : value;
+        safe = Regex.Replace(safe,
+            @"(?i)\b(password|passwd|pwd|secret|token|authorization|credential)\b(\s*[:=]\s*|\s+)[^\s;,]+",
+            "$1=[REDACTED]");
+        safe = Regex.Replace(safe, @"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]");
+        return Regex.Replace(safe, @"(?i)(://)[^/@\s:]+:[^/@\s]+@", "$1[REDACTED]@");
+    }
 }
