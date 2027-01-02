@@ -1,11 +1,17 @@
 Set-StrictMode -Version Latest
 
 function Get-PBRelativePath([string]$Root, [string]$Path) {
-    $relative = [IO.Path]::GetRelativePath($Root, $Path)
-    if ($relative -eq '.') { return '.' }
+    # Windows PowerShell 5.1 / .NET Framework has no Path.GetRelativePath.
+    $rootFull = [IO.Path]::GetFullPath($Root)
+    $pathFull = [IO.Path]::GetFullPath($Path)
+    if ([string]::Equals($rootFull.TrimEnd('\','/'), $pathFull.TrimEnd('\','/'), [StringComparison]::OrdinalIgnoreCase)) { return '.' }
+    $rootPrefix = $rootFull.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
+    if (-not $pathFull.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Inventory path is outside its configured root.'
+    }
+    $relative = $pathFull.Substring($rootPrefix.Length)
     return $relative.Replace([IO.Path]::DirectorySeparatorChar, '/').Replace([IO.Path]::AltDirectorySeparatorChar, '/')
 }
-
 function Assert-PBRelativePath([string]$Path) {
     if ([string]::IsNullOrWhiteSpace($Path) -or [IO.Path]::IsPathRooted($Path) -or
         $Path.Contains(':') -or $Path.Contains([char]0) -or
@@ -23,7 +29,8 @@ function Write-PBAtomicJson([object]$Value, [string]$Path) {
         $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
         $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
         try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
-        [IO.File]::Move($temp, $Path, $true)
+        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp, $Path, $null) }
+        else { [IO.File]::Move($temp, $Path) }
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
     }
@@ -126,7 +133,7 @@ function Get-PBNormalizedAclSignature {
         $ace = $Acl[$i]
         $bytes = [byte[]]::new($ace.BinaryLength)
         $ace.GetBinaryForm($bytes, 0)
-        $hex = [Convert]::ToHexString($bytes)
+        $hex = [BitConverter]::ToString($bytes).Replace('-', '')
         $rank = 0
         if ($Discretionary) {
             $type = $ace.AceType.ToString()
@@ -141,7 +148,13 @@ function Get-PBNormalizedAclSignature {
     # groups. Normalize group order only; preserve ACE order within each group.
     # SACL order is retained exactly. No ACE is discarded or treated as a set.
     if ($Discretionary) {
-        return (@($entries | Sort-Object Rank -Stable | ForEach-Object { "$($_.Rank):$($_.Bytes)" }) -join '|')
+        $ordered = [Collections.Generic.List[string]]::new()
+        foreach ($rankValue in 0..5) {
+            foreach ($entry in $entries) {
+                if ($entry.Rank -eq $rankValue) { $ordered.Add("$($entry.Rank):$($entry.Bytes)") }
+            }
+        }
+        return (@($ordered.ToArray()) -join '|')
     }
     return (@($entries | ForEach-Object { $_.Bytes }) -join '|')
 }
