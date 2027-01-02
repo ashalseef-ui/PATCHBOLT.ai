@@ -12,12 +12,13 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) ('PatchBolt-BackupIntegrity-' + [Gu
 $source = Join-Path $temp 'source'; $backup = Join-Path $temp 'backup'; $audit = Join-Path $temp '.patchbolt-recovery-audit.jsonl'
 try {
     New-Item -ItemType Directory -Path (Join-Path $source 'nested') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $source 'nested\\empty-subdirectory') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'PatchBolt recovery evidence' -NoNewline
     New-Item -ItemType Directory -Path $backup -Force | Out-Null
     $sourceInventory = Get-PBTreeInventory -Root $source -CaptureSecurity
     Assert-True ($sourceInventory.Files.Count -eq 1) 'Valid source inventory should contain one file.'
-    Assert-True ($sourceInventory.Directories.Count -eq 1) 'Directory inventory should contain the nested directory.'
-    Assert-True ($sourceInventory.SecurityDescriptors.Count -eq 3) 'ACL inventory must include root, nested directory and file.'
+    Assert-True ($sourceInventory.Directories.Count -eq 2) 'Directory inventory should include nested and empty directories.'
+    Assert-True ($sourceInventory.SecurityDescriptors.Count -eq 4) 'ACL inventory must include root, both nested directories and file.'
     Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $backup -Recurse -Force
     $backupInventory = Get-PBTreeInventory -Root $backup
     $manifest = [pscustomobject]@{
@@ -35,6 +36,14 @@ try {
     Assert-Throws { Assert-PBRelativePath '..\escape' } 'Traversal path must be rejected.'
     Assert-Throws { Assert-PBRelativePath 'C:\outside' } 'Rooted path must be rejected.'
 
+    # Unexpected and missing empty directories are integrity failures even
+    # when file hashes and counts would otherwise be unchanged.
+    New-Item -ItemType Directory -Path (Join-Path $backup 'unexpected-directory') | Out-Null
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Unexpected directory must be rejected.'
+    Remove-Item -LiteralPath (Join-Path $backup 'unexpected-directory') -Force
+    Remove-Item -LiteralPath (Join-Path $backup 'nested\\empty-subdirectory') -Force
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Missing empty directory must be rejected.'
+    New-Item -ItemType Directory -Path (Join-Path $backup 'nested\\empty-subdirectory') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $backup 'unexpected.txt') -Value 'unexpected'
     Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Unexpected file must be rejected.'
     Remove-Item -LiteralPath (Join-Path $backup 'unexpected.txt')
@@ -78,7 +87,10 @@ try {
     ).GetSddlForm([Security.AccessControl.AccessControlSections]::All)
     Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $protectedDescriptor)) 'DACL protection differences must remain detectable.'
 
-    $changedDescriptor = (Get-Acl -LiteralPath $empty).Sddl
+    Assert-Throws {
+        Set-PBSecurityDescriptors -Root $backup -Descriptors @([pscustomobject]@{ Path = '.'; Kind = 'Directory'; Sddl = 'not-a-security-descriptor' })
+    } 'Invalid ACL data must be rejected rather than silently accepted.'
+\n    $changedDescriptor = (Get-Acl -LiteralPath $empty).Sddl
     if ($sameDescriptor -cne $changedDescriptor) {
         Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $changedDescriptor)) 'Different security descriptors must not compare equal.'
     }
@@ -87,6 +99,10 @@ try {
     Assert-PBTreeInventoriesEqual -Expected $sameTree -Actual $sameTreeCopy -Context 'Test copy' | Out-Null
     $badTreeCopy = [pscustomobject]@{ Files = @(); Directories = @($sameTreeCopy.Directories) }
     Assert-Throws { Assert-PBTreeInventoriesEqual -Expected $sameTree -Actual $badTreeCopy -Context 'Tampered rollback copy' } 'Rollback inventory mismatch must be rejected.'
+
+    Assert-Throws {
+        Write-PBAuditEvent -AuditPath (Join-Path $temp 'missing-audit-parent\\audit.jsonl') -Operation 'Restore' -BackupId 'test-backup' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
+    } 'Audit write must fail closed when its destination directory is unavailable.'
 
     Write-PBAuditEvent -AuditPath $audit -Operation 'Backup' -BackupId 'test-backup' -Source $source -Destination $backup -ManifestResult 'Verified' -PermissionResult 'Captured' -Outcome 'Succeeded' -FailureReason ''
     $events = @(Get-Content -LiteralPath $audit)
