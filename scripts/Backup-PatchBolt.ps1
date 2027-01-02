@@ -47,7 +47,7 @@ try {
     }
 
     & robocopy.exe $data $destination /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
-    if ($LASTEXITCODE -ge 8) { throw "Robocopy backup failed with exit code $LASTEXITCODE." }
+    if ($LASTEXITCODE -ge 4) { throw "Robocopy backup reported mismatched files or failed with exit code $LASTEXITCODE. The backup is not accepted." }
     Assert-NoReparsePoints -Directory $destination
 
     $files = Get-ChildItem -LiteralPath $destination -File -Recurse -Force |
@@ -58,6 +58,9 @@ try {
                 Sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
             }
         }
+    if (@($files).Count -eq 0) {
+        throw 'Backup contains no data files; refusing to create an empty successful backup.'
+    }
     $manifest = [pscustomobject]@{
         FormatVersion = 1
         CreatedUtc = [DateTime]::UtcNow.ToString('O')

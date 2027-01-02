@@ -131,13 +131,13 @@ try {
 
     if (Test-Path -LiteralPath $data -PathType Container) {
         & robocopy.exe $data $rollback /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
-        if ($LASTEXITCODE -ge 8) { throw "Pre-restore rollback copy failed with exit code $LASTEXITCODE." }
+        if ($LASTEXITCODE -ge 4) { throw "Pre-restore rollback copy reported mismatched files or failed with exit code $LASTEXITCODE. Restore is stopped." }
     }
 
     New-Item -ItemType Directory -Path $data -Force | Out-Null
     Assert-NoReparsePointPath -Path $data
     & robocopy.exe $backup $data /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
-    if ($LASTEXITCODE -ge 8) { throw "Restore copy failed with exit code $LASTEXITCODE. Previous data copy: $rollback" }
+    if ($LASTEXITCODE -ge 4) { throw "Restore copy reported mismatched files or failed with exit code $LASTEXITCODE. Previous data copy: $rollback" }
     Remove-Item -LiteralPath (Join-Path $data '.patchbolt-backup-manifest.json') -Force -ErrorAction SilentlyContinue
 
     $dataPrefix = $data.TrimEnd('\') + '\'
