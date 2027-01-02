@@ -18,7 +18,7 @@ try {
     Assert-True ($sourceInventory.Files.Count -eq 1) 'Valid source inventory should contain one file.'
     Assert-True ($sourceInventory.Directories.Count -eq 1) 'Directory inventory should contain the nested directory.'
     Assert-True ($sourceInventory.SecurityDescriptors.Count -eq 3) 'ACL inventory must include root, nested directory and file.'
-    Copy-Item -LiteralPath (Join-Path $source '*') -Destination $backup -Recurse -Force
+    Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $backup -Recurse -Force
     $backupInventory = Get-PBTreeInventory -Root $backup
     $manifest = [pscustomobject]@{
         FormatVersion = 2; BackupId = 'test-backup'; CreatedUtc = [DateTime]::UtcNow.ToString('O')
