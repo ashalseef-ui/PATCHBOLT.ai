@@ -20,8 +20,10 @@ The update identity is the Windows Update `UpdateID` GUID and its `RevisionNumbe
 
 ## Trust configuration
 
-There is deliberately no built-in trusted source and no built-in signing key. The provider is enabled only when all of these settings are supplied:
+There is deliberately no built-in trusted source and no built-in signing key. The provider is **disabled by default**. Supplying a URL and key is not enough to activate it: an operator must explicitly set both `PatchBolt:Applicability:Enabled=true` and `PatchBolt:Applicability:TrustConfigurationVerified=true`, after completing independent source-owner and public-key fingerprint verification. The latter setting is an operator attestation only; it is not cryptographic proof that verification occurred. The remaining settings must also be supplied:
 
+- `PatchBolt:Applicability:Enabled`
+- `PatchBolt:Applicability:TrustConfigurationVerified`
 - `PatchBolt:Applicability:EvidenceEndpoint`
 - `PatchBolt:Applicability:SourceUriPrefix`
 - `PatchBolt:Applicability:SourceId`
