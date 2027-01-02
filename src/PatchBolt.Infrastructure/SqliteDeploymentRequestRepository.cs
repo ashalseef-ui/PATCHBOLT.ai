@@ -237,6 +237,8 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
 
         // These are hard blockers until independently verifiable, persisted evidence sources exist.
         // Catalogue observations are never promoted into package trust or applicability evidence.
+        if (applicabilityEvidence.Count != targets.Length * updates.Length)
+            blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable");
         blockers.Add("PersistedSuccessfulPilotEvidenceUnavailable");
 
         var state = blockers.Count == 0 ? "PendingApproval" : "Blocked";
