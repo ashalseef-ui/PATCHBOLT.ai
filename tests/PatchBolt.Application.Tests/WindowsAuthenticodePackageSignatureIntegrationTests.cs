@@ -71,8 +71,9 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
             Assert.True(result.OperatingSystemTrustValid, result.Message);
             Assert.True(result.ArtifactBytesUnchanged, result.Message);
             Assert.Equal("AuthenticodeTrusted", result.Code);
-            Assert.False(result.SignerIdentityBoundToVerifiedSignature,
-                "The production verifier must remain fail-closed until its signer binding contract is independently validated.");
+            Assert.True(result.SignerIdentityBoundToVerifiedSignature,
+                "The production verifier must bind the signer from the exact single-signature PKCS#7 message accepted by WinVerifyTrust.");
+            Assert.Equal(0, result.VerifiedSignatureIndex);
             Assert.Equal(expectedSigner.GetCertHashString(), result.SignerThumbprintSha1);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(expectedSigner.RawData)),
                 result.SignerThumbprintSha256);
