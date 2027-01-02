@@ -8,7 +8,7 @@ The scripts reuse the existing IIS app-pool, Robocopy workflow and path-safety m
 
 ## Prerequisites
 
-- Run in an elevated Windows PowerShell 7 session on the PatchBolt host.
+- Run in an elevated Windows PowerShell 5.1 or PowerShell 7 session on the PatchBolt host.
 - Install and load the IIS WebAdministration module.
 - Ensure the operator has rights to stop/start the named app pool and read/restore required file owner, group, DACL and SACL information. Windows may require backup/restore or security privileges for some descriptors. If Windows denies capture or restoration, the operation fails; it does not silently substitute inherited permissions.
 - Use a protected backup volume or approved remote backup destination. Restrict write access to backup data and the audit log. Use storage encryption and organization-approved retention/immutability controls.
@@ -17,7 +17,7 @@ The scripts reuse the existing IIS app-pool, Robocopy workflow and path-safety m
 
 ## Create a backup
 
-Run from an elevated PowerShell 7 session:
+Run from an elevated Windows PowerShell 5.1 or PowerShell 7 session:
 
     .\scripts\Backup-PatchBolt.ps1 -AppPoolName 'PatchBolt' -DataDirectory 'D:\PatchBolt\Data' -BackupRoot 'E:\PatchBolt-Backups'
 
@@ -40,7 +40,7 @@ The restore script performs validation before touching live data. To perform an 
     $manifest = Get-Content (Join-Path $backup '.patchbolt-backup-manifest.json') -Raw | ConvertFrom-Json
     Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes
 
-Validation rejects unsupported/incomplete manifests, empty backups, invalid/duplicate paths, missing or unexpected files/directories, count/length mismatches, malformed hashes, altered file content, and incomplete/duplicate security descriptor inventories.
+Validation rejects unsupported/incomplete manifests, summary-count mismatches, empty backups, invalid/duplicate paths, missing or unexpected files/directories, count/length mismatches, malformed hashes, altered file content, malformed SDDL, and incomplete/duplicate security descriptor inventories. The reserved root filename `.patchbolt-backup-manifest.json` is not allowed as application data.
 
 ## Restore
 
@@ -48,7 +48,7 @@ Restoration is destructive and requires explicit confirmation:
 
     .\scripts\Restore-PatchBolt.ps1 -AppPoolName 'PatchBolt' -BackupDirectory 'E:\PatchBolt-Backups\PatchBolt-YYYYMMDD-HHMMSS-IDENTIFIER' -DataDirectory 'D:\PatchBolt\Data' -RollbackRoot 'E:\PatchBolt-Rollback' -ConfirmRestore
 
-Before the app pool is stopped, the backup manifest and complete file/directory/hash inventory are validated. A pre-restore copy is then created. The restore copy uses Robocopy /MIR and rejects exit codes 4 or above. Before live data is modified, the pre-restore copy is independently inventoried and every relative file path, directory path, file length and SHA-256 hash is compared with the stopped live source; a mismatch aborts restore. The script restores directory and file security descriptors, verifies owner/group/control flags and normalized ACL entries after read-back (including SACL where privileges permit), and verifies the complete restored file inventory and SHA-256 values. The app pool is restarted only after all mandatory restore stages succeed. If restore fails after IIS was stopped, the pool is intentionally left stopped for operator investigation.
+Before the app pool is stopped, the backup manifest format and summary counts, unique relative paths, exact file/directory/descriptor inventory, parseability of every SDDL descriptor, and complete file/directory/hash inventory are validated. A pre-restore copy is then created. The restore copy uses Robocopy /MIR and rejects exit codes 4 or above. Before live data is modified, the pre-restore copy is independently inventoried and every relative file path, directory path, file length and SHA-256 hash is compared with the stopped live source; a mismatch aborts restore. The script restores directory and file security descriptors and verifies owner/group, non-normalized control flags, resource-manager control data, and exact DACL/SACL ACE byte sequences after read-back. ACE order is preserved because it affects access checks; only defaulted/auto-inherited bookkeeping flags are normalized. SACL capture and restoration require the relevant Windows privileges. It then verifies the complete restored file inventory and SHA-256 values. The app pool is restarted only after all mandatory restore stages succeed. If IIS stop or rollback-copy verification fails before live-data modification begins, the script attempts to restore the original running state. If restore fails after live-data modification begins, the pool is intentionally left stopped for operator investigation. If mandatory audit persistence fails after a successful restore, the script attempts to stop IIS again.
 
 The rollback copy is a data-file copy, not a substitute for a separately verified backup of the target's original ACLs. Do not treat it as a complete rollback unless its permissions and application-level state have separately been validated.
 
@@ -66,11 +66,11 @@ Both scripts append JSON Lines records to .patchbolt-recovery-audit.jsonl in the
 
 ## Security and known limitations
 
-- SDDL records owner, group, DACL and any SACL information visible to the backup operator. Read-back verification compares descriptor semantics rather than raw SDDL formatting: owner, group, control flags, DACL ACEs in Windows canonical groups and the SACL ACE set. It does not ignore missing or changed ACEs. Capture and restore are fail-closed when required information cannot be read or applied. Actual SACL/owner restoration depends on Windows privileges and target-domain identity availability.
+- SDDL records owner, group, DACL and any SACL information visible to the backup operator. Read-back verification compares descriptor structure rather than raw SDDL text: owner, group, control flags (except defaulted/auto-inherited bookkeeping), resource-manager control data, and DACL/SACL ACE bytes in their original order. ACE order is not normalized because it can change access-check results. Missing or changed ACEs are rejected. Capture and restore are fail-closed when required information cannot be read or applied. Actual SACL/owner restoration depends on Windows privileges and target-domain identity availability.
 - Cross-domain SID translation, inaccessible accounts, EFS private keys, certificate stores, registry state, IIS configuration, database transaction consistency, external service state and application-level readiness are not included in this file-tree backup. Back up and validate those components using their supported procedures.
 - The JSON manifest is not digitally signed or keyed. SHA-256 detects data alteration relative to the manifest, but an attacker with write access to both backup files and manifest could replace both. Protect backup storage with restricted write access and immutable/offline copies; do not treat this format alone as cryptographic authenticity.
 - Audit records are append-only by script convention, not tamper-proof. Forward them to a protected central audit service.
-- No production restore or disaster-recovery drill is implied by using these scripts. A real Windows recovery drill requires an isolated authorized environment and separately recorded evidence.
+- Automated process-kill/power-loss integration tests have not yet been performed. No production restore or disaster-recovery drill is implied by using these scripts. A real Windows recovery drill requires an isolated authorized environment and separately recorded evidence.
 
 ## Recovery verification
 
