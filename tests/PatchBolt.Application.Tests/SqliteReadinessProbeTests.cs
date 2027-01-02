@@ -67,6 +67,7 @@ public sealed class SqliteReadinessProbeTests
     [InlineData("package_repository_cleanup_previews")]
     [InlineData("deployment_requests")]
     [InlineData("deployment_request_reviews")]
+    [InlineData("package_applicability_evidence")]
     [InlineData("lifecycle_sync_runs")]
     [InlineData("lifecycle_catalog_snapshots")]
     [InlineData("lifecycle_catalog_records")]
@@ -116,7 +117,7 @@ public sealed class SqliteReadinessProbeTests
             {
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
-                command.CommandText = "DELETE FROM schema_migrations WHERE version = 23;";
+                command.CommandText = "DELETE FROM schema_migrations WHERE version = 24;";
                 await command.ExecuteNonQueryAsync();
             }
 
