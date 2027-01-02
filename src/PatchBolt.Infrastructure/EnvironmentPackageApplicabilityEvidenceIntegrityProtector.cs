@@ -65,10 +65,9 @@ public sealed class EnvironmentPackageApplicabilityEvidenceIntegrityProtector
         return new PackageApplicabilityEvidenceMac(_activeKeyId, Convert.ToHexString(mac).ToLowerInvariant());
     }
 
-    public bool Verify(string keyId, string canonicalPayload, string hmacSha256)
+    public bool Verify(string canonicalPayload, string hmacSha256)
     {
-        if (string.IsNullOrWhiteSpace(keyId) || string.IsNullOrWhiteSpace(canonicalPayload) ||
-            string.IsNullOrWhiteSpace(hmacSha256) || !_keys.TryGetValue(keyId, out var key))
+        if (string.IsNullOrWhiteSpace(canonicalPayload) || string.IsNullOrWhiteSpace(hmacSha256))
             return false;
 
         byte[] supplied;
@@ -77,8 +76,17 @@ public sealed class EnvironmentPackageApplicabilityEvidenceIntegrityProtector
         if (supplied.Length != 32)
             return false;
 
-        var expected = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(canonicalPayload));
-        return CryptographicOperations.FixedTimeEquals(expected, supplied);
+        var payload = Encoding.UTF8.GetBytes(canonicalPayload);
+        var matched = false;
+        // The fixed-width SQLite MAC column predates key IDs. Try every retained
+        // key so historical rows remain verifiable during rotation without a
+        // destructive schema migration or a widened integrity field.
+        foreach (var key in _keys.Values)
+        {
+            var expected = HMACSHA256.HashData(key, payload);
+            matched |= CryptographicOperations.FixedTimeEquals(expected, supplied);
+        }
+        return matched;
     }
 
     private static bool IsValidKeyId(string value) =>
