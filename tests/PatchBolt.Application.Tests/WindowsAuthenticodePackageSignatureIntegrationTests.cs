@@ -71,7 +71,7 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
             Assert.True(result.OperatingSystemTrustValid, result.Message);
             Assert.True(result.ArtifactBytesUnchanged, result.Message);
             Assert.Equal("AuthenticodeTrusted", result.Code);
-            Assert.Equal(expectedSigner.Thumbprint, result.SignerThumbprintSha1);
+            Assert.Equal(expectedSigner.GetCertHashString(), result.SignerThumbprintSha1);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(expectedSigner.RawData)),
                 result.SignerThumbprintSha256);
         }
