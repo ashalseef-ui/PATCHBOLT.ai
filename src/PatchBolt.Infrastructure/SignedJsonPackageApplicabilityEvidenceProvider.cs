@@ -25,7 +25,7 @@ public sealed class SignedJsonPackageApplicabilityEvidenceProvider : IPackageApp
         if (!Uri.TryCreate(sourceUriPrefix, UriKind.Absolute, out var prefix) ||
             prefix.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(prefix.UserInfo) ||
             !string.Equals(prefix.Host, parsed.Host, StringComparison.OrdinalIgnoreCase) ||
-            prefix.Port != parsed.Port || !parsed.AbsolutePath.StartsWith(prefix.AbsolutePath, StringComparison.Ordinal))
+            prefix.Port != parsed.Port || !IsPathWithinPrefix(parsed.AbsolutePath, prefix.AbsolutePath))
             throw new ArgumentException("The endpoint must be inside the configured HTTPS provenance prefix.", nameof(sourceUriPrefix));
         _endpoint = parsed;
         _sourceUriPrefix = sourceUriPrefix;
@@ -78,7 +78,15 @@ public sealed class SignedJsonPackageApplicabilityEvidenceProvider : IPackageApp
         var prefix = new Uri(prefixText);
         return candidate.Scheme == Uri.UriSchemeHttps &&
             string.Equals(candidate.Host, prefix.Host, StringComparison.OrdinalIgnoreCase) &&
-            candidate.Port == prefix.Port && candidate.AbsolutePath.StartsWith(prefix.AbsolutePath, StringComparison.Ordinal);
+            candidate.Port == prefix.Port && IsPathWithinPrefix(candidate.AbsolutePath, prefix.AbsolutePath);
+    }
+
+    private static bool IsPathWithinPrefix(string candidatePath, string prefixPath)
+    {
+        var normalizedPrefix = prefixPath.TrimEnd('/');
+        return normalizedPrefix.Length == 0 ||
+            string.Equals(candidatePath, normalizedPrefix, StringComparison.Ordinal) ||
+            candidatePath.StartsWith(normalizedPrefix + "/", StringComparison.Ordinal);
     }
 
     private sealed record SignedEnvelope(string KeyId, string Payload, string Signature);
