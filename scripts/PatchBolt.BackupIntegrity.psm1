@@ -58,7 +58,7 @@ function Get-PBTreeInventory {
             $security += [pscustomobject]@{ Path = $rel; Kind = 'Directory'; Sddl = $acl.Sddl }
         }
     }
-    foreach ($file in @(Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop)) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop | Where-Object { $_.Name -ne '.patchbolt-backup-manifest.json' })) {
         if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Reparse-point file rejected: $($file.FullName)" }
         $rel = Get-PBRelativePath $Root $file.FullName
         $files += [pscustomobject]@{ Path = $rel; Length = [long]$file.Length; Sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash }
@@ -104,6 +104,12 @@ function Assert-PBManifestMatchesTree {
     }
     foreach ($dir in $actual.Directories) { if (-not $dirSet.Contains($dir.Path)) { throw "Unexpected backup directory: $($dir.Path)" } }
     foreach ($dir in $expectedDirs) { if (-not ($actual.Directories | Where-Object { $_.Path -ieq $dir.Path })) { throw "Missing backup directory: $($dir.Path)" } }
+    $requiredSecurity = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $null = $requiredSecurity.Add('Directory:.')
+    foreach ($entry in $expectedFiles) { $null = $requiredSecurity.Add("File:$($entry.Path)") }
+    foreach ($entry in $expectedDirs) { $null = $requiredSecurity.Add("Directory:$($entry.Path)") }
+    if ($securitySet.Count -ne $requiredSecurity.Count) { throw 'Security descriptor inventory does not match the file and directory inventory.' }
+    foreach ($key in $requiredSecurity) { if (-not $securitySet.Contains($key)) { throw "Missing security descriptor: $key" } }
     return $true
 }
 
