@@ -17,8 +17,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         var signatureSettings = GetNativeType("WinTrustSignatureSettings");
         var catalogInfo = GetNativeType("WinTrustCatalogInfo");
         var catalogFileInfo = GetNativeType("CatalogFileInfo");
-        var certContext = typeof(WindowsPkcs7SignerReader).GetNestedType(
-            "CertificateContext", BindingFlags.NonPublic)
+        var signerReader = typeof(WindowsAuthenticodePackageSignatureVerifier).Assembly.GetType(
+            "PatchBolt.Infrastructure.WindowsPkcs7SignerReader", throwOnError: true)!;
+        var certContext = signerReader.GetNestedType("CertificateContext", BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Native structure CertificateContext was not found.");
         var pointerSize = IntPtr.Size;
 
