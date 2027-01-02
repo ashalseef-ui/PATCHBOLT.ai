@@ -33,7 +33,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 signerSha1, signerSha256, DateTimeOffset.UtcNow, true,
                 "CN=Trusted Issuing CA", "01AB23CD",
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-                "CatalogAuthenticode", 0));
+                "CatalogAuthenticode", 0, null, "[]", "[]", true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
@@ -121,7 +121,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 new string('A', 40), signer, DateTimeOffset.UtcNow, true,
                 "CN=Trusted Issuing CA", "01AB23CD",
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-                "CatalogAuthenticode", 0, "CatalogTrusted"));
+                "CatalogAuthenticode", 0, "CatalogTrusted", "[]", "[]", true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, allowlist);
 
