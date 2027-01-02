@@ -67,7 +67,7 @@ The branch adds `.github/workflows/windows-authenticode-matrix.yml`, which runs 
 - Exact tested head: `d22e05099b9d2cdd2922b4b8336dfd33af864dcf`.
 - Application tests: 526 passed.
 - Web tests: 57 passed.
-- The application suite includes the real Microsoft-signed embedded EXE fixture, installed DriverStore catalog-member signer extraction fixture, and modified-member rejection check.
+- The application suite includes the real Microsoft-signed embedded EXE fixture, a SignTool-generated secondary-signature rejection fixture, installed DriverStore catalog-member signer extraction fixture, and modified-member rejection check.
 - Windows Authenticode matrix run #4: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53314075253; 9 targeted tests passed on `windows-2022` and 9 passed on `windows-2025`.
 - Build, JavaScript syntax, PowerShell syntax, and PowerShell path-safety checks passed.
 - Earlier custom catalog fixture attempts using `New-FileCatalog` could not load `Microsoft.PowerShell.Security` on the runner, including when explicitly invoking Windows PowerShell 5.1. Those attempts were replaced by the installed DriverStore catalog-member fixture above.
