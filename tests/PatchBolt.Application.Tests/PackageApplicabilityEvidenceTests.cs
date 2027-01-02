@@ -324,6 +324,28 @@ public sealed class PackageApplicabilityEvidenceTests
         finally { DeleteDatabase(path); }
     }
 
+    [Fact]
+    public async Task Invalid_provider_response_is_reported_as_provider_failure_not_history_conflict()
+    {
+        var path = NewDatabasePath();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        try
+        {
+            var fixture = Sign(key);
+            var store = new SqlitePackageApplicabilityEvidenceStore(
+                path, Enumerable.Repeat((byte)0x31, 32).ToArray());
+            var service = new PackageApplicabilityAssessmentService(
+                new InvalidEvidenceProvider(), store, fixture.Trust);
+
+            var result = await service.EvaluateAndPersistAsync(
+                Hash, Update, Endpoint, Now, CancellationToken.None);
+
+            Assert.Equal("ApplicabilityEvidenceProviderMalformed", result.Assessment.Code);
+            Assert.Equal(PackageApplicabilityStatus.Blocked, result.Assessment.Status);
+        }
+        finally { DeleteDatabase(path); }
+    }
+
     private static (SignedPackageApplicabilityEvidence Signed, PackageApplicabilitySourceTrust Trust,
         PackageApplicabilityEvidenceDocument Document) Sign(
         ECDsa key, string product = "Windows 11", string edition = "Enterprise",
@@ -349,6 +371,13 @@ public sealed class PackageApplicabilityEvidenceTests
             "fixture-source", "https://updates.example.test/v1/", "fixture-key",
             Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()));
         return (signed, trust, document);
+    }
+
+    private sealed class InvalidEvidenceProvider : IPackageApplicabilityEvidenceProvider
+    {
+        public Task<SignedPackageApplicabilityEvidence?> GetEvidenceAsync(
+            PackageApplicabilityEvidenceRequest request, CancellationToken cancellationToken) =>
+            throw new InvalidDataException("Response URI escaped the configured source prefix.");
     }
 
     private sealed class FixedEvidenceProvider(SignedPackageApplicabilityEvidence? evidence)
