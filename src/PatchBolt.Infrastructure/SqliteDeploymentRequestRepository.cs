@@ -34,6 +34,10 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         var targets = input.Targets.Select(x => x.Trim().ToUpperInvariant()).ToArray();
         var updates = input.Updates.Select(x => x.Trim()).ToArray();
         var blockers = new List<string>();
+        // Fetch and append signed source evidence before taking the deployment-request
+        // write lock. The transactional preflight below revalidates the persisted record.
+        if (_applicability is not null)
+            await IngestApplicabilityEvidenceAsync(input.PackageArtifactId, targets, updates, now, cancellationToken);
         string signatureStatus = "Missing";
         string? packageSha256 = null;
         long? packageSizeBytes = null;
@@ -194,7 +198,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                             blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable:" + hostname + ":" + selectedUpdate);
                             continue;
                         }
-                        var evaluation = await _applicability.EvaluateAndPersistAsync(
+                        var evaluation = await _applicability.RevalidateAsync(
                             packageSha256!, selectedUpdate, endpointProfile, now, cancellationToken);
                         if (evaluation.Assessment.Status != PackageApplicabilityStatus.Applicable)
                             blockers.Add("PackageApplicability:" + hostname + ":" + selectedUpdate + ":" + evaluation.Assessment.Code);
@@ -385,6 +389,78 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             "Deployment request rejected", $"Request {id}; reason: {reason.Trim()}.", now, cancellationToken, $"deployment-request:{id}");
         await transaction.CommitAsync(cancellationToken);
         return current with { State = "Rejected", ReviewedBy = actor.Trim(), ReviewedUtc = now, ReviewReason = reason.Trim() };
+    }
+
+    private async Task IngestApplicabilityEvidenceAsync(
+        string packageArtifactId, IReadOnlyList<string> targets, IReadOnlyList<string> updates,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        string? packageHash;
+        await using (var connection = new SqliteConnection(_connectionString))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using var package = connection.CreateCommand();
+            package.CommandText = "SELECT sha256 FROM package_artifacts WHERE id = $id;";
+            package.Parameters.AddWithValue("$id", packageArtifactId);
+            packageHash = await package.ExecuteScalarAsync(cancellationToken) as string;
+        }
+        if (!PackageArtifactRules.IsValidSha256(packageHash)) return;
+
+        foreach (var hostname in targets)
+        {
+            string? resultJson = null;
+            string? collectedText = null;
+            await using (var connection = new SqliteConnection(_connectionString))
+            {
+                await connection.OpenAsync(cancellationToken);
+                await using var scanCommand = connection.CreateCommand();
+                scanCommand.CommandText = """
+                    SELECT scan.result_json, scan.collected_utc
+                    FROM endpoint_scan_results scan
+                    JOIN endpoint_identity_baselines baseline
+                      ON baseline.id = scan.identity_baseline_id
+                     AND baseline.hostname = scan.hostname COLLATE NOCASE
+                     AND baseline.ad_object_guid = scan.ad_object_guid
+                     AND baseline.lifecycle_state = 'Current'
+                    JOIN devices device
+                      ON device.hostname = scan.hostname COLLATE NOCASE
+                     AND device.object_guid = scan.ad_object_guid
+                     AND device.identity_status = 'AD identity matched'
+                    WHERE scan.hostname = $hostname COLLATE NOCASE
+                      AND scan.collected_utc >= $minimum AND scan.collected_utc <= $maximum
+                    ORDER BY scan.collected_utc DESC LIMIT 1;
+                    """;
+                scanCommand.Parameters.AddWithValue("$hostname", hostname);
+                scanCommand.Parameters.AddWithValue("$minimum", now.AddMinutes(-30).ToString("O"));
+                scanCommand.Parameters.AddWithValue("$maximum", now.AddMinutes(2).ToString("O"));
+                await using var reader = await scanCommand.ExecuteReaderAsync(cancellationToken);
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    resultJson = reader.GetString(0);
+                    collectedText = reader.GetString(1);
+                }
+            }
+            if (resultJson is null ||
+                !DateTimeOffset.TryParse(collectedText, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var collected) ||
+                now - collected > TimeSpan.FromMinutes(30) || collected > now.AddMinutes(2))
+                continue;
+
+            EndpointScanResult scan;
+            try { scan = EndpointScanResultParser.Parse(resultJson); }
+            catch (Exception exception) when (exception is FormatException or InvalidOperationException) { continue; }
+            var product = scan.OperatingSystem.StartsWith("Microsoft Windows 10 ", StringComparison.Ordinal)
+                ? "Windows 10"
+                : scan.OperatingSystem.StartsWith("Microsoft Windows 11 ", StringComparison.Ordinal)
+                    ? "Windows 11" : "";
+            var profile = new EndpointApplicabilityProfile(product, scan.Edition, scan.Architecture, scan.Build);
+            foreach (var update in updates)
+            {
+                if (!UpdateIdentityRules.IsValid(update)) continue;
+                await _applicability!.EvaluateAndPersistAsync(
+                    packageHash, update, profile, now, cancellationToken);
+            }
+        }
     }
 
     private async Task<IReadOnlyList<string>> RevalidateApplicabilityAsync(
