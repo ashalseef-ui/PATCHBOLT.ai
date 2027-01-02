@@ -82,7 +82,7 @@ CI success is not independent security acceptance.
 
 ### PB-ASG-003 — successful CI, review not closed
 
-PR #14 adds administrator-only list/detail endpoints, bounded filters, paging, credential redaction, persisted state display and concurrency tests. Its CI run succeeded. The current diff nevertheless contains a concrete validation inconsistency: `SqliteManualJobRepository.SearchAsync` accepts `Take` up to 101 while the endpoint contract caps it at 100. This must be corrected and covered by a repository-level test. The PR discussion also requests review of ownership boundaries, cancellation races, transactional audit consistency, redaction across all free-text fields and the no-execution wording. These remain acceptance checkpoints, not presumed passes.
+PR #14 adds administrator-only list/detail endpoints, bounded filters, paging, credential redaction, persisted state display and concurrency tests. Its CI run succeeded. The repository's `Take` maximum of 101 is intentional: the endpoint requests `limit + 1` solely to calculate `hasMore`, then returns at most the public API limit of 100. This is not a contract mismatch and should not be changed to 100. Remaining acceptance checks include ownership boundaries, cancellation races, transactional audit consistency, redaction across all free-text fields and the no-execution wording; these are review checkpoints, not presumed passes.
 
 ### PB-ASG-004 — latest CI is red
 
@@ -99,7 +99,7 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 | RB-01 | Critical | Exact signer-to-artifact binding is not implemented | Complete PB-ASG-001 module, adversarial tests, successful CI, independent security review |
 | RB-02 | Critical | Authoritative applicability trust anchor/source is not provisioned | Independently verified source/key, protected configuration, source lifecycle and rotation evidence |
 | RB-03 | High | PB-ASG-002 has not received independent security review or combined integration test | Review record and integrated request/approval regression results |
-| RB-04 | High | PB-ASG-003 has Take=101 repository/endpoint contract mismatch | Fix plus repository and API regression tests; review of authorization, races, redaction and audit |
+| RB-04 | High | PB-ASG-003 requires independent authorization, race, redaction and audit review | Review record and regression evidence covering ownership, cancellation races, redaction and transactional audit consistency |
 | RB-05 | Critical | PB-ASG-004 latest Windows CI run fails ACL semantic verification | Correct semantic ACL verification and complete successful Windows CI |
 | RB-06 | High | No combined candidate has been built from all four workstreams | Integration branch, resolved diffs, full regression suite and CI against exact candidate SHA |
 | RB-07 | High | No real Windows Server/IIS recovery drill is evidenced | Controlled restore drill with hashes, ACL/readiness checks, measured recovery and rollback evidence |
@@ -120,7 +120,7 @@ Observed evidence:
 1. Complete PB-ASG-004 ACL/integrity fix and obtain green Windows CI.
 2. Complete PB-ASG-001 signer-to-artifact binding before treating any package as deployment-trusted.
 3. Close PB-ASG-002 trust provisioning and independent review; integrate it with signer binding in the single deployment preflight path.
-4. Correct and independently review PB-ASG-003; verify authorization, ownership, concurrency, audit and redaction.
+4. Independently review PB-ASG-003; verify authorization, ownership, concurrency, audit and redaction. Preserve the intentional 101-row repository lookahead for a 100-row API page.
 5. Build a combined integration candidate, resolve shared-file changes and run the complete regression/security/concurrency suite once the coherent integration is assembled.
 6. Perform a controlled Windows Server/IIS restore drill and collect operational evidence.
 7. Update production readiness only from verified evidence. Keep endpoint execution, scheduling and automation disabled unless their separate gates are met.
