@@ -106,7 +106,7 @@ public sealed class PackageSignerEvidenceValidatorTests
         await allowlist.AddAsync(signer, [".msu"], @"DOMAIN\administrator", CancellationToken.None);
         var verifiedResult = new PackageSignatureVerificationResult(
             true, true, "CatalogTrusted", "Trusted fixture signature", "CN=Trusted Publisher",
-            new string('A', 40), signer, DateTimeOffset.UtcNow);
+            new string('A', 40), signer, DateTimeOffset.UtcNow, true);
         var verification = new SqlitePackageSignatureVerificationService(
             database, packageDirectory, packages,
             new StubSignatureVerifier(verifiedResult), allowlist);
