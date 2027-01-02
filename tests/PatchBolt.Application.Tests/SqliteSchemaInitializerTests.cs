@@ -477,4 +477,85 @@ public sealed class SqliteSchemaInitializerTests
     }
 
 
+
+    [Fact]
+    public void Version_26_database_adds_chain_columns_and_marks_legacy_evidence_untrusted()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v26-chain-{Guid.NewGuid():N}.db");
+        try
+        {
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_utc TEXT NOT NULL);
+                    INSERT INTO schema_migrations(version, applied_utc) VALUES (26, '2027-01-02T00:00:00Z');
+                    CREATE TABLE package_signer_evidence (
+                        id TEXT PRIMARY KEY,
+                        artifact_id TEXT NOT NULL,
+                        artifact_sha256 TEXT NOT NULL,
+                        signer_certificate_sha256 TEXT NOT NULL,
+                        signer_subject TEXT NOT NULL,
+                        signer_issuer TEXT NOT NULL,
+                        signer_serial_number TEXT NOT NULL,
+                        signer_not_before_utc TEXT NOT NULL,
+                        signer_not_after_utc TEXT NOT NULL,
+                        signature_kind TEXT NOT NULL,
+                        verified_signature_index INTEGER NOT NULL,
+                        windows_trust_result TEXT NOT NULL,
+                        revocation_policy TEXT NOT NULL,
+                        captured_by TEXT NOT NULL,
+                        captured_utc TEXT NOT NULL,
+                        evidence_digest_sha256 TEXT NOT NULL,
+                        evidence_hmac_key_id TEXT NOT NULL DEFAULT '',
+                        evidence_hmac_sha256 TEXT NOT NULL DEFAULT ''
+                    );
+                    INSERT INTO package_signer_evidence(
+                        id, artifact_id, artifact_sha256, signer_certificate_sha256, signer_subject,
+                        signer_issuer, signer_serial_number, signer_not_before_utc, signer_not_after_utc,
+                        signature_kind, verified_signature_index, windows_trust_result, revocation_policy,
+                        captured_by, captured_utc, evidence_digest_sha256, evidence_hmac_key_id, evidence_hmac_sha256)
+                    VALUES ('evidence-1', 'artifact-1', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                        'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB', 'CN=Legacy', 'CN=Issuer',
+                        '01', '2026-01-01T00:00:00Z', '2028-01-01T00:00:00Z', 'EmbeddedAuthenticode', 0,
+                        'AuthenticodeTrusted', 'WinTrust revocation', 'legacy', '2027-01-02T00:00:00Z',
+                        'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC', 'key-1',
+                        'DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            SqliteSchemaInitializer.Initialize(path);
+            using var migrated = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            migrated.Open();
+            using var verify = migrated.CreateCommand();
+            verify.CommandText = """
+                SELECT signer_certificate_chain_json, signer_chain_status_json,
+                       signer_certificate_chain_trusted,
+                       (SELECT MAX(version) FROM schema_migrations)
+                FROM package_signer_evidence WHERE id = 'evidence-1';
+                """;
+            using var reader = verify.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(string.Empty, reader.GetString(0));
+            Assert.Equal(string.Empty, reader.GetString(1));
+            Assert.Equal(0, reader.GetInt32(2));
+            Assert.Equal(27, reader.GetInt32(3));
+        }
+        finally
+        {
+            ClearDatabasePool(path);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
 }
