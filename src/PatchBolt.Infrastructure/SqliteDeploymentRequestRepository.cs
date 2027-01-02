@@ -335,11 +335,25 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         var applicabilityBlockers = await RevalidateApplicabilityAsync(
             connection, transaction, current, now, cancellationToken);
         if (applicabilityBlockers.Count > 0)
+        {
+            await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
+                "Deployment request approval denied",
+                $"Request {id}; applicability revalidation failed; blockers: {string.Join(",", applicabilityBlockers)}.",
+                now, cancellationToken, $"deployment-request:{id}");
+            await transaction.CommitAsync(cancellationToken);
             throw new InvalidOperationException("Applicability evidence revalidation failed: " +
                 string.Join(",", applicabilityBlockers));
+        }
         if (!DeploymentRequestRules.CanApprove(current.Blockers, current.RequestedBy, actor) ||
             current.State != "PendingApproval")
+        {
+            await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
+                "Deployment request approval denied",
+                $"Request {id}; approval policy denied the transition; state: {current.State}.",
+                now, cancellationToken, $"deployment-request:{id}");
+            await transaction.CommitAsync(cancellationToken);
             throw new InvalidOperationException("Approval is blocked because one or more required evidence gates are missing, or self-approval was attempted.");
+        }
         await using var update = connection.CreateCommand();
         update.Transaction = transaction;
         update.CommandText = """
