@@ -190,6 +190,31 @@ function Write-PBAuditEvent {
     [PatchBoltAuditFileAppender]::Append([IO.Path]::GetFullPath($AuditPath), $line + [Environment]::NewLine)
 }
 
+function Get-PBSecurityDescriptorSddl([string]$Path) {
+    # Read owner/group/DACL through the ordinary FileSystemSecurity path and
+    # SACL through -Audit. Keep the sections separate: the -Audit view can
+    # materialize inherited DACL ACEs differently on Windows PowerShell 5.1.
+    $accessAcl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $auditAcl = Get-Acl -LiteralPath $Path -Audit -ErrorAction Stop
+    $accessRaw = [Security.AccessControl.RawSecurityDescriptor]::new([string]$accessAcl.Sddl)
+    $auditRaw = [Security.AccessControl.RawSecurityDescriptor]::new([string]$auditAcl.Sddl)
+
+    $saclMask = [int](
+        [Security.AccessControl.ControlFlags]::SystemAclPresent -bor
+        [Security.AccessControl.ControlFlags]::SystemAclDefaulted -bor
+        [Security.AccessControl.ControlFlags]::SystemAclAutoInheritRequired -bor
+        [Security.AccessControl.ControlFlags]::SystemAclAutoInherited -bor
+        [Security.AccessControl.ControlFlags]::SystemAclProtected
+    )
+    $flags = ([int]$accessRaw.ControlFlags -band (-bnot $saclMask)) -bor
+             ([int]$auditRaw.ControlFlags -band $saclMask)
+    $combined = [Security.AccessControl.RawSecurityDescriptor]::new(
+        [Security.AccessControl.ControlFlags]$flags,
+        $accessRaw.Owner, $accessRaw.Group, $auditRaw.SystemAcl, $accessRaw.DiscretionaryAcl
+    )
+    return $combined.GetSddlForm([Security.AccessControl.AccessControlSections]::All)
+}
+
 function Get-PBTreeInventory {
     param([string]$Root,[switch]$CaptureSecurity,[switch]$AllowManifest)
     $files = @(); $directories = @(); $security = @()
@@ -204,9 +229,9 @@ function Get-PBTreeInventory {
         $rel = Get-PBRelativePath $Root $dir.FullName
         if ($rel -ne '.') { $directories += [pscustomobject]@{ Path = $rel } }
         if ($CaptureSecurity) {
-            $acl = Get-Acl -LiteralPath $dir.FullName -Audit -ErrorAction Stop
-            if ([string]::IsNullOrWhiteSpace($acl.Sddl)) { throw "Could not capture directory security descriptor: $rel" }
-            $security += [pscustomobject]@{ Path = $rel; Kind = 'Directory'; Sddl = $acl.Sddl }
+            $sddl = Get-PBSecurityDescriptorSddl -Path $dir.FullName
+            if ([string]::IsNullOrWhiteSpace($sddl)) { throw "Could not capture directory security descriptor: $rel" }
+            $security += [pscustomobject]@{ Path = $rel; Kind = 'Directory'; Sddl = $sddl }
         }
     }
     foreach ($file in @(Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop | Where-Object {
@@ -216,9 +241,9 @@ function Get-PBTreeInventory {
         $rel = Get-PBRelativePath $Root $file.FullName
         $files += [pscustomobject]@{ Path = $rel; Length = [long]$file.Length; Sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash }
         if ($CaptureSecurity) {
-            $acl = Get-Acl -LiteralPath $file.FullName -Audit -ErrorAction Stop
-            if ([string]::IsNullOrWhiteSpace($acl.Sddl)) { throw "Could not capture file security descriptor: $rel" }
-            $security += [pscustomobject]@{ Path = $rel; Kind = 'File'; Sddl = $acl.Sddl }
+            $sddl = Get-PBSecurityDescriptorSddl -Path $file.FullName
+            if ([string]::IsNullOrWhiteSpace($sddl)) { throw "Could not capture file security descriptor: $rel" }
+            $security += [pscustomobject]@{ Path = $rel; Kind = 'File'; Sddl = $sddl }
         }
     }
     return [pscustomobject]@{ Files = @($files); Directories = @($directories); SecurityDescriptors = @($security) }
@@ -373,7 +398,7 @@ function Set-PBSecurityDescriptors {
         $target = if ($entry.Path -eq '.') { $Root } else { Join-Path $Root ($entry.Path.Replace('/', [IO.Path]::DirectorySeparatorChar)) }
         if (-not (Test-Path -LiteralPath $target -PathType Container)) { throw "Permission target directory is missing: $($entry.Path)" }
         Set-PBSecurityDescriptorSections -LiteralPath $target -Sddl $entry.Sddl
-        $verified = (Get-Acl -LiteralPath $target -Audit -ErrorAction Stop).Sddl
+        $verified = Get-PBSecurityDescriptorSddl -Path $target
         if (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $entry.Sddl -ActualSddl $verified)) {
             $expectedDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($entry.Sddl)
             $actualDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($verified)
@@ -391,7 +416,7 @@ function Set-PBSecurityDescriptors {
         $target = Join-Path $Root ($entry.Path.Replace('/', [IO.Path]::DirectorySeparatorChar))
         if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "Permission target file is missing: $($entry.Path)" }
         Set-PBSecurityDescriptorSections -LiteralPath $target -Sddl $entry.Sddl
-        $verified = (Get-Acl -LiteralPath $target -Audit -ErrorAction Stop).Sddl
+        $verified = Get-PBSecurityDescriptorSddl -Path $target
         if (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $entry.Sddl -ActualSddl $verified)) {
             throw "File security descriptor semantic verification failed: $($entry.Path). Expected SDDL: $($entry.Sddl). Actual SDDL: $verified"
         }
