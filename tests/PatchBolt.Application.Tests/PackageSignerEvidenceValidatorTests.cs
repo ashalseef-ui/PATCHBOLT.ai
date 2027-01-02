@@ -89,6 +89,29 @@ public sealed class PackageSignerEvidenceValidatorTests
     }
 
     [Fact]
+    public async Task Stale_windows_signature_result_is_rejected()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            var staleResult = fixture.VerifiedResult with
+            {
+                CheckedUtc = DateTimeOffset.UtcNow.AddMinutes(-3)
+            };
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(staleResult), fixture.Allowlist);
+
+            var result = await validator.ValidateAsync(
+                fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
+
+            Assert.False(result.Accepted);
+            Assert.Equal("SignerEvidenceStale", result.Code);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
+    [Fact]
     public async Task Signer_evidence_digest_detects_database_row_tampering()
     {
         var fixture = await CreateVerifiedFixtureAsync();
