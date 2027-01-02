@@ -238,7 +238,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
     {
         ArgumentNullException.ThrowIfNull(filter);
         if (filter.Take is < 1 or > 101 || filter.Skip is < 0 or > 100000)
-            throw new ArgumentOutOfRangeException(nameof(filter), "Job result limit must be between 1 and 100.");
+            throw new ArgumentOutOfRangeException(nameof(filter), "Job result limit must be between 1 and 101 (100 results plus one lookahead).");
         if (filter.Type is { } type && !Enum.IsDefined(type))
             throw new ArgumentOutOfRangeException(nameof(filter), "Job type is invalid.");
         if (filter.State is { } state && !Enum.IsDefined(state))
