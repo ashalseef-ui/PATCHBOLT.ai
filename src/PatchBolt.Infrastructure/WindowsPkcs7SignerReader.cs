@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 
@@ -57,12 +56,19 @@ internal static class WindowsPkcs7SignerReader
                 (contentType != Pkcs7SignedContent && contentType != Pkcs7SignedEmbeddedContent))
                 return null;
 
-            uint signerCount = 0;
-            uint signerCountSize = sizeof(uint);
-            if (!CryptMsgGetParam(message, MessageSignerCountParameter, 0,
-                    (IntPtr)(&signerCount), ref signerCountSize) ||
-                signerCountSize != sizeof(uint) || signerCount != 1)
-                return null;
+            var signerCountPointer = Marshal.AllocHGlobal(sizeof(uint));
+            try
+            {
+                uint signerCountSize = sizeof(uint);
+                if (!CryptMsgGetParam(message, MessageSignerCountParameter, 0,
+                        signerCountPointer, ref signerCountSize) ||
+                    signerCountSize != sizeof(uint) || Marshal.ReadInt32(signerCountPointer) != 1)
+                    return null;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(signerCountPointer);
+            }
 
             uint signerInfoSize = 0;
             if (!CryptMsgGetParam(message, MessageSignerCertificateInfoParameter, 0,
