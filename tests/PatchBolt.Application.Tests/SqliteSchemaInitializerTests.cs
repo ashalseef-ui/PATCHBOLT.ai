@@ -231,7 +231,7 @@ public sealed class SqliteSchemaInitializerTests
 
 
     [Fact]
-    public void Evidence_schema_reconciliation_repairs_legacy_partial_v24_and_v23_databases()
+    public void Evidence_schema_reconciliation_preserves_populated_data_in_both_v24_migration_orders_and_v23()
     {
         AssertEvidenceSchemaReconciles("applicability-only");
         AssertEvidenceSchemaReconciles("signer-only");
@@ -339,7 +339,61 @@ public sealed class SqliteSchemaInitializerTests
                 command.ExecuteNonQuery();
             }
 
+            // First initialization repairs the legacy one-table state. Then
+            // populate the other evidence table and initialize again. This exercises
+            // both applicability-first and signer-first migration orders against
+            // retained, populated evidence rather than only empty schemas.
             SqliteSchemaInitializer.Initialize(path);
+            if (legacyState == "applicability-only")
+            {
+                using var secondConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+                {
+                    DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+                }.ToString());
+                secondConnection.Open();
+                using var second = secondConnection.CreateCommand();
+                second.CommandText = """
+                    INSERT INTO package_artifacts
+                        (id, file_name, sha256, size_bytes, package_extension, stored_relative_path,
+                         imported_by, imported_utc, signature_status)
+                    VALUES ('artifact-1', 'fixture.msi',
+                            'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+                            1, '.msi', 'fixture.msi', 'test-admin', '2027-01-01T00:00:00Z', 'Pending');
+                    INSERT INTO package_signer_evidence
+                        (id, artifact_id, artifact_sha256, signer_certificate_sha256, signer_subject,
+                         signer_issuer, signer_serial_number, signer_not_before_utc, signer_not_after_utc,
+                         signature_kind, verified_signature_index, windows_trust_result, revocation_policy,
+                         captured_by, captured_utc, evidence_digest_sha256)
+                    VALUES ('signer-evidence', 'artifact-1',
+                            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                            'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                            'CN=Patch Publisher', 'CN=Test CA', '01', '2026-01-01T00:00:00Z',
+                            '2028-01-01T00:00:00Z', 'EmbeddedAuthenticode', 0, 'Trusted',
+                            'Online', 'test-admin', '2027-01-01T00:00:00Z',
+                            'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc');
+                    """;
+                second.ExecuteNonQuery();
+            }
+            else if (legacyState == "signer-only")
+            {
+                using var secondConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+                {
+                    DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+                }.ToString());
+                secondConnection.Open();
+                using var second = secondConnection.CreateCommand();
+                second.CommandText = """
+                    INSERT INTO package_applicability_evidence
+                        (evidence_id, package_sha256, update_identity, key_id, payload_base64,
+                         signature_base64, retrieved_from, payload_sha256, record_hmac, retrieved_utc, expires_utc)
+                    VALUES ('app-evidence', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                            'KB9999999:1', 'test-key', 'cGF5bG9hZA==', 'c2lnbmF0dXJl',
+                            'https://updates.example.test', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                            'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+                            '2027-01-01T00:00:00Z', '2027-01-02T00:00:00Z');
+                    """;
+                second.ExecuteNonQuery();
+            }
             SqliteSchemaInitializer.Initialize(path);
 
             using var verifyConnection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -369,8 +423,8 @@ public sealed class SqliteSchemaInitializerTests
             for (var i = 0; i < 10; i++)
                 Assert.Equal(1, reader.GetInt32(i));
             Assert.Equal(26, reader.GetInt32(10));
-            Assert.Equal(legacyState is "applicability-only" or "both" ? 1 : 0, reader.GetInt32(11));
-            Assert.Equal(legacyState is "signer-only" or "both" ? 1 : 0, reader.GetInt32(12));
+            Assert.Equal(legacyState is "applicability-only" or "signer-only" or "both" ? 1 : 0, reader.GetInt32(11));
+            Assert.Equal(legacyState is "applicability-only" or "signer-only" or "both" ? 1 : 0, reader.GetInt32(12));
         }
         finally
         {
