@@ -202,7 +202,10 @@ public static class PackageApplicabilityEvidenceValidator
             !string.Equals(actual.Host, prefix.Host, StringComparison.OrdinalIgnoreCase) ||
             actual.Port != prefix.Port)
             return false;
-        return actual.AbsolutePath.StartsWith(prefix.AbsolutePath, StringComparison.Ordinal);
+        var normalizedPrefix = prefix.AbsolutePath.TrimEnd('/');
+        return normalizedPrefix.Length == 0 ||
+            string.Equals(actual.AbsolutePath, normalizedPrefix, StringComparison.Ordinal) ||
+            actual.AbsolutePath.StartsWith(normalizedPrefix + "/", StringComparison.Ordinal);
     }
 
     private static bool IsKnownWindowsProduct(string value) =>
