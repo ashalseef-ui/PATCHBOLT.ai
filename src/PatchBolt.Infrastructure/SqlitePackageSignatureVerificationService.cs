@@ -101,6 +101,9 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             string.IsNullOrWhiteSpace(result.SignerSerialNumber) ||
             result.SignerNotBeforeUtc is null ||
             result.SignerNotAfterUtc is null ||
+            result.SignerCertificateChainTrusted is not true ||
+            string.IsNullOrWhiteSpace(result.SignerCertificateChainJson) ||
+            string.IsNullOrWhiteSpace(result.SignerChainStatusJson) ||
             result.SignerNotBeforeUtc!.Value > result.SignerNotAfterUtc!.Value ||
             now < result.SignerNotBeforeUtc!.Value || now > result.SignerNotAfterUtc!.Value ||
             result.SignatureKind is not ("EmbeddedAuthenticode" or "CatalogAuthenticode") ||
@@ -171,6 +174,9 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             !string.IsNullOrWhiteSpace(result.SignerSerialNumber) &&
             result.SignerNotBeforeUtc is not null &&
             result.SignerNotAfterUtc is not null &&
+            result.SignerCertificateChainTrusted is true &&
+            !string.IsNullOrWhiteSpace(result.SignerCertificateChainJson) &&
+            !string.IsNullOrWhiteSpace(result.SignerChainStatusJson) &&
             result.SignerNotBeforeUtc!.Value <= result.SignerNotAfterUtc!.Value &&
             (result.SignatureKind is "EmbeddedAuthenticode" or "CatalogAuthenticode") &&
             result.VerifiedSignatureIndex is >= 0;
@@ -233,6 +239,9 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
                 signatureKind = result.SignatureKind,
                 verifiedSignatureIndex = result.VerifiedSignatureIndex,
                 windowsTrustResult = result.WindowsTrustResult ?? result.Code,
+                signerCertificateChainJson = result.SignerCertificateChainJson,
+                signerChainStatusJson = result.SignerChainStatusJson,
+                signerCertificateChainTrusted = result.SignerCertificateChainTrusted,
                 revocationPolicy = "WinVerifyTrust:RevokeWholeChain;ProviderFlags:RevocationCheckChainExcludeRoot",
                 capturedBy = actor.Trim(),
                 capturedUtc
@@ -254,12 +263,14 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
                     (id, artifact_id, artifact_sha256, signer_certificate_sha256,
                      signer_subject, signer_issuer, signer_serial_number,
                      signer_not_before_utc, signer_not_after_utc, signature_kind,
-                     verified_signature_index, windows_trust_result, revocation_policy,
-                     captured_by, captured_utc, evidence_digest_sha256,
+                     verified_signature_index, windows_trust_result,
+                     signer_certificate_chain_json, signer_chain_status_json, signer_certificate_chain_trusted,
+                     revocation_policy, captured_by, captured_utc, evidence_digest_sha256,
                      evidence_hmac_key_id, evidence_hmac_sha256)
                 VALUES
                     ($id, $artifact, $hash, $certificate, $subject, $issuer, $serial,
-                     $notBefore, $notAfter, $kind, $index, $trust, $revocation,
+                     $notBefore, $notAfter, $kind, $index, $trust,
+                     $chainJson, $chainStatus, $chainTrusted, $revocation,
                      $actor, $captured, $digest, $hmacKeyId, $hmac);
                 """;
             evidence.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("N"));
@@ -274,6 +285,9 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             evidence.Parameters.AddWithValue("$kind", result.SignatureKind!);
             evidence.Parameters.AddWithValue("$index", result.VerifiedSignatureIndex!.Value);
             evidence.Parameters.AddWithValue("$trust", result.WindowsTrustResult ?? result.Code);
+            evidence.Parameters.AddWithValue("$chainJson", result.SignerCertificateChainJson!);
+            evidence.Parameters.AddWithValue("$chainStatus", result.SignerChainStatusJson!);
+            evidence.Parameters.AddWithValue("$chainTrusted", result.SignerCertificateChainTrusted == true ? 1 : 0);
             evidence.Parameters.AddWithValue("$revocation", "WinVerifyTrust:RevokeWholeChain;ProviderFlags:RevocationCheckChainExcludeRoot");
             evidence.Parameters.AddWithValue("$actor", actor.Trim());
             evidence.Parameters.AddWithValue("$captured", capturedUtc.ToString("O"));
