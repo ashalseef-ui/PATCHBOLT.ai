@@ -90,7 +90,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             }
             else
             {
-                blockers.Add("PackageArtifactNotFound");
+                throw new ArgumentException("The selected package artifact does not exist in the central package library.", nameof(input));
             }
         }
 
