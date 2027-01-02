@@ -768,9 +768,8 @@ public static class SqliteSchemaInitializer
                 cleanupJournal.ExecuteNonQuery();
             }
 
-            if (currentVersion < 24)
+            using (var signerEvidence = connection.CreateCommand())
             {
-                using var signerEvidence = connection.CreateCommand();
                 signerEvidence.Transaction = transaction;
                 signerEvidence.CommandText = """
                     CREATE TABLE IF NOT EXISTS package_signer_evidence (
