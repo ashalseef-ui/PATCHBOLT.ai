@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
@@ -10,12 +11,13 @@ using Xunit;
 namespace PatchBolt.Application.Tests;
 
 /// <summary>
-/// Builds and registers a short-lived self-signed catalog on the ephemeral Windows
-/// CI runner. The verifier must validate the catalog member and read its PKCS#7
-/// signer, but catalog promotion must remain fail-closed until broader review.
+/// Builds and registers a short-lived self-signed catalog using the Windows SDK
+/// tools on the ephemeral Windows CI runner. Catalog promotion remains fail-closed.
 /// </summary>
 public sealed class WindowsCatalogSignatureIntegrationTests
 {
+    private const string PfxPassword = "PatchBolt-Catalog-Fixture-2027!";
+
     [Fact]
     public async Task Catalog_member_trust_reads_catalog_signer_but_keeps_binding_fail_closed()
     {
@@ -28,68 +30,49 @@ public sealed class WindowsCatalogSignatureIntegrationTests
         Directory.CreateDirectory(payloadDirectory);
         Directory.CreateDirectory(catalogDirectory);
 
+        var packagePath = Path.Combine(payloadDirectory, "fixture.cab");
         var catalogPath = Path.Combine(catalogDirectory, "patchbolt-fixture.cat");
         var catalogName = Path.GetFileName(catalogPath);
-        var thumbprintPath = Path.Combine(root, "certificate-thumbprint.txt");
-        var setupScript = Path.Combine(root, "setup-catalog.ps1");
-        var cleanupScript = Path.Combine(root, "cleanup-catalog.ps1");
-        var setup = """
-            param([string]$PayloadDirectory, [string]$CatalogPath, [string]$ThumbprintPath)
-            $ErrorActionPreference = 'Stop'
-            $payload = Join-Path $PayloadDirectory 'payload.txt'
-            $cab = Join-Path $PayloadDirectory 'fixture.cab'
-            Set-Content -LiteralPath $payload -Value 'PatchBolt controlled catalog member fixture' -Encoding Ascii
-            $makecab = (Get-Command makecab.exe -ErrorAction Stop).Source
-            & $makecab $payload $cab | Out-Null
-            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $cab)) {
-                throw 'makecab failed to create the controlled CAB fixture.'
-            }
-
-            New-FileCatalog -Path $PayloadDirectory -CatalogFilePath $CatalogPath -CatalogVersion 2.0 | Out-Null
-            $certificate = New-SelfSignedCertificate -Subject 'CN=PatchBolt Catalog Integration Fixture' -Type CodeSigningCert -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -CertStoreLocation 'Cert:\CurrentUser\My' -NotAfter (Get-Date).AddDays(2)
-            Set-Content -LiteralPath $ThumbprintPath -Value $certificate.Thumbprint -NoNewline
-            foreach ($storeName in @('Root', 'TrustedPublisher')) {
-                $store = [System.Security.Cryptography.X509Certificates.X509Store]::new(
-                    $storeName, [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
-                $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-                try { $store.Add($certificate) } finally { $store.Close() }
-            }
-
-            $signature = Set-AuthenticodeSignature -FilePath $CatalogPath -Certificate $certificate -HashAlgorithm SHA256
-            if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
-                throw "Catalog signature was not trusted: $($signature.Status) $($signature.StatusMessage)"
-            }
-            Write-Output $certificate.Thumbprint
-            """;
-        var cleanup = """
-            param([string]$ThumbprintPath)
-            $ErrorActionPreference = 'Stop'
-            if (-not (Test-Path -LiteralPath $ThumbprintPath)) { exit 0 }
-            $thumbprint = (Get-Content -LiteralPath $ThumbprintPath -Raw).Trim()
-            foreach ($storeName in @('Root', 'TrustedPublisher', 'My')) {
-                $store = [System.Security.Cryptography.X509Certificates.X509Store]::new(
-                    $storeName, [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
-                $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-                try {
-                    foreach ($certificate in @($store.Certificates | Where-Object Thumbprint -eq $thumbprint)) {
-                        $store.Remove($certificate)
-                    }
-                } finally { $store.Close() }
-            }
-            """;
-
-        await File.WriteAllTextAsync(setupScript, setup, Encoding.UTF8);
-        await File.WriteAllTextAsync(cleanupScript, cleanup, Encoding.UTF8);
+        var cdfPath = Path.Combine(root, "patchbolt-fixture.cdf");
+        var pfxPath = Path.Combine(root, "patchbolt-fixture.pfx");
+        var payloadPath = Path.Combine(payloadDirectory, "payload.txt");
 
         IntPtr admin = IntPtr.Zero;
         IntPtr catalogContext = IntPtr.Zero;
         var catalogAdded = false;
+        X509Certificate2? publicSigner = null;
         try
         {
-            var setupOutput = await RunPowerShellAsync(
-                setupScript, payloadDirectory, catalogPath, thumbprintPath);
-            var thumbprint = File.ReadAllText(thumbprintPath).Trim();
-            Assert.Matches("^[0-9A-Fa-f]{40}$", thumbprint);
+            await File.WriteAllTextAsync(payloadPath, "PatchBolt controlled catalog member fixture", Encoding.ASCII);
+            var makeCab = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "makecab.exe");
+            Assert.True(File.Exists(makeCab), $"makecab.exe was not found at {makeCab}");
+            await RunToolAsync(makeCab, payloadPath, packagePath);
+
+            var cdf = $"""
+                [CatalogHeader]
+                Name=patchbolt-fixture.cat
+                ResultDir=.\catalog
+                PublicVersion=0x00000001
+                CatalogVersion=2
+                HashAlgorithms=SHA256
+                EncodingType=0x00010001
+
+                [CatalogFiles]
+                <HASH>fixture=.\payload\fixture.cab
+                """;
+            await File.WriteAllTextAsync(cdfPath, cdf + Environment.NewLine, Encoding.ASCII);
+
+            publicSigner = CreateAndTrustSigningCertificate(pfxPath);
+            var sdkMakeCat = FindWindowsSdkTool("makecat.exe");
+            var sdkSignTool = FindWindowsSdkTool("signtool.exe");
+
+            await RunToolAsync(sdkMakeCat, "-r", "-v", Path.GetFileName(cdfPath), workingDirectory: root);
+            Assert.True(File.Exists(catalogPath), "MakeCat did not create the catalog fixture.");
+
+            await RunToolAsync(sdkSignTool, "sign", "/fd", "SHA256", "/f", pfxPath,
+                "/p", PfxPassword, "/v", catalogPath);
+            await RunToolAsync(sdkSignTool, "verify", "/pa", "/v", catalogPath);
 
             Assert.True(CryptCATAdminAcquireContext2(
                 ref admin, IntPtr.Zero, "SHA256", IntPtr.Zero, 0),
@@ -101,72 +84,139 @@ public sealed class WindowsCatalogSignatureIntegrationTests
             Assert.True(CryptCATAdminReleaseCatalogContext(admin, catalogContext, 0));
             catalogContext = IntPtr.Zero;
 
-            var packagePath = Path.Combine(payloadDirectory, "fixture.cab");
             var info = new FileInfo(packagePath);
             var expectedHash = await ComputeSha256Async(packagePath);
-            var result = await new WindowsAuthenticodePackageSignatureVerifier().VerifyAsync(
+            var verifier = new WindowsAuthenticodePackageSignatureVerifier();
+            var result = await verifier.VerifyAsync(
                 new PackageSignatureVerificationRequest(packagePath, ".cab", expectedHash, info.Length),
                 CancellationToken.None);
 
             Assert.True(result.OperatingSystemTrustValid, result.Message);
             Assert.True(result.ArtifactBytesUnchanged, result.Message);
             Assert.Equal("AuthenticodeTrusted", result.Code);
-            Assert.Equal(thumbprint, result.SignerThumbprintSha1);
-            Assert.NotNull(result.SignerThumbprintSha256);
+            Assert.Equal(publicSigner.Thumbprint, result.SignerThumbprintSha1);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(publicSigner.RawData)),
+                result.SignerThumbprintSha256);
             Assert.False(result.SignerIdentityBoundToVerifiedSignature,
                 "Catalog promotion must remain fail-closed until catalog binding fixtures and independent review are complete.");
-            Assert.True(setupOutput.Contains(thumbprint, StringComparison.OrdinalIgnoreCase));
+
+            await File.AppendAllTextAsync(packagePath, "tampered");
+            var tamperedInfo = new FileInfo(packagePath);
+            var tamperedHash = await ComputeSha256Async(packagePath);
+            var tampered = await verifier.VerifyAsync(
+                new PackageSignatureVerificationRequest(packagePath, ".cab", tamperedHash, tamperedInfo.Length),
+                CancellationToken.None);
+            Assert.False(tampered.OperatingSystemTrustValid, tampered.Message);
+            Assert.Null(tampered.SignerThumbprintSha1);
+            Assert.Null(tampered.SignerThumbprintSha256);
         }
         finally
         {
             if (catalogContext != IntPtr.Zero && admin != IntPtr.Zero)
                 CryptCATAdminReleaseCatalogContext(admin, catalogContext, 0);
-            if (catalogAdded && admin != IntPtr.Zero &&
-                !CryptCATAdminRemoveCatalog(admin, catalogName, 0))
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not remove the temporary catalog from the Windows catalog database.");
+            if (catalogAdded && admin != IntPtr.Zero)
+                CryptCATAdminRemoveCatalog(admin, catalogName, 0);
             if (admin != IntPtr.Zero)
                 CryptCATAdminReleaseContext(admin, 0);
 
-            try { await RunPowerShellAsync(cleanupScript, thumbprintPath); }
-            catch { /* Best-effort cleanup; the CI runner is ephemeral. */ }
+            if (publicSigner is not null)
+            {
+                RemoveCertificateFromStore(StoreName.Root, publicSigner);
+                RemoveCertificateFromStore(StoreName.TrustedPublisher, publicSigner);
+                publicSigner.Dispose();
+            }
             try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
-    private static async Task<string> RunPowerShellAsync(string scriptPath, params string[] arguments)
+    private static X509Certificate2 CreateAndTrustSigningCertificate(string pfxPath)
     {
-        var windowsPowerShell = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-        if (!File.Exists(windowsPowerShell))
-            throw new FileNotFoundException("Windows PowerShell 5.1 is required for the catalog fixture.", windowsPowerShell);
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(
+            "CN=PatchBolt Catalog Integration Fixture", rsa,
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        var eku = new OidCollection { new("1.3.6.1.5.5.7.3.3") };
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(eku, true));
+        using var signerWithPrivateKey = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(2));
 
-        var start = new ProcessStartInfo(windowsPowerShell)
+        File.WriteAllBytes(pfxPath, signerWithPrivateKey.Export(X509ContentType.Pfx, PfxPassword));
+        var publicSigner = X509CertificateLoader.LoadCertificate(signerWithPrivateKey.RawData);
+        AddCertificateToStore(StoreName.Root, publicSigner);
+        AddCertificateToStore(StoreName.TrustedPublisher, publicSigner);
+        return publicSigner;
+    }
+
+    private static void AddCertificateToStore(StoreName storeName, X509Certificate2 certificate)
+    {
+        using var store = new X509Store(storeName, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadWrite);
+        store.Add(certificate);
+    }
+
+    private static void RemoveCertificateFromStore(StoreName storeName, X509Certificate2 certificate)
+    {
+        using var store = new X509Store(storeName, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadWrite);
+        foreach (var existing in store.Certificates.Find(X509FindType.FindByThumbprint, certificate.Thumbprint, false))
+            store.Remove(existing);
+    }
+
+    private static string FindWindowsSdkTool(string toolName)
+    {
+        var sdkRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            "Windows Kits", "10", "bin");
+        if (!Directory.Exists(sdkRoot))
+            throw new DirectoryNotFoundException($"Windows SDK binary directory was not found: {sdkRoot}");
+
+        var versionDirectories = Directory.GetDirectories(sdkRoot)
+            .OrderByDescending(path =>
+                Version.TryParse(Path.GetFileName(path), out var version) ? version : new Version(0, 0));
+        foreach (var versionDirectory in versionDirectories)
+        {
+            foreach (var architecture in new[] { "x64", "x86" })
+            {
+                var candidate = Path.Combine(versionDirectory, architecture, toolName);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+
+        throw new FileNotFoundException($"Windows SDK tool {toolName} was not found under {sdkRoot}");
+    }
+
+    private static async Task RunToolAsync(
+        string executable, params string[] arguments) =>
+        await RunToolAsync(executable, arguments, workingDirectory: null);
+
+    private static async Task RunToolAsync(
+        string executable, string[] arguments, string? workingDirectory)
+    {
+        var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true
         };
-        start.ArgumentList.Add("-NoProfile");
-        start.ArgumentList.Add("-NonInteractive");
-        start.ArgumentList.Add("-ExecutionPolicy");
-        start.ArgumentList.Add("Bypass");
-        start.ArgumentList.Add("-File");
-        start.ArgumentList.Add(scriptPath);
+        if (!string.IsNullOrWhiteSpace(workingDirectory))
+            start.WorkingDirectory = workingDirectory;
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
 
         using var process = Process.Start(start)
-            ?? throw new InvalidOperationException("Could not start Windows PowerShell for the catalog fixture.");
+            ?? throw new InvalidOperationException($"Could not start Windows SDK tool: {executable}");
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
         if (process.ExitCode != 0)
-            throw new InvalidOperationException($"PowerShell catalog fixture failed ({process.ExitCode}): {stderr}\n{stdout}");
-        return stdout;
+            throw new InvalidOperationException(
+                $"Windows SDK tool failed ({process.ExitCode}): {executable} {string.Join(" ", arguments)}\n{stderr}\n{stdout}");
     }
 
     private static async Task<string> ComputeSha256Async(string path)
