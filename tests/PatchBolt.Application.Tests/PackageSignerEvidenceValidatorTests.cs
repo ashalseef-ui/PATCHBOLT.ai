@@ -88,6 +88,44 @@ public sealed class PackageSignerEvidenceValidatorTests
         finally { DeleteDirectory(fixture.Root); }
     }
 
+    [Fact]
+    public async Task Signer_evidence_digest_detects_database_row_tampering()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                {
+                    DataSource = fixture.Database,
+                    Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite
+                }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var tamper = connection.CreateCommand();
+                // Simulate a privileged database/schema editor who can bypass append-only triggers.
+                tamper.CommandText = """
+                    DROP TRIGGER trg_package_signer_evidence_no_update;
+                    UPDATE package_signer_evidence
+                    SET signer_subject = 'CN=Tampered Publisher'
+                    WHERE artifact_id = $artifact;
+                    """;
+                tamper.Parameters.AddWithValue("$artifact", fixture.Artifact.Id);
+                await tamper.ExecuteNonQueryAsync();
+            }
+
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
+            var result = await validator.ValidateAsync(
+                fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
+
+            Assert.False(result.Accepted);
+            Assert.Equal("PersistedSignerCertificateEvidenceMismatch", result.Code);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
     private static async Task<VerifiedFixture> CreateVerifiedFixtureAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), "patchbolt-signer-evidence-" + Guid.NewGuid().ToString("N"));
