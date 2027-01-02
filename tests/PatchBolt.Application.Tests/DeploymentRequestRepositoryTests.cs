@@ -134,7 +134,7 @@ public sealed class DeploymentRequestRepositoryTests
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
                 "CatalogAuthenticode", 0, "CatalogTrusted"));
             var verificationService = new SqlitePackageSignatureVerificationService(
-                database, packageDirectory, packages, verifier, allowlist);
+                database, packageDirectory, packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
             var verified = await verificationService.VerifyAsync(
                 artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
             Assert.NotNull(verified);
