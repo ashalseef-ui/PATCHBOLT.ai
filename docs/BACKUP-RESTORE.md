@@ -33,7 +33,7 @@ A Robocopy exit code of 4 or higher is treated as failure; codes 4–7 indicate 
 
 ## Restore a backup
 
-Restore is destructive and requires the explicit `-ConfirmRestore` switch. Review the source backup and target path first.
+Restore is destructive and requires the explicit `-ConfirmRestore` switch. Review the source backup and target path first. The optional `-IisTransitionTimeoutSeconds` parameter bounds each IIS stop/start state transition (default 120 seconds; accepted range 1–600). If the requested state is not observed before the timeout, the restore fails closed; before the destructive mirror begins, it attempts to restore the pool's original running state.
 
 ```powershell
 .\scripts\Restore-PatchBolt.ps1 `
@@ -41,10 +41,11 @@ Restore is destructive and requires the explicit `-ConfirmRestore` switch. Revie
   -BackupDirectory 'E:\PatchBolt-Backups\PatchBolt-YYYYMMDD-HHMMSS' `
   -DataDirectory 'D:\ProgramData\PatchBolt.ai' `
   -RollbackRoot 'E:\PatchBolt-Rollback' `
+  -IisTransitionTimeoutSeconds 120 `
   -ConfirmRestore
 ```
 
-Before opening the manifest, the restore script rejects reparse points anywhere in the backup tree (including the manifest itself) and in an existing live-data destination tree. It validates the manifest format, summary counts, unique relative paths, complete security-descriptor inventory and parseability of every SDDL descriptor, then validates every backup file hash before stopping IIS. It then makes a pre-restore copy of the current data, mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore and verification succeeds. If stopping IIS or creating/verifying the pre-restore copy fails before the live-data mirror begins, the script attempts to return the pool to its original running state. Once live-data modification begins, any restore or verification failure intentionally leaves the pool stopped; preserve both the backup and pre-restore copy and review the failure before recovery. If mandatory audit persistence fails after a successful restore, the script attempts to stop the pool again and reports both failures if it cannot. The script also rejects reparse-point ancestors for the backup, live data and rollback paths, including existing path components above the configured directory. After restore, independently review the restored NTFS ACLs and confirm that the intended app-pool identity and authorized administrators have the required access.
+Before opening the manifest, the restore script rejects reparse points anywhere in the backup tree (including the manifest itself) and in an existing live-data destination tree. It validates the manifest format, summary counts, unique relative paths, complete security-descriptor inventory and parseability of every SDDL descriptor, then validates every backup file hash before stopping IIS. It then makes a pre-restore copy of the current data and independently verifies that copy. Immediately before the destructive mirror it rechecks the backup/live path trees for reparse points and revalidates the backup manifest and file hashes, catching changes introduced after initial preflight. It then mirrors the backup into the live directory, verifies restored sizes and SHA-256 hashes, and restarts the pool if it was running before restore and verification succeeds. If stopping IIS or creating/verifying the pre-restore copy fails before the live-data mirror begins, the script attempts to return the pool to its original running state. Once live-data modification begins, any restore or verification failure intentionally leaves the pool stopped; preserve both the backup and pre-restore copy and review the failure before recovery. If mandatory audit persistence fails after a successful restore, the script attempts to stop the pool again and reports both failures if it cannot. The script also rejects reparse-point ancestors for the backup, live data and rollback paths, including existing path components above the configured directory. After restore, independently review the restored NTFS ACLs and confirm that the intended app-pool identity and authorized administrators have the required access.
 
 ## Required restore drill
 
