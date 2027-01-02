@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
 
@@ -160,6 +163,109 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             !string.Equals(storedSubject, fresh.SignerSubject, StringComparison.Ordinal))
             return Reject("PersistedSignerEvidenceMismatch",
                 "Persisted signer evidence is missing, incomplete or does not match fresh verification of the exact artifact.", fresh.CheckedUtc);
+
+        string? evidenceArtifactHash = null;
+        string? evidenceCertificateHash = null;
+        string? evidenceSubject = null;
+        string? evidenceIssuer = null;
+        string? evidenceSerial = null;
+        string? evidenceNotBeforeText = null;
+        string? evidenceNotAfterText = null;
+        string? evidenceKind = null;
+        int? evidenceSignatureIndex = null;
+        string? evidenceTrustResult = null;
+        string? evidenceRevocationPolicy = null;
+        string? evidenceActor = null;
+        string? evidenceCapturedText = null;
+        string? evidenceDigest = null;
+        await using (var evidenceConnection = new SqliteConnection(_connectionString))
+        {
+            await evidenceConnection.OpenAsync(cancellationToken);
+            await using var evidenceCommand = evidenceConnection.CreateCommand();
+            evidenceCommand.CommandText = """
+                SELECT artifact_sha256, signer_certificate_sha256, signer_subject, signer_issuer,
+                       signer_serial_number, signer_not_before_utc, signer_not_after_utc,
+                       signature_kind, verified_signature_index, windows_trust_result,
+                       revocation_policy, captured_by, captured_utc, evidence_digest_sha256
+                FROM package_signer_evidence WHERE artifact_id = $id;
+                """;
+            evidenceCommand.Parameters.AddWithValue("$id", artifact.Id);
+            await using var evidenceReader = await evidenceCommand.ExecuteReaderAsync(cancellationToken);
+            if (await evidenceReader.ReadAsync(cancellationToken))
+            {
+                evidenceArtifactHash = evidenceReader.GetString(0);
+                evidenceCertificateHash = evidenceReader.GetString(1);
+                evidenceSubject = evidenceReader.GetString(2);
+                evidenceIssuer = evidenceReader.GetString(3);
+                evidenceSerial = evidenceReader.GetString(4);
+                evidenceNotBeforeText = evidenceReader.GetString(5);
+                evidenceNotAfterText = evidenceReader.GetString(6);
+                evidenceKind = evidenceReader.GetString(7);
+                evidenceSignatureIndex = evidenceReader.GetInt32(8);
+                evidenceTrustResult = evidenceReader.GetString(9);
+                evidenceRevocationPolicy = evidenceReader.GetString(10);
+                evidenceActor = evidenceReader.GetString(11);
+                evidenceCapturedText = evidenceReader.GetString(12);
+                evidenceDigest = evidenceReader.GetString(13);
+            }
+        }
+
+        if (evidenceArtifactHash is null || evidenceCertificateHash is null ||
+            evidenceSubject is null || evidenceIssuer is null || evidenceSerial is null ||
+            evidenceNotBeforeText is null || evidenceNotAfterText is null ||
+            evidenceKind is null || evidenceSignatureIndex is null ||
+            evidenceTrustResult is null || evidenceRevocationPolicy is null ||
+            evidenceActor is null || evidenceCapturedText is null || evidenceDigest is null)
+            return Reject("PersistedSignerCertificateEvidenceMissing",
+                "The package has no complete append-only signer certificate evidence record.", fresh.CheckedUtc);
+
+        DateTimeOffset evidenceNotBefore;
+        DateTimeOffset evidenceNotAfter;
+        DateTimeOffset evidenceCaptured;
+        try
+        {
+            evidenceNotBefore = DateTimeOffset.Parse(evidenceNotBeforeText, System.Globalization.CultureInfo.InvariantCulture);
+            evidenceNotAfter = DateTimeOffset.Parse(evidenceNotAfterText, System.Globalization.CultureInfo.InvariantCulture);
+            evidenceCaptured = DateTimeOffset.Parse(evidenceCapturedText, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (FormatException)
+        {
+            return Reject("PersistedSignerCertificateEvidenceInvalid",
+                "Persisted signer certificate validity or capture timestamps are invalid.", fresh.CheckedUtc);
+        }
+
+        var expectedEvidencePayload = JsonSerializer.Serialize(new
+        {
+            artifactId = artifact.Id,
+            artifactSha256 = evidenceArtifactHash,
+            signerCertificateSha256 = evidenceCertificateHash,
+            signerSubject = evidenceSubject,
+            signerIssuer = evidenceIssuer,
+            signerSerialNumber = evidenceSerial,
+            signerNotBeforeUtc = evidenceNotBefore,
+            signerNotAfterUtc = evidenceNotAfter,
+            signatureKind = evidenceKind,
+            verifiedSignatureIndex = evidenceSignatureIndex,
+            windowsTrustResult = evidenceTrustResult,
+            revocationPolicy = evidenceRevocationPolicy,
+            capturedBy = evidenceActor,
+            capturedUtc = evidenceCaptured
+        });
+        var expectedEvidenceDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(expectedEvidencePayload)));
+        if (!string.Equals(expectedEvidenceDigest, evidenceDigest, StringComparison.Ordinal) ||
+            !string.Equals(evidenceArtifactHash, artifact.Sha256, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(evidenceCertificateHash, freshThumbprint, StringComparison.Ordinal) ||
+            !string.Equals(evidenceSubject, fresh.SignerSubject, StringComparison.Ordinal) ||
+            !string.Equals(evidenceIssuer, fresh.SignerIssuer, StringComparison.Ordinal) ||
+            !string.Equals(evidenceSerial, fresh.SignerSerialNumber, StringComparison.OrdinalIgnoreCase) ||
+            evidenceNotBefore != fresh.SignerNotBeforeUtc ||
+            evidenceNotAfter != fresh.SignerNotAfterUtc ||
+            !string.Equals(evidenceKind, fresh.SignatureKind, StringComparison.Ordinal) ||
+            evidenceSignatureIndex != fresh.VerifiedSignatureIndex ||
+            evidenceNotBefore > evidenceNotAfter ||
+            now < evidenceNotBefore || now > evidenceNotAfter)
+            return Reject("PersistedSignerCertificateEvidenceMismatch",
+                "Persisted certificate evidence is corrupted, expired or does not match fresh verification of the exact package.", fresh.CheckedUtc);
 
         var activeEntries = (await _allowlist.GetAllAsync(cancellationToken))
             .Where(entry => entry.RevokedUtc is null)
