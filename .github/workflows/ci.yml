@@ -49,12 +49,16 @@ jobs:
           if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'This compatibility job must run Windows PowerShell 5.1.' }
           ./tests/PowerShell/Test-PathSafety.ps1
           ./tests/PowerShell/Test-BackupIntegrity.ps1
+          ./tests/PowerShell/Test-BackupRestoreIntegration.ps1
       - name: Test PowerShell path safety
         shell: pwsh
         run: ./tests/PowerShell/Test-PathSafety.ps1
       - name: Test PowerShell backup integrity
         shell: pwsh
         run: ./tests/PowerShell/Test-BackupIntegrity.ps1
+      - name: Test backup/restore Windows integration
+        shell: pwsh
+        run: ./tests/PowerShell/Test-BackupRestoreIntegration.ps1
       - name: Build
         run: dotnet build .\PatchBolt.ai.sln --configuration Release --no-restore
       - name: Test
