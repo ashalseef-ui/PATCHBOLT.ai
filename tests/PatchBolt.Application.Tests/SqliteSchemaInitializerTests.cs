@@ -231,7 +231,7 @@ public sealed class SqliteSchemaInitializerTests
 
 
     [Fact]
-    public void Evidence_schema_reconciliation_preserves_populated_data_in_both_v24_migration_orders_and_v23()
+    public void Evidence_schema_reconciliation_preserves_populated_data_in_both_v24_and_v25_migration_orders_and_v23()
     {
         AssertEvidenceSchemaReconciles("applicability-only");
         AssertEvidenceSchemaReconciles("signer-only");
