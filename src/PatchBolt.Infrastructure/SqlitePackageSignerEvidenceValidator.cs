@@ -283,6 +283,10 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             evidenceNotAfter != fresh.SignerNotAfterUtc ||
             !string.Equals(evidenceKind, fresh.SignatureKind, StringComparison.Ordinal) ||
             evidenceSignatureIndex != fresh.VerifiedSignatureIndex ||
+            !string.Equals(evidenceTrustResult, fresh.WindowsTrustResult ?? fresh.Code, StringComparison.Ordinal) ||
+            !string.Equals(evidenceRevocationPolicy,
+                "WinVerifyTrust:RevokeWholeChain;ProviderFlags:RevocationCheckChainExcludeRoot",
+                StringComparison.Ordinal) ||
             evidenceNotBefore > evidenceNotAfter ||
             now < evidenceNotBefore || now > evidenceNotAfter)
             return Reject("PersistedSignerCertificateEvidenceMismatch",
