@@ -8,13 +8,20 @@ public static class DeploymentRequestEndpoints
     {
         app.MapPost("/api/deployment-requests", async (
             DeploymentRequestInput input, HttpContext context,
-            IDeploymentRequestRepository requests, CancellationToken ct) =>
+            IDeploymentRequestRepository requests, IAuditWriter audit, CancellationToken ct) =>
         {
             var actor = context.User.Identity?.Name ?? "";
             if (!DeploymentRequestRules.TryValidate(input, actor, out var error))
+            {
+                await audit.WriteAsync(actor, "Deployment request denied", error, CancellationToken.None, "deployment-request");
                 return Results.BadRequest(new { error });
+            }
             try { return Results.Created("/api/deployment-requests", await requests.CreateAsync(input, actor, ct)); }
-            catch (ArgumentException exception) { return Results.BadRequest(new { error = exception.Message }); }
+            catch (ArgumentException exception)
+            {
+                await audit.WriteAsync(actor, "Deployment request denied", exception.Message, CancellationToken.None, "deployment-request");
+                return Results.BadRequest(new { error = exception.Message });
+            }
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
         app.MapGet("/api/deployment-requests", async (
@@ -25,7 +32,8 @@ public static class DeploymentRequestEndpoints
         }).RequireAuthorization(PatchBoltRoles.Approver);
 
         app.MapPost("/api/deployment-requests/{id}/approve", async (
-            string id, HttpContext context, IDeploymentRequestRepository requests, CancellationToken ct) =>
+            string id, HttpContext context, IDeploymentRequestRepository requests,
+            IAuditWriter audit, CancellationToken ct) =>
         {
             try
             {
@@ -33,20 +41,38 @@ public static class DeploymentRequestEndpoints
                 return result is null ? Results.NotFound() : Results.Ok(result);
             }
             catch (ArgumentException exception) { return Results.BadRequest(new { error = exception.Message }); }
-            catch (InvalidOperationException exception) { return Results.Conflict(new { error = exception.Message }); }
+            catch (InvalidOperationException exception)
+            {
+                await audit.WriteAsync(context.User.Identity?.Name ?? "Unknown",
+                    "Deployment approval denied", $"Request {id}; {exception.Message}",
+                    CancellationToken.None, $"deployment-request:{id}");
+                return Results.Conflict(new { error = exception.Message });
+            }
         }).RequireAuthorization(PatchBoltRoles.Approver);
 
         app.MapPost("/api/deployment-requests/{id}/reject", async (
             string id, DeploymentRejectionInput input, HttpContext context,
-            IDeploymentRequestRepository requests, CancellationToken ct) =>
+            IDeploymentRequestRepository requests, IAuditWriter audit, CancellationToken ct) =>
         {
             try
             {
                 var result = await requests.RejectAsync(id, context.User.Identity?.Name ?? "", input.Reason, ct);
                 return result is null ? Results.NotFound() : Results.Ok(result);
             }
-            catch (ArgumentException exception) { return Results.BadRequest(new { error = exception.Message }); }
-            catch (InvalidOperationException exception) { return Results.Conflict(new { error = exception.Message }); }
+            catch (ArgumentException exception)
+            {
+                await audit.WriteAsync(context.User.Identity?.Name ?? "Unknown",
+                    "Deployment rejection denied", $"Request {id}; {exception.Message}",
+                    CancellationToken.None, $"deployment-request:{id}");
+                return Results.BadRequest(new { error = exception.Message });
+            }
+            catch (InvalidOperationException exception)
+            {
+                await audit.WriteAsync(context.User.Identity?.Name ?? "Unknown",
+                    "Deployment rejection denied", $"Request {id}; {exception.Message}",
+                    CancellationToken.None, $"deployment-request:{id}");
+                return Results.Conflict(new { error = exception.Message });
+            }
         }).RequireAuthorization(PatchBoltRoles.Administrator);
 
         return app;
