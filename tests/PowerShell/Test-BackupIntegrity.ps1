@@ -1,0 +1,66 @@
+$ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot '..\..\scripts\PatchBolt.BackupIntegrity.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..\..\scripts\PatchBolt.PathSafety.psm1') -Force
+
+function Assert-True([bool]$Value,[string]$Message) { if (-not $Value) { throw $Message } }
+function Assert-Throws([scriptblock]$Action,[string]$Message) {
+    $threw = $false
+    try { & $Action | Out-Null } catch { $threw = $true }
+    if (-not $threw) { throw $Message }
+}
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('PatchBolt-BackupIntegrity-' + [Guid]::NewGuid().ToString('N'))
+$source = Join-Path $temp 'source'; $backup = Join-Path $temp 'backup'; $audit = Join-Path $temp '.patchbolt-recovery-audit.jsonl'
+try {
+    New-Item -ItemType Directory -Path (Join-Path $source 'nested') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'PatchBolt recovery evidence' -NoNewline
+    New-Item -ItemType Directory -Path $backup -Force | Out-Null
+    $sourceInventory = Get-PBTreeInventory -Root $source -CaptureSecurity
+    Assert-True ($sourceInventory.Files.Count -eq 1) 'Valid source inventory should contain one file.'
+    Assert-True ($sourceInventory.Directories.Count -eq 1) 'Directory inventory should contain the nested directory.'
+    Assert-True ($sourceInventory.SecurityDescriptors.Count -eq 3) 'ACL inventory must include root, nested directory and file.'
+    Copy-Item -LiteralPath (Join-Path $source '*') -Destination $backup -Recurse -Force
+    $backupInventory = Get-PBTreeInventory -Root $backup
+    $manifest = [pscustomobject]@{
+        FormatVersion = 2; BackupId = 'test-backup'; CreatedUtc = [DateTime]::UtcNow.ToString('O')
+        SourceDirectory = $source; FileCount = $sourceInventory.Files.Count; DirectoryCount = $sourceInventory.Directories.Count
+        Files = @($sourceInventory.Files); Directories = @($sourceInventory.Directories)
+        SecurityDescriptors = @($sourceInventory.SecurityDescriptors); RobocopyExitCode = 1
+    }
+    $manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
+    Write-PBAtomicJson -Value $manifest -Path $manifestPath
+    Assert-PBManifestMatchesTree -Root $backup -Manifest (Get-Content $manifestPath -Raw | ConvertFrom-Json) -VerifyHashes | Out-Null
+
+    $empty = Join-Path $temp 'empty'; New-Item -ItemType Directory -Path $empty | Out-Null
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $empty -Manifest $manifest -VerifyHashes } 'Empty/incomplete backup must be rejected.'
+    Assert-Throws { Assert-PBRelativePath '..\escape' } 'Traversal path must be rejected.'
+    Assert-Throws { Assert-PBRelativePath 'C:\outside' } 'Rooted path must be rejected.'
+
+    Set-Content -LiteralPath (Join-Path $backup 'unexpected.txt') -Value 'unexpected'
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Unexpected file must be rejected.'
+    Remove-Item -LiteralPath (Join-Path $backup 'unexpected.txt')
+    Remove-Item -LiteralPath (Join-Path $backup 'nested\data.txt')
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Missing file must be rejected.'
+    Copy-Item -LiteralPath (Join-Path $source 'nested\data.txt') -Destination (Join-Path $backup 'nested\data.txt')
+    Set-Content -LiteralPath (Join-Path $backup 'nested\data.txt') -Value 'altered' -NoNewline
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Hash mismatch must be rejected.'
+    Set-Content -LiteralPath (Join-Path $backup 'nested\data.txt') -Value 'PatchBolt recovery evidence' -NoNewline
+    Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes | Out-Null
+
+    $corrupt = '{ invalid manifest'
+    Assert-Throws { $corrupt | ConvertFrom-Json -ErrorAction Stop } 'Corrupt manifest JSON must be rejected.'
+    $aclBefore = Get-PBTreeInventory -Root $backup -CaptureSecurity
+    Set-PBSecurityDescriptors -Root $backup -Descriptors @($aclBefore.SecurityDescriptors)
+    $aclAfter = Get-PBTreeInventory -Root $backup -CaptureSecurity
+    Assert-True ($aclAfter.SecurityDescriptors.Count -eq $aclBefore.SecurityDescriptors.Count) 'ACL restore must leave a complete descriptor inventory.'
+    Assert-Throws { Write-PBAtomicJson -Value $manifest -Path (Join-Path $temp 'missing-parent\manifest.json') } 'Atomic manifest write must fail when parent is unavailable.'
+
+    Write-PBAuditEvent -AuditPath $audit -Operation 'Backup' -BackupId 'test-backup' -Source $source -Destination $backup -ManifestResult 'Verified' -PermissionResult 'Captured' -Outcome 'Succeeded' -FailureReason ''
+    $events = @(Get-Content -LiteralPath $audit)
+    Assert-True ($events.Count -eq 1) 'Audit event must be persisted.'
+    $event = $events[0] | ConvertFrom-Json
+    Assert-True ($event.Operation -eq 'Backup' -and $event.BackupId -eq 'test-backup' -and $event.Outcome -eq 'Succeeded') 'Audit event fields must be consistent.'
+}
+finally {
+    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+Write-Host 'PatchBolt backup-integrity tests passed.'
