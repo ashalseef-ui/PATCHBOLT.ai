@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $ConfirmRestore) { throw 'Restore is destructive. Re-run with -ConfirmRestore after reviewing the backup and target paths.' }
-Import-Module WebAdministration -ErrorAction Stop
+Import-Module WebAdministration -Global -ErrorAction Stop
 Import-Module (Join-Path $PSScriptRoot 'PatchBolt.PathSafety.psm1') -Force -ErrorAction Stop
 Import-Module (Join-Path $PSScriptRoot 'PatchBolt.BackupIntegrity.psm1') -Force -ErrorAction Stop
 
