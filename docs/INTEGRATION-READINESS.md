@@ -10,7 +10,7 @@
 
 **Release candidate: NOT READY. Integration acceptance: BLOCKED.**
 
-The four workstreams are not yet complete and independently accepted. PB-ASG-001 now has an active draft implementation in PR #18, but its production verifier deliberately leaves exact signer binding false and CI is pending on the current head. PB-ASG-002 and PB-ASG-003 have successful CI evidence on their current heads but still require independent review and trust/operational prerequisites. PB-ASG-004 CI is green, but a controlled Windows restore drill and independent review remain. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
+The four workstreams are not yet complete and independently accepted. PB-ASG-001 now has an active draft implementation in PR #18, but its production verifier deliberately leaves exact signer binding false. CI run #1021 has passed on the current head; critical signer-association, evidence-authenticity, request-creation race and shared migration blockers remain. PB-ASG-002 and PB-ASG-003 have successful CI evidence on their current heads but still require independent review and trust/operational prerequisites. PB-ASG-004 CI is green, but a controlled Windows restore drill and independent review remain. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
 
 This branch contains this integration register only. It does not silently combine or accept the workstream branches.
 
@@ -26,16 +26,16 @@ The existing solution is a .NET 10 solution with these project boundaries:
 
 The current host uses Windows Authentication, role-based authorization, a central antiforgery middleware for state-changing API calls, and centralized security response headers. `Program.cs` is the composition root and is therefore a cross-workstream integration hotspot.
 
-SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-001 and PB-ASG-002 both independently add different evidence tables under `if (currentVersion < 24)` and both set the schema version to 24. This is a confirmed migration collision: whichever module's migration 24 runs first causes the other module's `currentVersion < 24` block to be skipped, leaving its table and triggers absent. A simple reassignment to version 25 is not sufficient for both merge orders. The migration plan must be coordinated so each named schema change is applied exactly once regardless of PR order (for example, a shared combined migration or independently tracked idempotent migrations), with tests for both integration orders and upgrades from populated v23 databases. PB-ASG-003 reuses the existing manual-job tables and repository; its reviewed diff does not add a migration. PB-ASG-004 is PowerShell backup/restore work and does not alter the application schema.
+SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-001 and PB-ASG-002 both independently add different evidence tables under `if (currentVersion < 24)` and both set the schema version to 24. This is a confirmed migration collision: whichever module's migration 24 runs first causes the other module's `currentVersion < 24` block to be skipped, leaving its table and triggers absent. A simple reassignment to version 25 is not sufficient for both merge orders. The migration plan must be coordinated so each named schema change is applied exactly once regardless of PR order (for example, a shared combined migration or independently tracked idempotent migrations), with tests for both integration orders and upgrades from populated v23 databases. PB-ASG-003 reuses the existing manual-job tables and repository; its reviewed diff does not add a migration. PB-REL-001 is PowerShell backup/restore work and does not alter the application schema.
 
 ## 2. Workstream register
 
 | Workstream | Branch / PR | Current observed head | CI evidence | Integration status |
 |---|---|---|---|---|
-| PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; draft PR #18 | `f898e1125de268b0535d4d79a4c77902efe771b4` | Run [53305880372](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305880372) in progress | **PARTIAL — fail-closed draft; signer association and evidence integrity incomplete** |
+| PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; draft PR #18 | `f898e1125de268b0535d4d79a4c77902efe771b4` | Run [53305880372](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305880372) succeeded | **PARTIAL — fail-closed draft; signer association and evidence integrity incomplete** |
 | PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311` | Run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150) succeeded | **Review and trust configuration required** |
-| PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `60b2c6ebc4d2a8b285a703659fe115d614071f2b` | Run [53304186476](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304186476) succeeded | **Review findings remain open** |
-| PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `2744f81331edcfc59ddb04987666e094ea27cca2` | Run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) succeeded | **CI passed on corrected ACL comparison; operational restore drill and independent review remain** |
+| PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `c7521fb387d88b5a5822348a8b1feab676830700` | Run [53305672928](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305672928) succeeded (509 Application + 68 Web tests) | **Review findings remain open** |
+| PB-REL-001 backup/recovery | `reliability/enterprise-backup-restore-integrity`; draft PR #19 | `659a6b6808804c29fe71206177efb62e4f04ca77` | Run #1024 pending on latest head | **ACL and failure-path follow-up present; current-head CI and operational restore drill pending** |
 
 Branch comparisons against the baseline show PB-ASG-001 is 44 commits ahead/0 behind, PB-ASG-002 is 74 ahead/0 behind, PB-ASG-003 is 18 ahead/0 behind, and PB-ASG-004 is 17 ahead/0 behind. These are isolated branches; the integration register does not combine their code.
 
@@ -109,7 +109,7 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 | RB-02 | Critical | Authoritative applicability trust anchor/source is not provisioned | Independently verified source/key, protected configuration, source lifecycle and rotation evidence |
 | RB-03 | High | PB-ASG-002 has not received independent security review or combined integration test | Review record and integrated request/approval regression results |
 | RB-04 | High | PB-ASG-003 requires independent authorization, race, redaction and audit review | Review record and regression evidence covering ownership, cancellation races, redaction and transactional audit consistency |
-| RB-05 | High | PB-ASG-004 still needs operational restore evidence and independent review; the CI failure is resolved | Controlled Windows restore/read-back, rollback-copy and inventory/hash evidence, plus independent review |
+| RB-05 | High | PB-REL-001 needs current-head CI confirmation, operational restore evidence and independent review | Controlled Windows restore/read-back, rollback-copy and inventory/hash evidence, plus independent review |
 | RB-06 | High | No combined candidate has been built from all four workstreams | Integration branch, resolved diffs, full regression suite and CI against exact candidate SHA |
 | RB-07 | High | No real Windows Server/IIS recovery drill is evidenced | Controlled restore drill with hashes, ACL/readiness checks, measured recovery and rollback evidence |
 | RB-08 | High | No independent review/owner acceptance for security-critical modules | Recorded independent approvals; no self-acceptance by implementation author |
@@ -118,10 +118,10 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 ## 6. Verification record
 
 Observed evidence:
-- PB-ASG-001 latest PR head CI run [53305880372](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305880372): build and pre-test checks passed; .NET test step is still in progress on exact head `f898e1125de268b0535d4d79a4c77902efe771b4`; earlier head runs are not current-head evidence.
+- PB-ASG-001 latest PR head CI run [53305880372](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305880372): completed successfully on exact head `f898e1125de268b0535d4d79a4c77902efe771b4`.
 - PB-ASG-002 latest PR head CI run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150): completed successfully on exact head `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311`.
-- PB-ASG-003 latest PR head CI run [53304186476](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304186476): completed successfully.
-- PB-ASG-004 prior CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped. Follow-up run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) on SHA `2744f81331edcfc59ddb04987666e094ea27cca2` completed successfully, including the backup-integrity tests, build and .NET tests.
+- PB-ASG-003 latest PR head CI run [53305672928](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305672928): completed successfully; 509 Application and 68 Web tests passed.
+- PB-REL-001 latest PR #19 head is `659a6b6808804c29fe71206177efb62e4f04ca77`; CI run #1024 is pending on this head. Earlier run #981 passed on the prior head `2744f81331edcfc59ddb04987666e094ea27cca2`; it does not validate the new failure-path follow-up.
 - No combined four-workstream candidate has been built or tested in this audit.
 - No target Windows Server/IIS restore drill has been evidenced.
 - No new test suite was run by this integration audit; the above are observed GitHub Actions results, not local execution claims.
