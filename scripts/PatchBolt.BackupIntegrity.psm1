@@ -65,6 +65,92 @@ function Write-PBAtomicJson([object]$Value, [string]$Path) {
     }
 }
 
+if (-not ('PatchBoltAuditFileAppender' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class PatchBoltAuditFileAppender
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BY_HANDLE_FILE_INFORMATION
+    {
+        public uint FileAttributes;
+        public uint CreationTimeLow, CreationTimeHigh;
+        public uint LastAccessTimeLow, LastAccessTimeHigh;
+        public uint LastWriteTimeLow, LastWriteTimeHigh;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh, FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh, FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(
+        string name, uint access, uint share, IntPtr security, uint creation,
+        uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(
+        SafeFileHandle handle, out BY_HANDLE_FILE_INFORMATION info);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFilePointerEx(
+        SafeFileHandle handle, long distance, out long newPosition, uint method);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool WriteFile(
+        SafeFileHandle handle, byte[] buffer, uint count, out uint written, IntPtr overlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool FlushFileBuffers(SafeFileHandle handle);
+
+    public static void Append(string path, string text)
+    {
+        // GENERIC_WRITE + FILE_SHARE_READ excludes competing writers while this
+        // handle is open. OPEN_REPARSE_POINT opens the final object itself.
+        using (SafeFileHandle handle = CreateFile(
+            path, 0x40000000u, 0x00000001u, IntPtr.Zero, 4u, 0x00200000u, IntPtr.Zero))
+        {
+            if (handle.IsInvalid)
+                throw new IOException("Could not open audit file safely.", new Win32Exception(Marshal.GetLastWin32Error()));
+
+            BY_HANDLE_FILE_INFORMATION info;
+            if (!GetFileInformationByHandle(handle, out info))
+                throw new IOException("Could not inspect opened audit file.", new Win32Exception(Marshal.GetLastWin32Error()));
+            if ((info.FileAttributes & 0x00000400u) != 0)
+                throw new IOException("Audit destination may not be a reparse point.");
+            if ((info.FileAttributes & 0x00000010u) != 0)
+                throw new IOException("Audit destination must be a regular file.");
+
+            long position;
+            if (!SetFilePointerEx(handle, 0L, out position, 2u))
+                throw new IOException("Could not seek to audit file end.", new Win32Exception(Marshal.GetLastWin32Error()));
+
+            byte[] bytes = new System.Text.UTF8Encoding(false).GetBytes(text);
+            int offset = 0;
+            while (offset < bytes.Length)
+            {
+                byte[] remaining = new byte[bytes.Length - offset];
+                Buffer.BlockCopy(bytes, offset, remaining, 0, remaining.Length);
+                uint written;
+                if (!WriteFile(handle, remaining, (uint)remaining.Length, out written, IntPtr.Zero))
+                    throw new IOException("Could not append audit event.", new Win32Exception(Marshal.GetLastWin32Error()));
+                if (written == 0)
+                    throw new IOException("Audit append made no forward progress.");
+                offset += (int)written;
+            }
+            if (!FlushFileBuffers(handle))
+                throw new IOException("Could not flush audit event.", new Win32Exception(Marshal.GetLastWin32Error()));
+        }
+    }
+}
+'@
+}
+
 function Write-PBAuditEvent {
     param([string]$AuditPath,[string]$Operation,[string]$BackupId,[string]$Source,[string]$Destination,
           [string]$ManifestResult,[string]$PermissionResult,[string]$Outcome,[string]$FailureReason)
@@ -76,18 +162,11 @@ function Write-PBAuditEvent {
     $line = ConvertTo-Json -InputObject $event -Compress
     $parent = [IO.Path]::GetFullPath((Split-Path -Parent $AuditPath))
     if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'Audit directory is unavailable.' }
-    # Reject redirected parents and an existing audit-file reparse point before
-    # opening the append target. The same check is used for backup and restore.
+    # The parent and its ancestors must be protected against untrusted writers.
+    # The final audit object is opened with OPEN_REPARSE_POINT, inspected through
+    # that handle, and appended through the same handle to close the check/open race.
     Assert-NoReparsePointPath -Path $parent
-    if (Test-Path -LiteralPath $AuditPath) {
-        $auditItem = Get-Item -LiteralPath $AuditPath -Force -ErrorAction Stop
-        if ($auditItem.PSIsContainer) { throw 'Audit destination must be a file.' }
-        if (($auditItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw 'Audit destination may not be a reparse point.'
-        }
-        Assert-NoReparsePointPath -Path $AuditPath
-    }
-    [IO.File]::AppendAllText($AuditPath, $line + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+    [PatchBoltAuditFileAppender]::Append([IO.Path]::GetFullPath($AuditPath), $line + [Environment]::NewLine)
 }
 
 function Get-PBTreeInventory {
