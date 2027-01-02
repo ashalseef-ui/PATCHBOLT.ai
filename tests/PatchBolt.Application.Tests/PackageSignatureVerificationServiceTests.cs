@@ -99,6 +99,43 @@ public sealed class PackageSignatureVerificationServiceTests
     }
 
     [Fact]
+    public async Task Missing_external_hmac_key_blocks_package_promotion()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "patchbolt-signature-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var database = Path.Combine(root, "patchbolt.db");
+        try
+        {
+            SqliteSchemaInitializer.Initialize(database);
+            var packages = new SqlitePackageArtifactRepository(database, Path.Combine(root, "packages"));
+            var allowlist = new SqlitePublisherAllowlistRepository(database);
+            var bytes = System.Text.Encoding.UTF8.GetBytes("missing hmac key fixture");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            using var content = new MemoryStream(bytes);
+            var artifact = await packages.StoreAsync(content, "fixture.msu", hash,
+                @"DOMAIN\operator", CancellationToken.None);
+            var signer = new string('C', 64);
+            await allowlist.AddAsync(signer, [".msu"], @"DOMAIN\administrator", CancellationToken.None);
+            var verifier = new StubSignatureVerifier(new PackageSignatureVerificationResult(
+                true, true, "CatalogTrusted", "Windows accepted the catalog", "CN=Trusted Publisher",
+                new string('A', 40), signer, DateTimeOffset.UtcNow, true,
+                "CN=Trusted Issuing CA", "01AB23CD",
+                DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
+                "CatalogAuthenticode", 0, "CatalogTrusted"));
+            var service = new SqlitePackageSignatureVerificationService(
+                database, Path.Combine(root, "packages"), packages, verifier, allowlist);
+
+            var result = await service.VerifyAsync(artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
+
+            Assert.NotNull(result);
+            Assert.Equal("Rejected", result!.SignatureStatus);
+            Assert.Equal("SignerEvidenceIntegrityKeyUnavailable", result.Code);
+            Assert.NotEqual("Verified", (await packages.GetAsync(artifact.Id, CancellationToken.None))!.SignatureStatus);
+        }
+        finally { DeleteDirectory(root); }
+    }
+
+    [Fact]
     public async Task Revoked_publisher_between_policy_read_and_persistence_cannot_verify_package()
     {
         var root = Path.Combine(Path.GetTempPath(), "patchbolt-signature-" + Guid.NewGuid().ToString("N"));
