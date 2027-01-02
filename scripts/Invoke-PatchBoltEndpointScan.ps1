@@ -15,10 +15,9 @@ function Get-UpdatePolicySnapshot {
     $wu = Get-ItemProperty -LiteralPath $wuPath -ErrorAction SilentlyContinue
     $au = Get-ItemProperty -LiteralPath $auPath -ErrorAction SilentlyContinue
     $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='wuauserv'" -ErrorAction Stop
-    $startValue = $null
-    try {
-        $startValue = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\wuauserv' -ErrorAction Stop).Start
-    } catch { }
+    # This is a required read-only policy indicator. If the service registry
+    # cannot be inspected, fail the scan instead of reporting an unknown state as safe.
+    $startValue = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\wuauserv' -ErrorAction Stop).Start
 
     $identityName = 'unknown'
     $elevated = $false
@@ -183,19 +182,22 @@ try {
         updatePolicy = $policy
     }
 
-    try {
-        $pendingReboot = $false
-        $rebootPaths = @(
-            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
-            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
-        )
-        foreach ($path in $rebootPaths) {
-            if (Test-Path -LiteralPath $path) { $pendingReboot = $true }
-        }
-        $sessionManager = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue
-        if ($null -ne $sessionManager.PendingFileRenameOperations) { $pendingReboot = $true }
-        $payload.pending = $pendingReboot
-    } catch { }
+    # Pending-reboot state is a required deployment-safety input. Do not
+    # convert access/inspection errors into a false (safe) result.
+    $pendingReboot = $false
+    $rebootPaths = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
+    )
+    foreach ($path in $rebootPaths) {
+        if (Test-Path -LiteralPath $path -ErrorAction Stop) { $pendingReboot = $true }
+    }
+    $sessionManager = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction Stop
+    if ($sessionManager.PSObject.Properties.Name -contains 'PendingFileRenameOperations' -and
+        $null -ne $sessionManager.PendingFileRenameOperations) {
+        $pendingReboot = $true
+    }
+    $payload.pending = $pendingReboot
 
     $json = ConvertTo-Json -InputObject $payload -Depth 6 -Compress
     [Console]::Out.WriteLine($json)
