@@ -48,7 +48,16 @@ var applicabilitySourceId = builder.Configuration["PatchBolt:Applicability:Sourc
 var applicabilityKeyId = builder.Configuration["PatchBolt:Applicability:KeyId"];
 var applicabilityPublicKey = builder.Configuration["PatchBolt:Applicability:PublicKeySpkiBase64"];
 var applicabilityIntegrityKey = builder.Configuration["PatchBolt:Applicability:IntegrityKeyBase64"];
-var applicabilityConfigured = !string.IsNullOrWhiteSpace(applicabilityEndpoint) &&
+// Explicit, default-off production gates: possession of a URL/key alone must not
+// activate applicability. The verification flag is an operator attestation, not
+// proof; the source owner and key fingerprint still require independent validation.
+var applicabilityExplicitlyEnabled =
+    bool.TryParse(builder.Configuration["PatchBolt:Applicability:Enabled"], out var enabled) && enabled;
+var applicabilityTrustIndependentlyVerified =
+    bool.TryParse(builder.Configuration["PatchBolt:Applicability:TrustConfigurationVerified"], out var verified) && verified;
+var applicabilityConfigured = applicabilityExplicitlyEnabled &&
+    applicabilityTrustIndependentlyVerified &&
+    !string.IsNullOrWhiteSpace(applicabilityEndpoint) &&
     !string.IsNullOrWhiteSpace(applicabilitySourcePrefix) &&
     !string.IsNullOrWhiteSpace(applicabilitySourceId) &&
     !string.IsNullOrWhiteSpace(applicabilityKeyId) &&
