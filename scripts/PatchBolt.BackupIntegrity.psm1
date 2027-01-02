@@ -132,14 +132,13 @@ function Get-PBNormalizedAclSignature {
         }
         $entries += [pscustomobject]@{ Rank = $rank; Bytes = $hex }
     }
-    # Windows may canonicalize ACE order when applying an ACL. DACL entries are
-    # compared in Windows canonical groups (explicit deny, explicit allow,
-    # inherited deny, inherited allow); ACE bytes remain exact within each group.
-    # SACL ACE order does not change audit selection, so compare its exact ACE set.
+    # Windows may canonicalize DACL ACEs into deny/allow and explicit/inherited
+    # groups. Normalize group order only; preserve ACE order within each group.
+    # SACL order is retained exactly. No ACE is discarded or treated as a set.
     if ($Discretionary) {
-        return (@($entries | Sort-Object Rank, Bytes | ForEach-Object { "$($_.Rank):$($_.Bytes)" }) -join '|')
+        return (@($entries | Sort-Object Rank -Stable | ForEach-Object { "$($_.Rank):$($_.Bytes)" }) -join '|')
     }
-    return (@($entries | Sort-Object Bytes | ForEach-Object { $_.Bytes }) -join '|')
+    return (@($entries | ForEach-Object { $_.Bytes }) -join '|')
 }
 
 function Test-PBSecurityDescriptorEquivalent {
@@ -149,19 +148,20 @@ function Test-PBSecurityDescriptorEquivalent {
     if ([string]$expected.Owner -ne [string]$actual.Owner -or
         [string]$expected.Group -ne [string]$actual.Group) { return $false }
 
-    # Windows may recalculate AUTO_INHERITED and DEFAULTED bookkeeping bits
-    # while applying a descriptor. Compare flags that change effective ACL
-    # semantics; compare ACE contents separately.
-    $semanticFlags = [int](
-        [Security.AccessControl.ControlFlags]::DiscretionaryAclPresent -bor
-        [Security.AccessControl.ControlFlags]::SystemAclPresent -bor
-        [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected -bor
-        [Security.AccessControl.ControlFlags]::SystemAclProtected -bor
-        [Security.AccessControl.ControlFlags]::DiscretionaryAclAutoInheritRequired -bor
-        [Security.AccessControl.ControlFlags]::SystemAclAutoInheritRequired
+    # Windows may set AUTO_INHERITED and DEFAULTED bookkeeping bits while
+    # applying a descriptor. Ignore only those metadata bits; compare every
+    # other control bit (including ACL-present/protected and RMControlValid).
+    $ignoredControlFlags = [int](
+        [Security.AccessControl.ControlFlags]::OwnerDefaulted -bor
+        [Security.AccessControl.ControlFlags]::GroupDefaulted -bor
+        [Security.AccessControl.ControlFlags]::DiscretionaryAclDefaulted -bor
+        [Security.AccessControl.ControlFlags]::SystemAclDefaulted -bor
+        [Security.AccessControl.ControlFlags]::DiscretionaryAclAutoInherited -bor
+        [Security.AccessControl.ControlFlags]::SystemAclAutoInherited
     )
-    if (([int]$expected.ControlFlags -band $semanticFlags) -ne
-        ([int]$actual.ControlFlags -band $semanticFlags)) { return $false }
+    $expectedFlags = [int]$expected.ControlFlags -band (-bnot $ignoredControlFlags)
+    $actualFlags = [int]$actual.ControlFlags -band (-bnot $ignoredControlFlags)
+    if ($expectedFlags -ne $actualFlags) { return $false }
 
     # Resource-manager control data is meaningful only when RMControlValid is set.
     $rmControlValid = [Security.AccessControl.ControlFlags]::RMControlValid
