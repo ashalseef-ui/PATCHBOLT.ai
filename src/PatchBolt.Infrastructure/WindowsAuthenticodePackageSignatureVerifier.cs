@@ -427,23 +427,12 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         if (providerData == IntPtr.Zero)
             return null;
 
-        // Publisher policy is only implemented for one signer. Do not silently
-        // select signer zero when a PKCS#7 object exposes additional signers.
-        var providerDataPrefix = Marshal.PtrToStructure<CryptProviderDataPrefix>(providerData);
-        if (providerDataPrefix.Size < Marshal.SizeOf<CryptProviderDataPrefix>() ||
-            providerDataPrefix.SignerCount != 1 ||
-            providerDataPrefix.Signers == IntPtr.Zero)
-            return null;
-
+        // Publisher policy is only implemented for one signer. Probe the next
+        // signer through the provider helper rather than interpreting unstable
+        // provider-data structure offsets.
         var providerSigner = helpers.GetSignerFromChain(providerData, 0, false, 0);
-        if (providerSigner == IntPtr.Zero)
-            return null;
-
-        var signerPrefix = Marshal.PtrToStructure<CryptProviderSignerPrefix>(providerSigner);
-        if (signerPrefix.Size < Marshal.SizeOf<CryptProviderSignerPrefix>() ||
-            signerPrefix.CertificateChainCount == 0 ||
-            signerPrefix.Error != 0 ||
-            signerPrefix.ChainContext == IntPtr.Zero)
+        if (providerSigner == IntPtr.Zero ||
+            helpers.GetSignerFromChain(providerData, 1, false, 0) != IntPtr.Zero)
             return null;
 
         var providerCertificate = helpers.GetCertFromChain(providerSigner, 0);
@@ -477,45 +466,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             certificate.SerialNumber,
             certificate.NotBefore.ToUniversalTime(),
             certificate.NotAfter.ToUniversalTime());
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CryptProviderDataPrefix
-    {
-        public uint Size;
-        public IntPtr WinTrustData;
-        public int FileOpened;
-        public IntPtr ParentWindow;
-        public IntPtr ActionId;
-        public IntPtr CryptProvider;
-        public uint Error;
-        public uint RegistrySecuritySettings;
-        public uint RegistryPolicySettings;
-        public IntPtr ProviderFunctions;
-        public uint TrustStepErrorCount;
-        public IntPtr TrustStepErrors;
-        public uint StoreCount;
-        public IntPtr Stores;
-        public uint Encoding;
-        public IntPtr Message;
-        public uint SignerCount;
-        public IntPtr Signers;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CryptProviderSignerPrefix
-    {
-        public uint Size;
-        public uint VerifyAsOfLow;
-        public uint VerifyAsOfHigh;
-        public uint CertificateChainCount;
-        public IntPtr Certificates;
-        public uint SignerType;
-        public IntPtr SignerInfo;
-        public uint Error;
-        public uint CounterSignerCount;
-        public IntPtr CounterSigners;
-        public IntPtr ChainContext;
     }
 
     [StructLayout(LayoutKind.Sequential)]
