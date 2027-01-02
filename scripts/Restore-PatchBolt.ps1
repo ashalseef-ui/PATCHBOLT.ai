@@ -64,6 +64,8 @@ try {
     & robocopy.exe $backup $data /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP /XF '.patchbolt-backup-manifest.json'
     $restoreCode = $LASTEXITCODE
     if ($restoreCode -ge 4) { throw "Restore copy failed or reported mismatches (exit code $restoreCode). Pre-restore copy: $rollback" }
+    $targetManifest = Join-Path $data '.patchbolt-backup-manifest.json'
+    if (Test-Path -LiteralPath $targetManifest) { Remove-Item -LiteralPath $targetManifest -Force -ErrorAction Stop }
 
     Set-PBSecurityDescriptors -Root $data -Descriptors @($manifest.SecurityDescriptors)
     $permissionResult = 'Restored'
