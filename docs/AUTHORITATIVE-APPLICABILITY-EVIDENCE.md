@@ -67,10 +67,10 @@ The current test coverage includes exact package hash and update identity mismat
 | Request-time persistence and approval revalidation | Assessment service test and deployment approval path |
 | Provider request binding and response origin/path boundary | Provider tests |
 | Provider timeout | Runtime maps the configured HttpClient timeout to a blocked result; dedicated deterministic timeout test still required |
-| Concurrent approval | SQLite immediate transaction and conditional state update; dedicated concurrent-approval test still required |
+| Concurrent approval | Concurrent denied approval attempts are serialized and audited; a successful-approval race test is not currently reachable because other mandatory gates intentionally block approval |
 | Endpoint profile change | Revalidation reads the latest stored scan profile; dedicated approval-time profile-change test still required |
 | HMAC key rotation/recovery | Not implemented; see Trust configuration |
-| Existing database migration | Migration 24 and schema/readiness tests; a dedicated populated version-23 upgrade regression test remains required |
+| Existing database migration | Migration 24, schema/readiness tests and a populated version-23-to-24 upgrade regression test |
 | Microsoft source identity and production signing-key provenance | Not established; requires independent vendor verification and a Microsoft-specific source adapter |
 
 Approval denials caused by applicability revalidation or approval-policy/state checks are written to the central audit log in the same SQLite transaction before the denial is returned. This audit event records the request resource and reason codes, not secrets or signed payloads.
