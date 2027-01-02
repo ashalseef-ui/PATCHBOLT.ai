@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Text.RegularExpressions;
 using PatchBolt.Application;
 
 namespace PatchBolt.Infrastructure;
@@ -232,6 +233,70 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         return jobs;
     }
 
+    public async Task<IReadOnlyList<ManualJob>> SearchAsync(
+        ManualJobAdminFilter filter, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        if (filter.Take is < 1 or > 101 || filter.Skip is < 0 or > 100000)
+            throw new ArgumentOutOfRangeException(nameof(filter), "Job result limit must be between 1 and 101 (100 results plus one lookahead).");
+        if (filter.Type is { } type && !Enum.IsDefined(type))
+            throw new ArgumentOutOfRangeException(nameof(filter), "Job type is invalid.");
+        if (filter.State is { } state && !Enum.IsDefined(state))
+            throw new ArgumentOutOfRangeException(nameof(filter), "Job state is invalid.");
+        if (filter.CreatedFromUtc is { } from && filter.CreatedBeforeUtc is { } before && from >= before)
+            throw new ArgumentException("The start of the date range must be earlier than its exclusive end.", nameof(filter));
+        if (filter.Actor?.Length > 256 || filter.Target?.Length > 128 || filter.Search?.Length > 128)
+            throw new ArgumentException("A job filter exceeds its maximum length.", nameof(filter));
+
+        var ids = new List<string>();
+        await using (var connection = new SqliteConnection(_connectionString))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT job.id
+                FROM manual_jobs AS job
+                WHERE ($type IS NULL OR job.job_type = $type)
+                  AND ($state IS NULL OR job.state = $state)
+                  AND ($from IS NULL OR job.created_utc >= $from)
+                  AND ($before IS NULL OR job.created_utc < $before)
+                  AND ($actor = '' OR instr(lower(job.requested_by), lower($actor)) > 0)
+                  AND ($target = '' OR EXISTS (
+                      SELECT 1 FROM manual_job_targets AS target
+                      WHERE target.job_id = job.id
+                        AND instr(lower(target.hostname), lower($target)) > 0))
+                  AND ($search = '' OR instr(lower(job.id), lower($search)) > 0 OR EXISTS (
+                      SELECT 1 FROM manual_job_targets AS target
+                      WHERE target.job_id = job.id
+                        AND instr(lower(target.hostname), lower($search)) > 0))
+                ORDER BY job.created_utc DESC, job.id DESC
+                LIMIT $take OFFSET $skip;
+                """;
+            command.Parameters.AddWithValue("$type", filter.Type is null ? DBNull.Value : filter.Type.Value.ToString());
+            command.Parameters.AddWithValue("$state", filter.State is null ? DBNull.Value : filter.State.Value.ToString());
+            command.Parameters.AddWithValue("$from", filter.CreatedFromUtc is null ? DBNull.Value : filter.CreatedFromUtc.Value.ToUniversalTime().ToString("O"));
+            command.Parameters.AddWithValue("$before", filter.CreatedBeforeUtc is null ? DBNull.Value : filter.CreatedBeforeUtc.Value.ToUniversalTime().ToString("O"));
+            command.Parameters.AddWithValue("$actor", filter.Actor ?? "");
+            command.Parameters.AddWithValue("$target", filter.Target ?? "");
+            command.Parameters.AddWithValue("$search", filter.Search ?? "");
+            command.Parameters.AddWithValue("$take", filter.Take);
+            command.Parameters.AddWithValue("$skip", filter.Skip);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                ids.Add(reader.GetString(0));
+        }
+
+        var jobs = new List<ManualJob>(ids.Count);
+        foreach (var id in ids)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var job = await GetAsync(id, cancellationToken);
+            if (job is not null)
+                jobs.Add(job);
+        }
+        return jobs;
+    }
+
     public Task<bool> TryTransitionAsync(
         string id, ManualJobState expectedState, ManualJobState nextState,
         string outcome, CancellationToken cancellationToken) =>
@@ -241,6 +306,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         string id, ManualJobState expectedState, ManualJobState nextState,
         string actor, string outcome, CancellationToken cancellationToken)
     {
+        outcome = SanitizeJobText(outcome);
         if (string.IsNullOrWhiteSpace(actor) || actor.Length > 256 ||
             !Guid.TryParseExact(id, "N", out _) ||
             !ManualJobStateRules.CanTransition(expectedState, nextState))
@@ -362,7 +428,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
                 await SqliteAuditTransactionWriter.InsertAsync(
                     connection, transaction, actor, "Manual job target finalized",
                     $"Job {id}; target {target.Hostname}; previous state {target.PreviousState}; new state {nextState}. {outcome}",
-                    DateTimeOffset.UtcNow, cancellationToken, $"endpoint:{target.Hostname}");
+                    DateTimeOffset.UtcNow, cancellationToken, $"manual-job:{id}");
             }
         }
 
@@ -389,6 +455,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         string jobId, string hostname, ManualJobState expectedState, ManualJobState nextState,
         string actor, string outcome, CancellationToken cancellationToken)
     {
+        outcome = SanitizeJobText(outcome);
         if (!Guid.TryParseExact(jobId, "N", out _) ||
             !ActiveDirectoryComputerRules.IsValidComputerName(hostname) ||
             string.IsNullOrWhiteSpace(actor) || actor.Length > 256 ||
@@ -465,7 +532,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await SqliteAuditTransactionWriter.InsertAsync(
             connection, transaction, actor, action,
             $"Job {jobId}; target {hostname}; previous state {expectedState}; new state {nextState}. {outcome}",
-            now, cancellationToken, $"endpoint:{hostname}");
+            now, cancellationToken, $"manual-job:{jobId}");
 
         if (ManualJobStateRules.IsTerminal(nextState) && jobState is "Running" or "StopRequested")
         {
@@ -556,7 +623,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
             progressPercent is < 0 or > 100)
             return false;
 
-        progressMessage ??= "";
+        progressMessage = SanitizeJobText(progressMessage);
         if (progressMessage.Length > 512)
             progressMessage = progressMessage[..512];
 
@@ -576,4 +643,26 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
+
+    private static string SanitizeJobText(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var safe = value.Length > 2000 ? value[..2000] : value;
+
+        // Redact authentication headers before generic key/value pairs so an
+        // Authorization: Bearer value cannot leave the bearer token behind.
+        safe = Regex.Replace(safe, @"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", "$1 [REDACTED]");
+        safe = Regex.Replace(safe,
+            @"(?im)(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)",
+            "$1[REDACTED]$2");
+        safe = Regex.Replace(safe,
+            @"(?i)([""']?(?:password|passwd|pwd|secret|token|access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|authorization|credential)[""']?\s*[:=]\s*)(?:""[^""]*""|'[^']*'|[^\s,;&}\]]+)",
+            "$1[REDACTED]");
+        safe = Regex.Replace(safe, @"(?i)(://)[^/@\s:]+:[^/@\s]+@", "$1[REDACTED]@");
+        safe = Regex.Replace(safe, @"\bAKIA[0-9A-Z]{16}\b", "[REDACTED]");
+        safe = Regex.Replace(safe,
+            @"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+            "[REDACTED]");
+        return safe;
+    }
 }

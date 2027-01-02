@@ -24,13 +24,15 @@ The following evidence remains deliberately unavailable and therefore blocks app
 - A current live endpoint identity probe. Imported AD inventory and a previously stored scan are not proof of the currently responding endpoint. Remote transport is not enabled by this workflow.
 - Current free disk capacity, AC-power state, required service state and active servicing-process state.
 - Authoritative signer-to-exact-artifact binding, beyond the existing signature/publisher fields.
-- Trusted OS, edition, architecture and build applicability evidence bound to the exact package hash and update identity.
+- A configured, independently trusted signed evidence source for Windows product, edition, architecture and build applicability, bound to the exact package SHA-256 and UpdateID/revision. Missing, stale, malformed, conflicting or tampered evidence remains a hard blocker.
 - Persisted successful pilot evidence.
 
-The preflight policy has explicit PASSED, BLOCKED and WARNINGS outcomes. The integrated request repository never clears a blocker based on untrusted catalogue metadata. Until all required evidence is available, requests remain Blocked and cannot be approved.
+The applicability module reuses `PackageApplicabilityRules`, validates a detached ECDSA-SHA256 signed source payload against an out-of-band pinned trust anchor, and stores an append-only HMAC-protected history. It revalidates the signature, source, package hash, exact UpdateID/revision, freshness and endpoint profile at approval. No source is trusted by default: a vendor key and source identity must be independently verified and provisioned before the adapter can accept evidence. The Microsoft lifecycle workbook and package catalogue remain separate, non-authoritative sources for update applicability.
+
+The preflight policy has explicit PASSED, BLOCKED and WARNINGS outcomes. The integrated request repository never clears a blocker based on untrusted catalogue metadata. Administrator review notes can record ambiguity and rationale but cannot override evidence or security gates. Until all required evidence is available, requests remain Blocked and cannot be approved.
 
 ## Important implementation boundary
 
-These rules are a safety contract, not an execution path. They do not run installers, create endpoint tasks, schedule work, or grant access to an endpoint. Until the missing live evidence collection and trusted applicability/pilot evidence are implemented and validated, the web application must continue to deny approval for requests with blockers and must not execute deployment. Do not treat an Approved request as an execution job.
+These rules are a safety contract, not an execution path. They do not run installers, create endpoint tasks, schedule work, or grant access to an endpoint. Until the missing live endpoint identity, capacity/power/servicing and pilot evidence are implemented and validated, the web application must continue to deny approval for requests with blockers and must not execute deployment. The generic signed applicability provider is not a claim that Microsoft's WSUS Server-Server protocol or Microsoft's signing keys have been implemented/validated. Do not treat an Approved request as an execution job.
 
 Approval events must be persisted to the central audit log with the immutable job/request identifier, selected target and package identifiers, requester, approver, decision code, and UTC time. Failed or denied attempts must also be auditable. Never log secrets, package contents, or authentication tokens.

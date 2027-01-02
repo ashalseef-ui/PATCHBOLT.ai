@@ -72,8 +72,40 @@ public sealed class DeploymentRequestRepositoryTests
             Assert.Contains("CurrentEndpointCapacityPowerAndServicingEvidenceUnavailable:PC-001", request.Blockers);
             Assert.Contains("ActiveJobConflict:PC-001", request.Blockers);
 
+            var concurrentDenials = await Task.WhenAll(
+                Enumerable.Range(0, 2).Select(_ => Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None))));
+            Assert.All(concurrentDenials, denial =>
+                Assert.Contains("Applicability evidence revalidation failed", denial.Message, StringComparison.Ordinal));
+
+            var reviewRepository = new SqliteDeploymentRequestReviewRepository(path);
+            var review = await reviewRepository.AddAsync(request.Id,
+                new DeploymentRequestReviewInput("NeedsEvidence",
+                    "Applicability source provenance and exact package/update binding require administrator review.",
+                    "Validate the source signing key and obtain a corrected signed evidence revision."),
+                @"DOMAIN\administrator", CancellationToken.None);
+            Assert.Equal("NeedsEvidence", review.Outcome);
+            var stillBlocked = Assert.Single(await repository.GetRecentAsync(10, CancellationToken.None));
+            Assert.Equal("Blocked", stillBlocked.State);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None));
+
+            await using (var deniedAudit = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadOnly
+            }.ToString()))
+            {
+                await deniedAudit.OpenAsync();
+                await using var deniedQuery = deniedAudit.CreateCommand();
+                deniedQuery.CommandText = """
+                    SELECT COUNT(*) FROM audit_events
+                    WHERE actor = $actor AND action = 'Deployment request approval denied'
+                      AND resource = $resource;
+                    """;
+                deniedQuery.Parameters.AddWithValue("$actor", @"DOMAIN\approver");
+                deniedQuery.Parameters.AddWithValue("$resource", $"deployment-request:{request.Id}");
+                Assert.Equal(3L, (long)(await deniedQuery.ExecuteScalarAsync())!);
+            }
 
             var rejected = await repository.RejectAsync(
                 request.Id, @"DOMAIN\administrator", "Evidence is incomplete.", CancellationToken.None);
