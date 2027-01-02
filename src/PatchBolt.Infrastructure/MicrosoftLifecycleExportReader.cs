@@ -217,6 +217,7 @@ public static class MicrosoftLifecycleExportReader
 
 internal static class XlsxArchiveSafetyValidator
 {
+    private const long MaximumCompressedBytes = 25L * 1024 * 1024;
     private const int MaximumEntryCount = 512;
     private const long MaximumExpandedBytes = 64L * 1024 * 1024;
     private const long MaximumEntryBytes = 32L * 1024 * 1024;
@@ -225,6 +226,9 @@ internal static class XlsxArchiveSafetyValidator
     {
         if (!stream.CanSeek)
             throw new InvalidDataException("The XLSX workbook stream must be seekable for bounded archive validation.");
+
+        if (stream.Length > MaximumCompressedBytes)
+            throw new InvalidDataException("The XLSX archive exceeds the 25 MiB compressed-size safety limit.");
 
         stream.Position = 0;
         try
