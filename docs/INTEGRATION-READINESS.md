@@ -227,3 +227,10 @@ This is a material response to the PR #13/#18 migration collision, but the isola
 PR #20 is based on main commit `0970705f925402c7c0f0b547f38b24338d169953`, which is six commits ahead of the `2b853ef329e9782ec6e6fc7612148d41fc828484` base used by PR #13 and PR #18. The six intervening commits add the agent work-queue documents; the PR #20 migration code is not itself a combined PR #13/#18 integration. Compare results show the PR #20 branch and each feature branch have diverged from their common base. A coherent integration candidate must explicitly reconcile these branch histories and the shared `SqliteSchemaInitializer.cs`; do not infer compatibility from the standalone PR #20 CI run.
 
 The agent queue introduced on the PR #20 branch assigns PB-JOB-001 exclusive ownership of migration numbering/initializer changes while active, and requires PB-JOB-002/#18 and PB-JOB-004/#13 to coordinate schema work through that owner. Avoid parallel migration edits. PB-JOB-005 is a read-only independent review of PR #14 and must be performed by someone who did not author PR #14; implementation authors must not self-review or self-approve.
+
+
+### 10.6 PR #19 follow-up — concurrent audit-path replacement test
+
+PR #19 advanced after the preceding snapshot to head `929c065b76b2b0a2b9fdcaafe0d585162e128655`. The new commit adds a Windows race test that repeatedly swaps the audit destination between a symbolic link and a regular file while audit writes use the native no-follow handle appender. The test asserts that the external symlink target remains unchanged.
+
+No workflow run was returned for this exact head at the time of this update. Run #1169 (`53309620941`) targets the prior head `6c2e2ecd730ec80bc6a758ddc57f0f9fc61b1041` and must not be counted as validation of the new race test. The PR remains draft. Require exact-head CI and inspect that the race test demonstrates both safe rejection and successful ordinary-file appends; an unchanged external target alone could pass if the test never reaches a successful append. Do not claim the race is fully proven until the test is reliable on both supported PowerShell engines.
