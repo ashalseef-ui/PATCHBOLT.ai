@@ -28,8 +28,9 @@ public sealed class SqliteReadinessProbe
 
     public async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
     {
+        var integrityProtector = _integrityProtector;
         if (!Directory.Exists(_packageDirectory) ||
-            _integrityProtector is null || !_integrityProtector.IsReady)
+            integrityProtector is null || !integrityProtector.IsReady)
             return false;
 
         try
@@ -77,7 +78,7 @@ public sealed class SqliteReadinessProbe
                 await using var keyReader = await evidenceKeys.ExecuteReaderAsync(cancellationToken);
                 while (await keyReader.ReadAsync(cancellationToken))
                 {
-                    if (!_integrityProtector.CanVerify(keyReader.GetString(0)))
+                    if (!integrityProtector.CanVerify(keyReader.GetString(0)))
                         return false;
                 }
             }
