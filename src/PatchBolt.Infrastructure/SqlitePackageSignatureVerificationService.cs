@@ -13,11 +13,13 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
     private readonly IPackageArtifactRepository _packages;
     private readonly IPackageSignatureVerifier _verifier;
     private readonly IPublisherAllowlistRepository _allowlist;
+    private readonly IPackageSignerEvidenceIntegrityProtector? _integrityProtector;
     private readonly string _connectionString;
 
     public SqlitePackageSignatureVerificationService(
         string databasePath, string packageDirectory, IPackageArtifactRepository packages,
-        IPackageSignatureVerifier verifier, IPublisherAllowlistRepository allowlist)
+        IPackageSignatureVerifier verifier, IPublisherAllowlistRepository allowlist,
+        IPackageSignerEvidenceIntegrityProtector? integrityProtector = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
@@ -26,6 +28,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         _packages = packages;
         _verifier = verifier;
         _allowlist = allowlist;
+        _integrityProtector = integrityProtector;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = _databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
@@ -134,6 +137,17 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, rejected, false, null, cancellationToken);
         }
 
+        if (_integrityProtector is null || !_integrityProtector.IsReady)
+        {
+            var integrityKeyUnavailable = result with
+            {
+                Code = "SignerEvidenceIntegrityKeyUnavailable",
+                Message = "A separately configured 256-bit signer evidence HMAC key is required before package verification can be promoted."
+            };
+            return await PersistAsync(artifact.Id, artifact.PackageExtension, actor,
+                integrityKeyUnavailable, false, null, cancellationToken);
+        }
+
         var accepted = result with
         {
             Code = "PackageVerified",
@@ -222,7 +236,15 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
                 capturedBy = actor.Trim(),
                 capturedUtc
             });
-            var evidenceDigest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(evidencePayload)));
+            var evidenceMac = _integrityProtector?.Protect(evidencePayload)
+                ?? throw new InvalidOperationException("Package signer evidence HMAC protection is unavailable.");
+            var evidenceDigestPayload = JsonSerializer.Serialize(new
+            {
+                evidencePayload,
+                evidenceMac.KeyId,
+                evidenceMac.HmacSha256
+            });
+            var evidenceDigest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(evidenceDigestPayload)));
 
             await using var evidence = connection.CreateCommand();
             evidence.Transaction = transaction;
@@ -232,11 +254,12 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
                      signer_subject, signer_issuer, signer_serial_number,
                      signer_not_before_utc, signer_not_after_utc, signature_kind,
                      verified_signature_index, windows_trust_result, revocation_policy,
-                     captured_by, captured_utc, evidence_digest_sha256)
+                     captured_by, captured_utc, evidence_digest_sha256,
+                     evidence_hmac_key_id, evidence_hmac_sha256)
                 VALUES
                     ($id, $artifact, $hash, $certificate, $subject, $issuer, $serial,
                      $notBefore, $notAfter, $kind, $index, $trust, $revocation,
-                     $actor, $captured, $digest);
+                     $actor, $captured, $digest, $hmacKeyId, $hmac);
                 """;
             evidence.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("N"));
             evidence.Parameters.AddWithValue("$artifact", artifactId);
@@ -254,6 +277,8 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             evidence.Parameters.AddWithValue("$actor", actor.Trim());
             evidence.Parameters.AddWithValue("$captured", capturedUtc.ToString("O"));
             evidence.Parameters.AddWithValue("$digest", evidenceDigest);
+            evidence.Parameters.AddWithValue("$hmacKeyId", evidenceMac.KeyId);
+            evidence.Parameters.AddWithValue("$hmac", evidenceMac.HmacSha256);
             await evidence.ExecuteNonQueryAsync(cancellationToken);
         }
 
