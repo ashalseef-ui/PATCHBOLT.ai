@@ -54,6 +54,18 @@ try {
     Assert-True ($aclAfter.SecurityDescriptors.Count -eq $aclBefore.SecurityDescriptors.Count) 'ACL restore must leave a complete descriptor inventory.'
     Assert-Throws { Write-PBAtomicJson -Value $manifest -Path (Join-Path $temp 'missing-parent\manifest.json') } 'Atomic manifest write must fail when parent is unavailable.'
 
+    $sameDescriptor = (Get-Acl -LiteralPath $source).Sddl
+    Assert-True (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $sameDescriptor) 'Identical security descriptors must compare semantically equal.'
+    $changedDescriptor = (Get-Acl -LiteralPath $empty).Sddl
+    if ($sameDescriptor -cne $changedDescriptor) {
+        Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $changedDescriptor)) 'Different security descriptors must not compare equal.'
+    }
+    $sameTree = Get-PBTreeInventory -Root $source
+    $sameTreeCopy = Get-PBTreeInventory -Root $backup
+    Assert-PBTreeInventoriesEqual -Expected $sameTree -Actual $sameTreeCopy -Context 'Test copy' | Out-Null
+    $badTreeCopy = [pscustomobject]@{ Files = @(); Directories = @($sameTreeCopy.Directories) }
+    Assert-Throws { Assert-PBTreeInventoriesEqual -Expected $sameTree -Actual $badTreeCopy -Context 'Tampered rollback copy' } 'Rollback inventory mismatch must be rejected.'
+
     Write-PBAuditEvent -AuditPath $audit -Operation 'Backup' -BackupId 'test-backup' -Source $source -Destination $backup -ManifestResult 'Verified' -PermissionResult 'Captured' -Outcome 'Succeeded' -FailureReason ''
     $events = @(Get-Content -LiteralPath $audit)
     Assert-True ($events.Count -eq 1) 'Audit event must be persisted.'

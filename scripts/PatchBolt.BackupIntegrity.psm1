@@ -113,6 +113,76 @@ function Assert-PBManifestMatchesTree {
     return $true
 }
 
+function Get-PBNormalizedAclSignature {
+    param([System.Security.AccessControl.GenericAcl]$Acl,[switch]$Discretionary)
+    if ($null -eq $Acl) { return '<null-acl>' }
+    $entries = @()
+    for ($i = 0; $i -lt $Acl.Count; $i++) {
+        $ace = $Acl[$i]
+        $bytes = [byte[]]::new($ace.BinaryLength)
+        $ace.GetBinaryForm($bytes, 0)
+        $hex = [Convert]::ToHexString($bytes)
+        $rank = 0
+        if ($Discretionary) {
+            $type = $ace.AceType.ToString()
+            $inherited = ($ace.AceFlags -band [Security.AccessControl.AceFlags]::Inherited) -ne 0
+            if ($type -match '^AccessDenied') { $rank = if ($inherited) { 2 } else { 0 } }
+            elseif ($type -match '^AccessAllowed') { $rank = if ($inherited) { 3 } else { 1 } }
+            else { $rank = if ($inherited) { 5 } else { 4 } }
+        }
+        $entries += [pscustomobject]@{ Rank = $rank; Bytes = $hex }
+    }
+    # Windows may canonicalize ACE order when applying an ACL. DACL entries are
+    # compared in Windows canonical groups (explicit deny, explicit allow,
+    # inherited deny, inherited allow); ACE bytes remain exact within each group.
+    # SACL ACE order does not change audit selection, so compare its exact ACE set.
+    if ($Discretionary) {
+        return (@($entries | Sort-Object Rank, Bytes | ForEach-Object { "$($_.Rank):$($_.Bytes)" }) -join '|')
+    }
+    return (@($entries | Sort-Object Bytes | ForEach-Object { $_.Bytes }) -join '|')
+}
+
+function Test-PBSecurityDescriptorEquivalent {
+    param([string]$ExpectedSddl,[string]$ActualSddl)
+    $expected = [Security.AccessControl.RawSecurityDescriptor]::new($ExpectedSddl)
+    $actual = [Security.AccessControl.RawSecurityDescriptor]::new($ActualSddl)
+    if ([string]$expected.Owner -ne [string]$actual.Owner -or
+        [string]$expected.Group -ne [string]$actual.Group -or
+        [int]$expected.ControlFlags -ne [int]$actual.ControlFlags -or
+        [int]$expected.ResourceManagerControl -ne [int]$actual.ResourceManagerControl) { return $false }
+    $expectedDacl = Get-PBNormalizedAclSignature -Acl $expected.DiscretionaryAcl -Discretionary
+    $actualDacl = Get-PBNormalizedAclSignature -Acl $actual.DiscretionaryAcl -Discretionary
+    if ($expectedDacl -cne $actualDacl) { return $false }
+    $expectedSacl = Get-PBNormalizedAclSignature -Acl $expected.SystemAcl
+    $actualSacl = Get-PBNormalizedAclSignature -Acl $actual.SystemAcl
+    return $expectedSacl -ceq $actualSacl
+}
+
+function Assert-PBTreeInventoriesEqual {
+    param([object]$Expected,[object]$Actual,[string]$Context = 'Tree copy')
+    if ($Expected.Files.Count -ne $Actual.Files.Count -or $Expected.Directories.Count -ne $Actual.Directories.Count) {
+        throw "$Context file or directory count differs from source."
+    }
+    $expectedFiles = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($file in $Expected.Files) { $expectedFiles.Add($file.Path, $file) }
+    foreach ($file in $Actual.Files) {
+        if (-not $expectedFiles.ContainsKey($file.Path)) { throw "$Context contains unexpected file: $($file.Path)" }
+        $source = $expectedFiles[$file.Path]
+        if ([long]$source.Length -ne [long]$file.Length -or $source.Sha256 -cne $file.Sha256) {
+            throw "$Context file content differs from source: $($file.Path)"
+        }
+    }
+    $expectedDirs = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($dir in $Expected.Directories) { $null = $expectedDirs.Add($dir.Path) }
+    foreach ($dir in $Actual.Directories) {
+        if (-not $expectedDirs.Contains($dir.Path)) { throw "$Context contains unexpected directory: $($dir.Path)" }
+    }
+    foreach ($dir in $Expected.Directories) {
+        if (-not ($Actual.Directories | Where-Object { $_.Path -ieq $dir.Path })) { throw "$Context is missing directory: $($dir.Path)" }
+    }
+    return $true
+}
+
 function Set-PBSecurityDescriptors {
     param([string]$Root,[object[]]$Descriptors)
     $dirs = @($Descriptors | Where-Object { $_.Kind -eq 'Directory' } | Sort-Object { ($_.Path -split '[\\/]').Count })
@@ -123,7 +193,9 @@ function Set-PBSecurityDescriptors {
         $acl.SetSecurityDescriptorSddlForm($entry.Sddl, [Security.AccessControl.AccessControlSections]::All)
         Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
         $verified = (Get-Acl -LiteralPath $target -ErrorAction Stop).Sddl
-        if ($verified -ne $entry.Sddl) { throw "Directory security descriptor verification failed: $($entry.Path)" }
+        if (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $entry.Sddl -ActualSddl $verified)) {
+            throw "Directory security descriptor semantic verification failed: $($entry.Path)"
+        }
     }
     foreach ($entry in @($Descriptors | Where-Object { $_.Kind -eq 'File' })) {
         $target = Join-Path $Root ($entry.Path.Replace('/', [IO.Path]::DirectorySeparatorChar))
@@ -132,8 +204,9 @@ function Set-PBSecurityDescriptors {
         $acl.SetSecurityDescriptorSddlForm($entry.Sddl, [Security.AccessControl.AccessControlSections]::All)
         Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
         $verified = (Get-Acl -LiteralPath $target -ErrorAction Stop).Sddl
-        if ($verified -ne $entry.Sddl) { throw "File security descriptor verification failed: $($entry.Path)" }
+        if (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $entry.Sddl -ActualSddl $verified)) {
+            throw "File security descriptor semantic verification failed: $($entry.Path)"
+        }
     }
 }
-
-Export-ModuleMember -Function Get-PBTreeInventory,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors
+Export-ModuleMember -Function Get-PBTreeInventory,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors,Assert-PBTreeInventoriesEqual

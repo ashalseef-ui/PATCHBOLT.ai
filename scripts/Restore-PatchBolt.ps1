@@ -61,6 +61,9 @@ try {
         & robocopy.exe $data $rollback /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
         $rollbackCode = $LASTEXITCODE
         if ($rollbackCode -ge 4) { throw "Pre-restore rollback copy failed or reported mismatches (exit code $rollbackCode)." }
+        $liveInventory = Get-PBTreeInventory -Root $data
+        $rollbackInventory = Get-PBTreeInventory -Root $rollback
+        Assert-PBTreeInventoriesEqual -Expected $liveInventory -Actual $rollbackInventory -Context 'Pre-restore rollback copy' | Out-Null
     }
     New-Item -ItemType Directory -Path $data -Force -ErrorAction Stop | Out-Null
     Assert-NoReparsePointPath -Path $data
