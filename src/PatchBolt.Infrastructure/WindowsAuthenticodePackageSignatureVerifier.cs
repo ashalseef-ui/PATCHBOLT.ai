@@ -113,6 +113,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 !string.Equals(afterHash, request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult(Reject("ArtifactChangedDuringVerification",
                     "Package bytes changed during signature verification."));
+            if (signerIdentity is { CertificateChainTrusted: false })
+                return Task.FromResult(Reject("SignerCertificateChainUntrusted",
+                    "Windows trust accepted the signature, but the signer certificate chain could not be built to a trusted code-signing root from the PKCS#7 certificates and local trust stores."));
 
             var result = new PackageSignatureVerificationResult(
                 true, true, isCatalogPackage ? "CatalogTrusted" : "AuthenticodeTrusted",
@@ -127,14 +130,17 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 signerIdentity?.ThumbprintSha1,
                 signerIdentity?.ThumbprintSha256,
                 DateTimeOffset.UtcNow,
-                signerIdentity is not null && !isCatalogPackage,
+                signerIdentity is { CertificateChainTrusted: true } && !isCatalogPackage,
                 signerIdentity?.Issuer,
                 signerIdentity?.SerialNumber,
                 signerIdentity?.NotBeforeUtc,
                 signerIdentity?.NotAfterUtc,
                 isCatalogPackage ? "CatalogAuthenticode" : "EmbeddedAuthenticode",
                 0,
-                isCatalogPackage ? "CatalogTrusted" : "AuthenticodeTrusted");
+                isCatalogPackage ? "CatalogTrusted" : "AuthenticodeTrusted",
+                signerIdentity?.CertificateChainJson,
+                signerIdentity?.ChainStatusJson,
+                signerIdentity?.CertificateChainTrusted);
             return Task.FromResult(result);
         }
         catch (OperationCanceledException) { throw; }
@@ -406,10 +412,13 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         string Issuer,
         string SerialNumber,
         DateTimeOffset NotBeforeUtc,
-        DateTimeOffset NotAfterUtc);
+        DateTimeOffset NotAfterUtc,
+        string CertificateChainJson,
+        string ChainStatusJson,
+        bool CertificateChainTrusted);
 
-    // Read the end-entity signer certificate from the live WinTrust provider state.
-    // The caller closes that state only after this method returns.
+    // Read the signer certificate and its chain from the exact PKCS#7 message
+    // accepted by the immediately preceding WinVerifyTrust call.
     private static SignerIdentity? TryReadVerifiedSigner(string signedFilePath, bool embeddedSignature)
     {
         try
@@ -417,11 +426,12 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             // CryptQueryObject and CryptMsgGetParam read the PKCS#7 signer from the
             // exact embedded file or catalog file that the immediately preceding
             // WinVerifyTrust call accepted. Ambiguous/multi-signer messages fail closed.
-            using var certificate = WindowsPkcs7SignerReader.TryReadSingleSigner(
+            using var signerInfo = WindowsPkcs7SignerReader.TryReadSingleSigner(
                 signedFilePath, embeddedSignature);
-            if (certificate is null)
+            if (signerInfo is null)
                 return null;
 
+            var certificate = signerInfo.SignerCertificate;
             var encoded = certificate.RawData;
             var sha1 = certificate.Thumbprint;
             var sha256 = Convert.ToHexString(SHA256.HashData(encoded));
@@ -435,7 +445,10 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 certificate.Issuer,
                 certificate.SerialNumber,
                 certificate.NotBefore.ToUniversalTime(),
-                certificate.NotAfter.ToUniversalTime());
+                certificate.NotAfter.ToUniversalTime(),
+                signerInfo.CertificateChainJson,
+                signerInfo.ChainStatusJson,
+                signerInfo.CertificateChainTrusted);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
         {
