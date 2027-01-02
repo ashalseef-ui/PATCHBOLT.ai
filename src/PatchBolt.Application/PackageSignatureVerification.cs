@@ -15,7 +15,13 @@ public sealed record PackageSignatureVerificationResult(
     string? SignerThumbprintSha1,
     string? SignerThumbprintSha256,
     DateTimeOffset CheckedUtc,
-    bool SignerIdentityBoundToVerifiedSignature = false);
+    bool SignerIdentityBoundToVerifiedSignature = false,
+    string? SignerIssuer = null,
+    string? SignerSerialNumber = null,
+    DateTimeOffset? SignerNotBeforeUtc = null,
+    DateTimeOffset? SignerNotAfterUtc = null,
+    string? SignatureKind = null,
+    int? VerifiedSignatureIndex = null);
 
 public interface IPackageSignatureVerifier
 {
