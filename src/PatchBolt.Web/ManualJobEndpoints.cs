@@ -216,7 +216,15 @@ public static class ManualJobEndpoints
                     $"Read denied for job {job.Id}; requester ownership mismatch.", ct, $"job:{job.Id}");
                 return Results.Forbid();
             }
-            return Results.Ok(job);
+            return Results.Ok(job with
+            {
+                Outcome = SanitizeJobMessage(job.Outcome),
+                Targets = job.Targets.Select(target => target with
+                {
+                    ProgressMessage = SanitizeJobMessage(target.ProgressMessage),
+                    Outcome = SanitizeJobMessage(target.Outcome)
+                }).ToArray()
+            });
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
         return app;
