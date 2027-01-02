@@ -157,7 +157,7 @@ public sealed class PackageApplicabilityEvidenceTests
                 signed, trust, Hash, Update, Now, TimeSpan.FromHours(24));
             var store = new SqlitePackageApplicabilityEvidenceStore(path, Enumerable.Repeat((byte)0x5A, 32).ToArray());
             await store.AppendAsync(document, signed, validation.PayloadSha256!, CancellationToken.None);
-            Assert.NotNull(await store.GetLatestAsync(Hash, Update, CancellationToken.None));
+            Assert.NotNull(await store.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None));
 
             await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
             {
@@ -176,7 +176,7 @@ public sealed class PackageApplicabilityEvidenceTests
                 await drop.ExecuteNonQueryAsync();
             }
             await Assert.ThrowsAsync<CryptographicException>(() =>
-                store.GetLatestAsync(Hash, Update, CancellationToken.None));
+                store.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None));
         }
         finally { DeleteDatabase(path); }
     }
@@ -197,7 +197,7 @@ public sealed class PackageApplicabilityEvidenceTests
             await store.AppendAsync(first.Document, first.Signed, v1.PayloadSha256!, CancellationToken.None);
             await store.AppendAsync(second.Document, second.Signed, v2.PayloadSha256!, CancellationToken.None);
             await Assert.ThrowsAsync<InvalidDataException>(() =>
-                store.GetLatestAsync(Hash, Update, CancellationToken.None));
+                store.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None));
         }
         finally { DeleteDatabase(path); }
     }
@@ -218,7 +218,7 @@ public sealed class PackageApplicabilityEvidenceTests
             var v2 = PackageApplicabilityEvidenceValidator.Validate(second.Signed, second.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
             await store.AppendAsync(first.Document, first.Signed, v1.PayloadSha256!, CancellationToken.None);
             await store.AppendAsync(second.Document, second.Signed, v2.PayloadSha256!, CancellationToken.None);
-            var latest = await store.GetLatestAsync(Hash, Update, CancellationToken.None);
+            var latest = await store.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None);
             Assert.Equal(second.Document.EvidenceId, latest!.EvidenceId);
         }
         finally { DeleteDatabase(path); }
