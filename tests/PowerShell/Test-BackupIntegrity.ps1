@@ -209,12 +209,27 @@ try {
     Assert-Throws {
         Write-PBAuditEvent -AuditPath $auditLink -Operation 'Restore' -BackupId 'test-backup' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
     } 'Audit writes must reject a reparse-point audit file.'
-    # Race a final-component symlink replacement against the native no-follow
-    # handle open. The outside target must never receive an audit append.
+    # Prove the race harness exercises both a valid append and a safely
+    # rejected reparse-point open before racing final-component replacement.
     $raceAudit = Join-Path $temp 'audit-race.jsonl'
     $raceTarget = Join-Path $temp 'audit-race-target.jsonl'
+    $raceLink = Join-Path $temp 'audit-race-link.jsonl'
     $raceReady = Join-Path $temp 'audit-race-ready.txt'
     Set-Content -LiteralPath $raceTarget -Value 'outside-target-must-remain-unchanged' -NoNewline
+    [IO.File]::WriteAllText($raceAudit, 'ordinary-file')
+    $raceSuccessfulAppends = 0
+    Write-PBAuditEvent -AuditPath $raceAudit -Operation 'Restore' -BackupId 'race-positive-control' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
+    $raceSuccessfulAppends++
+    New-Item -ItemType SymbolicLink -Path $raceLink -Target $raceTarget -ErrorAction Stop | Out-Null
+    $raceRejectedOpens = 0
+    try {
+        Write-PBAuditEvent -AuditPath $raceLink -Operation 'Restore' -BackupId 'race-negative-control' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
+    } catch {
+        $raceRejectedOpens++
+    }
+    Assert-True ($raceSuccessfulAppends -ge 1) 'Race harness must prove an ordinary audit-file append succeeds.'
+    Assert-True ($raceRejectedOpens -ge 1) 'Race harness must prove an audit open is rejected while a reparse point is present.'
+    Remove-Item -LiteralPath $raceLink -Force
     $raceJob = Start-Job -ArgumentList $raceAudit,$raceTarget,$raceReady -ScriptBlock {
         param($auditPath,$targetPath,$readyPath)
         while ($true) {
