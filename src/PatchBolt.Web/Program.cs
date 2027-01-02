@@ -32,18 +32,26 @@ builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
     new SqlitePackageArtifactRepository(databasePath, packageDirectory));
 builder.Services.AddSingleton<IPackageSignatureVerifier, WindowsAuthenticodePackageSignatureVerifier>();
 builder.Services.AddSingleton<IPublisherAllowlistRepository>(_ => new SqlitePublisherAllowlistRepository(databasePath));
+builder.Services.AddSingleton<IPackageSignerEvidenceIntegrityProtector>(_ =>
+    new EnvironmentPackageSignerEvidenceIntegrityProtector(
+        builder.Configuration["PatchBolt:SignerEvidenceHmacKeys"] ??
+            Environment.GetEnvironmentVariable("PATCHBOLT_PACKAGE_SIGNER_EVIDENCE_HMAC_KEYS"),
+        builder.Configuration["PatchBolt:SignerEvidenceHmacActiveKeyId"] ??
+            Environment.GetEnvironmentVariable("PATCHBOLT_PACKAGE_SIGNER_EVIDENCE_HMAC_ACTIVE_KEY_ID")));
 builder.Services.AddSingleton<IPackageSignatureVerificationService>(sp =>
     new SqlitePackageSignatureVerificationService(databasePath, packageDirectory,
         sp.GetRequiredService<IPackageArtifactRepository>(),
         sp.GetRequiredService<IPackageSignatureVerifier>(),
-        sp.GetRequiredService<IPublisherAllowlistRepository>()));
+        sp.GetRequiredService<IPublisherAllowlistRepository>(),
+        sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>()));
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
 builder.Services.AddSingleton<IPackageSignerEvidenceValidator>(sp =>
     new SqlitePackageSignerEvidenceValidator(databasePath, packageDirectory,
         sp.GetRequiredService<IPackageArtifactRepository>(),
         sp.GetRequiredService<IPackageSignatureVerifier>(),
-        sp.GetRequiredService<IPublisherAllowlistRepository>()));
+        sp.GetRequiredService<IPublisherAllowlistRepository>(),
+        sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>()));
 builder.Services.AddSingleton<IDeploymentRequestRepository>(sp =>
     new SqliteDeploymentRequestRepository(databasePath,
         sp.GetRequiredService<IPackageSignerEvidenceValidator>(), packageDirectory));
