@@ -1,0 +1,129 @@
+Set-StrictMode -Version Latest
+
+function Get-PBRelativePath([string]$Root, [string]$Path) {
+    $relative = [IO.Path]::GetRelativePath($Root, $Path)
+    if ($relative -eq '.') { return '.' }
+    return $relative.Replace([IO.Path]::DirectorySeparatorChar, '/').Replace([IO.Path]::AltDirectorySeparatorChar, '/')
+}
+
+function Assert-PBRelativePath([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path) -or [IO.Path]::IsPathRooted($Path) -or
+        $Path.Contains(':') -or $Path.Contains([char]0) -or
+        @($Path -split '[\\/]') -contains '..' -or @($Path -split '[\\/]') -contains '.') {
+        throw 'Backup manifest contains an invalid relative path.'
+    }
+}
+
+function Write-PBAtomicJson([object]$Value, [string]$Path) {
+    $parent = Split-Path -Parent $Path
+    if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'Manifest parent directory is missing.' }
+    $temp = Join-Path $parent ('.' + [IO.Path]::GetFileName($Path) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        $json = ConvertTo-Json -InputObject $Value -Depth 12
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+        $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+        [IO.File]::Move($temp, $Path, $true)
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Write-PBAuditEvent {
+    param([string]$AuditPath,[string]$Operation,[string]$BackupId,[string]$Source,[string]$Destination,
+          [string]$ManifestResult,[string]$PermissionResult,[string]$Outcome,[string]$FailureReason)
+    $event = [ordered]@{
+        TimestampUtc = [DateTime]::UtcNow.ToString('O'); Operation = $Operation; BackupId = $BackupId
+        Source = $Source; Destination = $Destination; ManifestVerification = $ManifestResult
+        PermissionResult = $PermissionResult; Outcome = $Outcome; FailureReason = $FailureReason
+    }
+    $line = ConvertTo-Json -InputObject $event -Compress
+    $parent = Split-Path -Parent $AuditPath
+    if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'Audit directory is unavailable.' }
+    [IO.File]::AppendAllText($AuditPath, $line + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+}
+
+function Get-PBTreeInventory {
+    param([string]$Root,[switch]$CaptureSecurity)
+    $files = @(); $directories = @(); $security = @()
+    $rootItem = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
+    $allDirs = @($rootItem) + @(Get-ChildItem -LiteralPath $Root -Directory -Recurse -Force -ErrorAction Stop)
+    foreach ($dir in $allDirs) {
+        if (($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Reparse-point directory rejected: $($dir.FullName)" }
+        $rel = Get-PBRelativePath $Root $dir.FullName
+        if ($rel -ne '.') { $directories += [pscustomobject]@{ Path = $rel } }
+        if ($CaptureSecurity) {
+            $acl = Get-Acl -LiteralPath $dir.FullName -ErrorAction Stop
+            if ([string]::IsNullOrWhiteSpace($acl.Sddl)) { throw "Could not capture directory security descriptor: $rel" }
+            $security += [pscustomobject]@{ Path = $rel; Kind = 'Directory'; Sddl = $acl.Sddl }
+        }
+    }
+    foreach ($file in @(Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop)) {
+        if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Reparse-point file rejected: $($file.FullName)" }
+        $rel = Get-PBRelativePath $Root $file.FullName
+        $files += [pscustomobject]@{ Path = $rel; Length = [long]$file.Length; Sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash }
+        if ($CaptureSecurity) {
+            $acl = Get-Acl -LiteralPath $file.FullName -ErrorAction Stop
+            if ([string]::IsNullOrWhiteSpace($acl.Sddl)) { throw "Could not capture file security descriptor: $rel" }
+            $security += [pscustomobject]@{ Path = $rel; Kind = 'File'; Sddl = $acl.Sddl }
+        }
+    }
+    return [pscustomobject]@{ Files = @($files); Directories = @($directories); SecurityDescriptors = @($security) }
+}
+
+function Assert-PBManifestMatchesTree {
+    param([string]$Root,[object]$Manifest,[switch]$VerifyHashes)
+    if ($Manifest.FormatVersion -ne 2 -or [string]::IsNullOrWhiteSpace($Manifest.BackupId) -or
+        $null -eq $Manifest.Files -or $null -eq $Manifest.Directories -or $null -eq $Manifest.SecurityDescriptors) {
+        throw 'Unsupported or incomplete backup manifest.'
+    }
+    $expectedFiles = @($Manifest.Files); $expectedDirs = @($Manifest.Directories); $expectedSecurity = @($Manifest.SecurityDescriptors)
+    if ($expectedFiles.Count -eq 0) { throw 'Backup manifest contains no data files.' }
+    if ($expectedSecurity.Count -ne ($expectedFiles.Count + $expectedDirs.Count + 1)) { throw 'Backup manifest security descriptor inventory is incomplete.' }
+    $fileMap = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $expectedFiles) {
+        Assert-PBRelativePath $entry.Path
+        if ($entry.Length -lt 0 -or $entry.Sha256 -notmatch '^[A-Fa-f0-9]{64}$' -or $fileMap.ContainsKey($entry.Path)) { throw 'Invalid or duplicate file manifest entry.' }
+        $fileMap.Add($entry.Path, $entry)
+    }
+    $dirSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $expectedDirs) { Assert-PBRelativePath $entry.Path; if (-not $dirSet.Add($entry.Path)) { throw 'Duplicate directory manifest entry.' } }
+    $securitySet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $expectedSecurity) {
+        $key = "$($entry.Kind):$($entry.Path)"
+        if ($entry.Kind -notin @('File','Directory') -or [string]::IsNullOrWhiteSpace($entry.Sddl) -or -not $securitySet.Add($key)) { throw 'Invalid or duplicate security descriptor entry.' }
+        if ($entry.Path -ne '.') { Assert-PBRelativePath $entry.Path }
+    }
+    $actual = Get-PBTreeInventory -Root $Root
+    if ($actual.Files.Count -ne $expectedFiles.Count -or $actual.Directories.Count -ne $expectedDirs.Count) { throw 'Backup file or directory count does not match the manifest.' }
+    foreach ($file in $actual.Files) {
+        if (-not $fileMap.ContainsKey($file.Path)) { throw "Unexpected backup file: $($file.Path)" }
+        $expected = $fileMap[$file.Path]
+        if ($file.Length -ne [long]$expected.Length) { throw "Backup file size mismatch: $($file.Path)" }
+        if ($VerifyHashes -and $file.Sha256 -ne $expected.Sha256) { throw "Backup SHA-256 mismatch: $($file.Path)" }
+    }
+    foreach ($dir in $actual.Directories) { if (-not $dirSet.Contains($dir.Path)) { throw "Unexpected backup directory: $($dir.Path)" } }
+    foreach ($dir in $expectedDirs) { if (-not ($actual.Directories | Where-Object { $_.Path -ieq $dir.Path })) { throw "Missing backup directory: $($dir.Path)" } }
+    return $true
+}
+
+function Set-PBSecurityDescriptors {
+    param([string]$Root,[object[]]$Descriptors)
+    $dirs = @($Descriptors | Where-Object { $_.Kind -eq 'Directory' } | Sort-Object { ($_.Path -split '[\\/]').Count })
+    foreach ($entry in $dirs) {
+        $target = if ($entry.Path -eq '.') { $Root } else { Join-Path $Root ($entry.Path.Replace('/', [IO.Path]::DirectorySeparatorChar)) }
+        if (-not (Test-Path -LiteralPath $target -PathType Container)) { throw "Permission target directory is missing: $($entry.Path)" }
+        $acl = Get-Acl -LiteralPath $target -ErrorAction Stop
+        $acl.SetSecurityDescriptorSddlForm($entry.Sddl, [Security.AccessControl.AccessControlSections]::All)
+        Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
+    }
+    foreach ($entry in @($Descriptors | Where-Object { $_.Kind -eq 'File' })) {
+        $target = Join-Path $Root ($entry.Path.Replace('/', [IO.Path]::DirectorySeparatorChar))
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "Permission target file is missing: $($entry.Path)" }
+        $acl = Get-Acl -LiteralPath $target -ErrorAction Stop
+        $acl.SetSecurityDescriptorSddlForm($entry.Sddl, [Security.AccessControl.AccessControlSections]::All)
+        Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
+    }
+}
+
+Export-ModuleMember -Function Get-PBTreeInventory,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors
