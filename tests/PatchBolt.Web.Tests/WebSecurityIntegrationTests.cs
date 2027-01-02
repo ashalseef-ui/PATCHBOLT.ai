@@ -629,6 +629,15 @@ public sealed class WebSecurityIntegrationTests
         Assert.DoesNotContain("querysecret", body, StringComparison.Ordinal);
         Assert.DoesNotContain("uri-secret", body, StringComparison.Ordinal);
         Assert.DoesNotContain("signaturepayload123456", body, StringComparison.Ordinal);
+
+        using var historyResponse = await client.GetAsync("/api/jobs");
+        Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
+        var historyBody = await historyResponse.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("topsecret", historyBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("authsecret", historyBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("querysecret", historyBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("uri-secret", historyBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("signaturepayload123456", historyBody, StringComparison.Ordinal);
     }
 
 }
