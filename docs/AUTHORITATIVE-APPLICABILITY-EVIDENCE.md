@@ -66,7 +66,7 @@ The current test coverage includes exact package hash and update identity mismat
 | Conflicting and superseded history | Conflict and explicit supersession tests |
 | Request-time persistence and approval revalidation | Assessment service test and deployment approval path |
 | Provider request binding and response origin/path boundary | Provider tests |
-| Provider timeout | Runtime maps the configured HttpClient timeout to a blocked result; dedicated deterministic timeout test still required |
+| Provider timeout | Deterministic HttpClient timeout/cancellation test; service maps timeout to a blocked result |
 | Concurrent approval | Concurrent denied approval attempts are serialized and audited; a successful-approval race test is not currently reachable because other mandatory gates intentionally block approval |
 | Endpoint profile change | Revalidation reads the latest stored scan profile; dedicated approval-time profile-change test still required |
 | HMAC key rotation/recovery | Not implemented; see Trust configuration |
