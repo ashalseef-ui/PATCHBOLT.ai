@@ -24,6 +24,7 @@ function Write-PBAtomicJson([object]$Value, [string]$Path) {
     $parent = Split-Path -Parent $Path
     if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'Manifest parent directory is missing.' }
     $temp = Join-Path $parent ('.' + [IO.Path]::GetFileName($Path) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $replaceBackup = $temp + '.bak'
     try {
         $json = ConvertTo-Json -InputObject $Value -Depth 12
         $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
