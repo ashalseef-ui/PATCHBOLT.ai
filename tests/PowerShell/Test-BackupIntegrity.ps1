@@ -46,6 +46,7 @@ $global:PatchBoltFakeStopNoOp = $false
 $global:PatchBoltFakePoolState = 'Stopped'
 Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Started -TimeoutSeconds 1 -PollIntervalSeconds 1
 Assert-True ($global:PatchBoltFakePoolState -eq 'Started') 'IIS start transition must wait for and confirm Started state.'
+$global:PatchBoltFakePoolState = 'Stopped'
 $global:PatchBoltFakeStartFailure = $true
 Assert-Throws { Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Started -TimeoutSeconds 1 -PollIntervalSeconds 1 } 'IIS start command failure must be surfaced.'
 $global:PatchBoltFakeStartFailure = $false
