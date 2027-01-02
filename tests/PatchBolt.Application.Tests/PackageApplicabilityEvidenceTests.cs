@@ -165,6 +165,9 @@ public sealed class PackageApplicabilityEvidenceTests
                 await using var update = connection.CreateCommand();
                 update.CommandText = "UPDATE package_applicability_evidence SET payload_base64 = 'AAAA';";
                 await Assert.ThrowsAsync<SqliteException>(() => update.ExecuteNonQueryAsync());
+                await using var delete = connection.CreateCommand();
+                delete.CommandText = "DELETE FROM package_applicability_evidence;";
+                await Assert.ThrowsAsync<SqliteException>(() => delete.ExecuteNonQueryAsync());
                 await using var drop = connection.CreateCommand();
                 drop.CommandText = """
                     DROP TRIGGER trg_package_applicability_evidence_no_update;
