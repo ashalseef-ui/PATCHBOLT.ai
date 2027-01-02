@@ -532,7 +532,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         await SqliteAuditTransactionWriter.InsertAsync(
             connection, transaction, actor, action,
             $"Job {jobId}; target {hostname}; previous state {expectedState}; new state {nextState}. {outcome}",
-            now, cancellationToken, $"manual-job:{jobId};endpoint:{hostname}");
+            now, cancellationToken, $"manual-job:{jobId}");
 
         if (ManualJobStateRules.IsTerminal(nextState) && jobState is "Running" or "StopRequested")
         {
