@@ -24,6 +24,7 @@ public sealed record PackageSignerEvidenceMac(string KeyId, string HmacSha256);
 public interface IPackageSignerEvidenceIntegrityProtector
 {
     bool IsReady { get; }
+    bool CanVerify(string keyId);
     PackageSignerEvidenceMac? Protect(string canonicalPayload);
     bool Verify(string keyId, string canonicalPayload, string hmacSha256);
 }
