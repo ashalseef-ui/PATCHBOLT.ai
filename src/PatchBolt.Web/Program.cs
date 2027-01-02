@@ -23,6 +23,9 @@ builder.Services.AddSingleton<IDeviceIdentityHistoryReadRepository>(_ => new Sql
 builder.Services.AddSingleton<ISavedInventoryViewRepository>(_ => new SqliteSavedInventoryViewRepository(databasePath));
 builder.Services.AddSingleton<IManualJobRepository>(_ => new SqliteManualJobRepository(databasePath));
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient("PatchBoltApplicabilityEvidence", client =>
+    client.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton(_ => new SqliteLifecycleCatalogStore(databasePath));
 builder.Services.AddSingleton<ILifecycleCatalogReader>(sp => sp.GetRequiredService<SqliteLifecycleCatalogStore>());
 builder.Services.AddSingleton<MicrosoftLifecycleCatalogSyncService>();
@@ -39,7 +42,52 @@ builder.Services.AddSingleton<IPackageSignatureVerificationService>(sp =>
         sp.GetRequiredService<IPublisherAllowlistRepository>()));
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
-builder.Services.AddSingleton<IDeploymentRequestRepository>(_ => new SqliteDeploymentRequestRepository(databasePath));
+var applicabilityEndpoint = builder.Configuration["PatchBolt:Applicability:EvidenceEndpoint"];
+var applicabilitySourcePrefix = builder.Configuration["PatchBolt:Applicability:SourceUriPrefix"];
+var applicabilitySourceId = builder.Configuration["PatchBolt:Applicability:SourceId"];
+var applicabilityKeyId = builder.Configuration["PatchBolt:Applicability:KeyId"];
+var applicabilityPublicKey = builder.Configuration["PatchBolt:Applicability:PublicKeySpkiBase64"];
+var applicabilityIntegrityKey = builder.Configuration["PatchBolt:Applicability:IntegrityKeyBase64"];
+// Explicit, default-off production gates: possession of a URL/key alone must not
+// activate applicability. The verification flag is an operator attestation, not
+// proof; the source owner and key fingerprint still require independent validation.
+var applicabilityExplicitlyEnabled =
+    bool.TryParse(builder.Configuration["PatchBolt:Applicability:Enabled"], out var enabled) && enabled;
+var applicabilityTrustIndependentlyVerified =
+    bool.TryParse(builder.Configuration["PatchBolt:Applicability:TrustConfigurationVerified"], out var verified) && verified;
+var applicabilityConfigured = applicabilityExplicitlyEnabled &&
+    applicabilityTrustIndependentlyVerified &&
+    !string.IsNullOrWhiteSpace(applicabilityEndpoint) &&
+    !string.IsNullOrWhiteSpace(applicabilitySourcePrefix) &&
+    !string.IsNullOrWhiteSpace(applicabilitySourceId) &&
+    !string.IsNullOrWhiteSpace(applicabilityKeyId) &&
+    !string.IsNullOrWhiteSpace(applicabilityPublicKey) &&
+    !string.IsNullOrWhiteSpace(applicabilityIntegrityKey);
+
+if (applicabilityConfigured)
+{
+    var trust = new PackageApplicabilitySourceTrust(
+        applicabilitySourceId!, applicabilitySourcePrefix!, applicabilityKeyId!, applicabilityPublicKey!);
+    var integrityKey = Convert.FromBase64String(applicabilityIntegrityKey!);
+    if (integrityKey.Length < 32)
+        throw new InvalidOperationException("PatchBolt applicability evidence integrity key must be at least 256 bits.");
+    builder.Services.AddSingleton(trust);
+    builder.Services.AddSingleton<IPackageApplicabilityEvidenceProvider>(sp =>
+        new SignedJsonPackageApplicabilityEvidenceProvider(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient("PatchBoltApplicabilityEvidence"),
+            applicabilityEndpoint!, applicabilitySourcePrefix!));
+    builder.Services.AddSingleton<IPackageApplicabilityEvidenceStore>(_ =>
+        new SqlitePackageApplicabilityEvidenceStore(databasePath, integrityKey));
+    builder.Services.AddSingleton<IPackageApplicabilityAssessmentService>(sp =>
+        new PackageApplicabilityAssessmentService(
+            sp.GetRequiredService<IPackageApplicabilityEvidenceProvider>(),
+            sp.GetRequiredService<IPackageApplicabilityEvidenceStore>(),
+            sp.GetRequiredService<PackageApplicabilitySourceTrust>()));
+}
+
+builder.Services.AddSingleton<IDeploymentRequestRepository>(sp =>
+    new SqliteDeploymentRequestRepository(databasePath,
+        sp.GetService<IPackageApplicabilityAssessmentService>()));
 builder.Services.AddSingleton(_ => new SqliteDeploymentRequestReviewRepository(databasePath));
 builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
     new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
