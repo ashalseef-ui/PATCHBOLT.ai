@@ -129,7 +129,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 signerIdentity?.ThumbprintSha1,
                 signerIdentity?.ThumbprintSha256,
                 DateTimeOffset.UtcNow,
-                false,
+                signerIdentity is not null,
                 signerIdentity?.Issuer,
                 signerIdentity?.SerialNumber,
                 signerIdentity?.NotBeforeUtc,
@@ -270,7 +270,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var action = AuthenticodePolicy;
             var trustStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
-            var signer = trustStatus == 0 ? TryReadVerifiedSigner(data.StateData) : null;
+            var signer = trustStatus == 0 ? TryReadVerifiedSigner(catalogPath, embeddedSignature: false) : null;
 
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
             data.StateAction = StateActionClose;
@@ -375,7 +375,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var action = AuthenticodePolicy;
             var status = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
-            var signer = status == 0 && signatureIndex == 0 ? ReadVerifiedSigner(data.StateData) : null;
+            var signer = status == 0 && signatureIndex == 0 ? TryReadVerifiedSigner(path, embeddedSignature: true) : null;
 
             // WinVerifyTrust writes hWVTStateData back into the native structure.
             // Preserve it for STATEACTION_CLOSE before preparing the next signature.
@@ -400,16 +400,35 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
     // Read the end-entity signer certificate from the live WinTrust provider state.
     // The caller closes that state only after this method returns.
-    private static SignerIdentity? TryReadVerifiedSigner(IntPtr stateData)
+    private static SignerIdentity? TryReadVerifiedSigner(string signedFilePath, bool embeddedSignature)
     {
         try
         {
-            return ReadVerifiedSigner(stateData);
+            // CryptQueryObject and CryptMsgGetParam read the PKCS#7 signer from the
+            // exact embedded file or catalog file that the immediately preceding
+            // WinVerifyTrust call accepted. Ambiguous/multi-signer messages fail closed.
+            using var certificate = WindowsPkcs7SignerReader.TryReadSingleSigner(
+                signedFilePath, embeddedSignature);
+            if (certificate is null)
+                return null;
+
+            var encoded = certificate.RawData;
+            var sha1 = certificate.Thumbprint;
+            var sha256 = Convert.ToHexString(SHA256.HashData(encoded));
+            if (string.IsNullOrWhiteSpace(sha1) || sha256.Length != 64)
+                return null;
+
+            return new SignerIdentity(
+                certificate.Subject,
+                sha1,
+                sha256,
+                certificate.Issuer,
+                certificate.SerialNumber,
+                certificate.NotBefore.ToUniversalTime(),
+                certificate.NotAfter.ToUniversalTime());
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
         {
-            // Signer extraction is additional policy evidence. Failure to read it must
-            // not prevent the caller from closing the live WinTrust state.
             return null;
         }
     }
