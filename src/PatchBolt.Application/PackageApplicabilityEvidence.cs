@@ -208,6 +208,14 @@ public static class PackageApplicabilityEvidenceValidator
             actual.AbsolutePath.StartsWith(normalizedPrefix + "/", StringComparison.Ordinal);
     }
 
+    private static bool IsPathWithinPrefix(string candidatePath, string prefixPath)
+    {
+        var normalizedPrefix = prefixPath.TrimEnd('/');
+        return normalizedPrefix.Length == 0 ||
+            string.Equals(candidatePath, normalizedPrefix, StringComparison.Ordinal) ||
+            candidatePath.StartsWith(normalizedPrefix + "/", StringComparison.Ordinal);
+    }
+
     private static bool IsKnownWindowsProduct(string value) =>
         value is "Windows 10" or "Windows 11";
 
