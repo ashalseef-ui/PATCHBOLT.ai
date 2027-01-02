@@ -220,3 +220,10 @@ This is a material response to the PR #13/#18 migration collision, but the isola
 - No PR is merged, `main` is unchanged by this register update, and no endpoint execution or deployment is authorized.
 
 **Recommendation: do not merge or deploy.** Continue isolated work, validate the latest PR #19 head, perform combined migration testing, and obtain independent review and operational evidence before changing the readiness decision.
+
+
+### 10.5 Integration ancestry and ownership coordination
+
+PR #20 is based on main commit `0970705f925402c7c0f0b547f38b24338d169953`, which is six commits ahead of the `2b853ef329e9782ec6e6fc7612148d41fc828484` base used by PR #13 and PR #18. The six intervening commits add the agent work-queue documents; the PR #20 migration code is not itself a combined PR #13/#18 integration. Compare results show the PR #20 branch and each feature branch have diverged from their common base. A coherent integration candidate must explicitly reconcile these branch histories and the shared `SqliteSchemaInitializer.cs`; do not infer compatibility from the standalone PR #20 CI run.
+
+The agent queue introduced on the PR #20 branch assigns PB-JOB-001 exclusive ownership of migration numbering/initializer changes while active, and requires PB-JOB-002/#18 and PB-JOB-004/#13 to coordinate schema work through that owner. Avoid parallel migration edits. PB-JOB-005 is a read-only independent review of PR #14 and must be performed by someone who did not author PR #14; implementation authors must not self-review or self-approve.
