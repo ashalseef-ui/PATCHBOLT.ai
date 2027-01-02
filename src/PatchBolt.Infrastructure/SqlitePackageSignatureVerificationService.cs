@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
 
@@ -90,6 +92,25 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, unbound, false, null, cancellationToken);
         }
 
+        var now = DateTimeOffset.UtcNow;
+        if (string.IsNullOrWhiteSpace(result.SignerSubject) ||
+            string.IsNullOrWhiteSpace(result.SignerIssuer) ||
+            string.IsNullOrWhiteSpace(result.SignerSerialNumber) ||
+            result.SignerNotBeforeUtc is null ||
+            result.SignerNotAfterUtc is null ||
+            result.SignerNotBeforeUtc > result.SignerNotAfterUtc ||
+            now < result.SignerNotBeforeUtc || now > result.SignerNotAfterUtc ||
+            result.SignatureKind is not ("EmbeddedAuthenticode" or "CatalogAuthenticode") ||
+            result.VerifiedSignatureIndex is null or < 0)
+        {
+            var incomplete = result with
+            {
+                Code = "SignerCertificateEvidenceIncomplete",
+                Message = "A current signer certificate identity, validity interval and signature-kind binding are required."
+            };
+            return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, incomplete, false, null, cancellationToken);
+        }
+
         var activeEntries = (await _allowlist.GetAllAsync(cancellationToken))
             .Where(entry => entry.RevokedUtc is null)
             .Select(entry => new PublisherAllowlistEntry(entry.Thumbprint, entry.AllowedExtensions))
@@ -126,8 +147,17 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         bool publisherAccepted, string? acceptedThumbprint, CancellationToken cancellationToken)
     {
         var checkedUtc = DateTimeOffset.UtcNow;
-        var verified = result.OperatingSystemTrustValid && result.ArtifactBytesUnchanged && publisherAccepted &&
-            !string.IsNullOrWhiteSpace(acceptedThumbprint);
+        var verified = result.OperatingSystemTrustValid && result.ArtifactBytesUnchanged &&
+            result.SignerIdentityBoundToVerifiedSignature && publisherAccepted &&
+            acceptedThumbprint is { Length: 64 } &&
+            !string.IsNullOrWhiteSpace(result.SignerSubject) &&
+            !string.IsNullOrWhiteSpace(result.SignerIssuer) &&
+            !string.IsNullOrWhiteSpace(result.SignerSerialNumber) &&
+            result.SignerNotBeforeUtc is not null &&
+            result.SignerNotAfterUtc is not null &&
+            result.SignerNotBeforeUtc <= result.SignerNotAfterUtc &&
+            result.SignatureKind is "EmbeddedAuthenticode" or "CatalogAuthenticode" &&
+            result.VerifiedSignatureIndex is >= 0;
         var status = verified ? "Verified" : "Rejected";
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -163,6 +193,68 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         update.Parameters.AddWithValue("$extension", packageExtension);
         if (await update.ExecuteNonQueryAsync(cancellationToken) != 1)
             throw new InvalidOperationException("Package trust state changed concurrently or is already immutable.");
+
+        if (verified)
+        {
+            await using var artifactHash = connection.CreateCommand();
+            artifactHash.Transaction = transaction;
+            artifactHash.CommandText = "SELECT sha256 FROM package_artifacts WHERE id = $id;";
+            artifactHash.Parameters.AddWithValue("$id", artifactId);
+            var exactArtifactSha256 = await artifactHash.ExecuteScalarAsync(cancellationToken) as string
+                ?? throw new InvalidOperationException("Verified package artifact hash is unavailable.");
+
+            var capturedUtc = checkedUtc;
+            var evidencePayload = JsonSerializer.Serialize(new
+            {
+                artifactId,
+                artifactSha256 = exactArtifactSha256,
+                signerCertificateSha256 = acceptedThumbprint,
+                signerSubject = result.SignerSubject,
+                signerIssuer = result.SignerIssuer,
+                signerSerialNumber = result.SignerSerialNumber,
+                signerNotBeforeUtc = result.SignerNotBeforeUtc,
+                signerNotAfterUtc = result.SignerNotAfterUtc,
+                signatureKind = result.SignatureKind,
+                verifiedSignatureIndex = result.VerifiedSignatureIndex,
+                windowsTrustResult = result.Code,
+                revocationPolicy = "WinVerifyTrust:RevokeWholeChain;ProviderFlags:RevocationCheckChainExcludeRoot",
+                capturedBy = actor.Trim(),
+                capturedUtc
+            });
+            var evidenceDigest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(evidencePayload)));
+
+            await using var evidence = connection.CreateCommand();
+            evidence.Transaction = transaction;
+            evidence.CommandText = """
+                INSERT INTO package_signer_evidence
+                    (id, artifact_id, artifact_sha256, signer_certificate_sha256,
+                     signer_subject, signer_issuer, signer_serial_number,
+                     signer_not_before_utc, signer_not_after_utc, signature_kind,
+                     verified_signature_index, windows_trust_result, revocation_policy,
+                     captured_by, captured_utc, evidence_digest_sha256)
+                VALUES
+                    ($id, $artifact, $hash, $certificate, $subject, $issuer, $serial,
+                     $notBefore, $notAfter, $kind, $index, $trust, $revocation,
+                     $actor, $captured, $digest);
+                """;
+            evidence.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("N"));
+            evidence.Parameters.AddWithValue("$artifact", artifactId);
+            evidence.Parameters.AddWithValue("$hash", exactArtifactSha256);
+            evidence.Parameters.AddWithValue("$certificate", acceptedThumbprint!);
+            evidence.Parameters.AddWithValue("$subject", result.SignerSubject!);
+            evidence.Parameters.AddWithValue("$issuer", result.SignerIssuer!);
+            evidence.Parameters.AddWithValue("$serial", result.SignerSerialNumber!);
+            evidence.Parameters.AddWithValue("$notBefore", result.SignerNotBeforeUtc!.Value.ToString("O"));
+            evidence.Parameters.AddWithValue("$notAfter", result.SignerNotAfterUtc!.Value.ToString("O"));
+            evidence.Parameters.AddWithValue("$kind", result.SignatureKind!);
+            evidence.Parameters.AddWithValue("$index", result.VerifiedSignatureIndex!.Value);
+            evidence.Parameters.AddWithValue("$trust", result.Code);
+            evidence.Parameters.AddWithValue("$revocation", "WinVerifyTrust:RevokeWholeChain;ProviderFlags:RevocationCheckChainExcludeRoot");
+            evidence.Parameters.AddWithValue("$actor", actor.Trim());
+            evidence.Parameters.AddWithValue("$captured", capturedUtc.ToString("O"));
+            evidence.Parameters.AddWithValue("$digest", evidenceDigest);
+            await evidence.ExecuteNonQueryAsync(cancellationToken);
+        }
 
         await SqliteAuditTransactionWriter.InsertAsync(connection, transaction, actor.Trim(),
             verified ? "Package signature verified" : "Package signature rejected",
