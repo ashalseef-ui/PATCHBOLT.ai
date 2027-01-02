@@ -245,3 +245,19 @@ public static class UpdateIdentityRules
         return Guid.Parse(parts[0]).ToString("D") + ":" + parts[1];
     }
 }
+
+public sealed record PackageApplicabilityEvaluation(
+    PackageApplicabilityAssessment Assessment,
+    string? EvidenceId,
+    string? PayloadSha256);
+
+public interface IPackageApplicabilityAssessmentService
+{
+    Task<PackageApplicabilityEvaluation> EvaluateAndPersistAsync(
+        string packageSha256, string updateIdentity, EndpointApplicabilityProfile endpoint,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken);
+
+    Task<PackageApplicabilityEvaluation> RevalidateAsync(
+        string packageSha256, string updateIdentity, EndpointApplicabilityProfile endpoint,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken);
+}
