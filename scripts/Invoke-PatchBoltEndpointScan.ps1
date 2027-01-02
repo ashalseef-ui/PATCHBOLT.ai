@@ -109,10 +109,12 @@ function Get-MissingUpdates {
 try {
     $computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
     $operatingSystem = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
-    $edition = 'Unknown'
-    try {
-        $edition = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).EditionID
-    } catch { }
+    # Edition is a required applicability input. Missing or unreadable edition
+    # evidence must fail the scan instead of being downgraded to a guessed value.
+    $edition = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).EditionID
+    if ([string]::IsNullOrWhiteSpace($edition) -or $edition.Length -gt 64) {
+        throw 'Windows returned missing or invalid edition evidence.'
+    }
 
     if ([string]$operatingSystem.BuildNumber -notmatch '^\d+$') {
         throw 'Windows returned an invalid operating-system build number.'
