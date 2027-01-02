@@ -184,15 +184,17 @@ try {
     $global:PBIntegrationAclFailure = $false
     Assert-True ($global:PBIntegrationPoolState -eq 'Stopped') 'An ACL restore failure after mutation begins must leave IIS stopped.'
 
-    # Verify the bounded IIS state helper fails when stop never reaches Stopped.
-    Import-Module (Join-Path $PSScriptRoot '..\..\scripts\PatchBolt.BackupIntegrity.psm1') -Force -ErrorAction Stop
+    # Exercise the real restore orchestration when IIS stop never reaches Stopped.
+    # The bounded transition must abort before rollback copy or destructive mirror.
     $global:PBIntegrationPoolState = 'Started'
     $env:PBIntegrationNeverStop = '1'
+    Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'must-survive-stop-timeout' -NoNewline
     Assert-Throws {
-        Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1
-    } 'The IIS state helper must time out if the pool never reaches the requested state.'
+        & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -IisTransitionTimeoutSeconds 1 -ConfirmRestore | Out-Null
+    } 'Restore must time out when IIS never reaches Stopped.'
     Remove-Item Env:PBIntegrationNeverStop -ErrorAction SilentlyContinue
-    $global:PBIntegrationPoolState = 'Started'
+    Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'An IIS stop timeout before mutation must preserve the original running state.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'must-survive-stop-timeout') 'An IIS stop timeout must leave live data unchanged.'
 
     # A start failure after restore must report failure and leave the pool stopped.
     $global:PBIntegrationStartFailure = $true
