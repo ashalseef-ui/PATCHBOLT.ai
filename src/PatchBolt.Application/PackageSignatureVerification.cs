@@ -21,7 +21,8 @@ public sealed record PackageSignatureVerificationResult(
     DateTimeOffset? SignerNotBeforeUtc = null,
     DateTimeOffset? SignerNotAfterUtc = null,
     string? SignatureKind = null,
-    int? VerifiedSignatureIndex = null);
+    int? VerifiedSignatureIndex = null,
+    string? WindowsTrustResult = null);
 
 public interface IPackageSignatureVerifier
 {
