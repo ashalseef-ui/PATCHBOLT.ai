@@ -34,7 +34,6 @@ Export-ModuleMember -Function Get-WebAppPoolState,Stop-WebAppPool,Start-WebAppPo
 Set-Content -LiteralPath (Join-Path $fakeWebModule 'WebAdministration.psm1') -Value $fakeModuleSource -Encoding UTF8
 $env:PSModulePath = $moduleRoot + [IO.Path]::PathSeparator + $env:PSModulePath
 Get-Module WebAdministration | Remove-Module -Force -ErrorAction SilentlyContinue
-Import-Module WebAdministration -Force -ErrorAction Stop
 
 $global:PBIntegrationPoolState = 'Started'
 $global:PBIntegrationGetStateFailure = $false
