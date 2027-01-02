@@ -29,7 +29,14 @@ function Write-PBAtomicJson([object]$Value, [string]$Path) {
         $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
         $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
         try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
-        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp, $Path, $null) }
+        if ([IO.File]::Exists($Path)) {
+            # .NET Framework (Windows PowerShell 5.1) requires a valid backup path
+            # for File.Replace; use a unique same-directory backup and remove it only
+            # after the atomic replacement succeeds.
+            $backup = Join-Path $parent ('.' + [IO.Path]::GetFileName($Path) + '.' + [Guid]::NewGuid().ToString('N') + '.bak')
+            [IO.File]::Replace($temp, $Path, $backup)
+            if ([IO.File]::Exists($backup)) { [IO.File]::Delete($backup) }
+        }
         else { [IO.File]::Move($temp, $Path) }
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
