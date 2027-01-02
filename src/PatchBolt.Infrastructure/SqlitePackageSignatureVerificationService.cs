@@ -328,9 +328,10 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             foreach (var element in chain.RootElement.EnumerateArray())
             {
                 if (!element.TryGetProperty("CertificateSha256", out var certificateHash) ||
-                    certificateHash.ValueKind != JsonValueKind.String ||
-                    certificateHash.GetString() is not { Length: 64 } value ||
-                    !value.All(Uri.IsHexDigit))
+                    certificateHash.ValueKind != JsonValueKind.String)
+                    return false;
+                var value = certificateHash.GetString();
+                if (value is null || value.Length != 64 || !value.All(Uri.IsHexDigit))
                     return false;
             }
 
