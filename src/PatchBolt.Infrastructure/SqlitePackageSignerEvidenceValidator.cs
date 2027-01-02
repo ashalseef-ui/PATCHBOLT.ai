@@ -102,6 +102,11 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
 
         var fresh = await _verifier.VerifyAsync(new PackageSignatureVerificationRequest(
             path, artifact.PackageExtension, artifact.Sha256, artifact.SizeBytes), cancellationToken);
+        now = DateTimeOffset.UtcNow;
+        if (fresh.CheckedUtc > now.AddMinutes(2) || now - fresh.CheckedUtc > TimeSpan.FromMinutes(2))
+            return Reject("SignerEvidenceStale",
+                "The Windows signature verification timestamp is outside the allowed two-minute freshness window.",
+                fresh.CheckedUtc);
         if (!fresh.OperatingSystemTrustValid || !fresh.ArtifactBytesUnchanged)
             return Reject(fresh.Code, fresh.Message, fresh.CheckedUtc);
         if (!fresh.SignerIdentityBoundToVerifiedSignature)
