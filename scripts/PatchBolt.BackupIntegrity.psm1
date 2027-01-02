@@ -142,37 +142,18 @@ function Assert-PBManifestMatchesTree {
 function Get-PBNormalizedAclSignature {
     param([System.Security.AccessControl.GenericAcl]$Acl,[switch]$Discretionary)
     if ($null -eq $Acl) { return '<null-acl>' }
-    $entries = @()
+    $entries = [Collections.Generic.List[string]]::new()
     for ($i = 0; $i -lt $Acl.Count; $i++) {
         $ace = $Acl[$i]
         $bytes = [byte[]]::new($ace.BinaryLength)
         $ace.GetBinaryForm($bytes, 0)
-        $hex = [BitConverter]::ToString($bytes).Replace('-', '')
-        $rank = 0
-        if ($Discretionary) {
-            $type = $ace.AceType.ToString()
-            $inherited = ($ace.AceFlags -band [Security.AccessControl.AceFlags]::Inherited) -ne 0
-            if ($type -match '^AccessDenied') { $rank = if ($inherited) { 2 } else { 0 } }
-            elseif ($type -match '^AccessAllowed') { $rank = if ($inherited) { 3 } else { 1 } }
-            else { $rank = if ($inherited) { 5 } else { 4 } }
-        }
-        $entries += [pscustomobject]@{ Rank = $rank; Bytes = $hex }
+        $entries.Add([BitConverter]::ToString($bytes).Replace('-', ''))
     }
-    # Windows may canonicalize DACL ACEs into deny/allow and explicit/inherited
-    # groups. Normalize group order only; preserve ACE order within each group.
-    # SACL order is retained exactly. No ACE is discarded or treated as a set.
-    if ($Discretionary) {
-        $ordered = [Collections.Generic.List[string]]::new()
-        foreach ($rankValue in 0..5) {
-            foreach ($entry in $entries) {
-                if ($entry.Rank -eq $rankValue) { $ordered.Add("$($entry.Rank):$($entry.Bytes)") }
-            }
-        }
-        return (@($ordered.ToArray()) -join '|')
-    }
-    return (@($entries | ForEach-Object { $_.Bytes }) -join '|')
+    # ACE order is access-control semantics, not presentation. Do not sort or
+    # normalize DACL/SACL entries; only SDDL formatting and OS bookkeeping bits
+    # are normalized by the descriptor comparator.
+    return (@($entries.ToArray()) -join '|')
 }
-
 function Test-PBSecurityDescriptorEquivalent {
     param([string]$ExpectedSddl,[string]$ActualSddl)
     $expected = [Security.AccessControl.RawSecurityDescriptor]::new($ExpectedSddl)
