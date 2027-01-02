@@ -648,10 +648,21 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
     {
         if (string.IsNullOrEmpty(value)) return "";
         var safe = value.Length > 2000 ? value[..2000] : value;
+
+        // Redact authentication headers before generic key/value pairs so an
+        // Authorization: Bearer value cannot leave the bearer token behind.
+        safe = Regex.Replace(safe, @"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", "$1 [REDACTED]");
         safe = Regex.Replace(safe,
-            @"(?i)\b(password|passwd|pwd|secret|token|authorization|credential)\b(\s*[:=]\s*|\s+)[^\s;,]+",
-            "$1=[REDACTED]");
-        safe = Regex.Replace(safe, @"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]");
-        return Regex.Replace(safe, @"(?i)(://)[^/@\s:]+:[^/@\s]+@", "$1[REDACTED]@");
+            @"(?im)(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----)",
+            "$1[REDACTED]$2");
+        safe = Regex.Replace(safe,
+            @"(?i)([""']?(?:password|passwd|pwd|secret|token|access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|authorization|credential)[""']?\s*[:=]\s*)(?:""[^""]*""|'[^']*'|[^\s,;&}\]]+)",
+            "$1[REDACTED]");
+        safe = Regex.Replace(safe, @"(?i)(://)[^/@\s:]+:[^/@\s]+@", "$1[REDACTED]@");
+        safe = Regex.Replace(safe, @"\bAKIA[0-9A-Z]{16}\b", "[REDACTED]");
+        safe = Regex.Replace(safe,
+            @"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+            "[REDACTED]");
+        return safe;
     }
 }
