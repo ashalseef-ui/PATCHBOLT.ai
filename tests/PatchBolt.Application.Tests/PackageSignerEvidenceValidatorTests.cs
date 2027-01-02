@@ -193,7 +193,7 @@ public sealed class PackageSignerEvidenceValidatorTests
             new string('A', 40), signer, DateTimeOffset.UtcNow, true,
             "CN=Trusted Issuing CA", "01AB23CD",
             DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-            "CatalogAuthenticode", 0);
+            "CatalogAuthenticode", 0, null, "[]", "[]", true);
         var verification = new SqlitePackageSignatureVerificationService(
             database, packageDirectory, packages,
             new StubSignatureVerifier(verifiedResult), allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
