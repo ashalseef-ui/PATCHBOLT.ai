@@ -74,14 +74,16 @@ public sealed class WindowsCatalogSignatureIntegrationTests
                 "/p", PfxPassword, "/v", catalogPath }, null);
             await RunToolAsync(sdkSignTool, new[] { "verify", "/pa", "/v", catalogPath }, null);
 
-            Assert.True(CryptCATAdminAcquireContext2(
-                ref admin, IntPtr.Zero, "SHA256", IntPtr.Zero, 0),
-                "Could not acquire the Windows SHA-256 catalog administration context.");
+            admin = await AcquireCatalogAdminAsync();
 
-            catalogContext = CryptCATAdminAddCatalog(admin, catalogPath, catalogName, 0);
+            catalogContext = await RunNativeWithTimeoutAsync(
+                () => CryptCATAdminAddCatalog(admin, catalogPath, catalogName, 0),
+                "CryptCATAdminAddCatalog");
             Assert.NotEqual(IntPtr.Zero, catalogContext);
             catalogAdded = true;
-            Assert.True(CryptCATAdminReleaseCatalogContext(admin, catalogContext, 0));
+            Assert.True(await RunNativeWithTimeoutAsync(
+                () => CryptCATAdminReleaseCatalogContext(admin, catalogContext, 0),
+                "CryptCATAdminReleaseCatalogContext"));
             catalogContext = IntPtr.Zero;
 
             var info = new FileInfo(packagePath);
@@ -111,11 +113,35 @@ public sealed class WindowsCatalogSignatureIntegrationTests
         finally
         {
             if (catalogContext != IntPtr.Zero && admin != IntPtr.Zero)
-                CryptCATAdminReleaseCatalogContext(admin, catalogContext, 0);
+            {
+                try
+                {
+                    await RunNativeWithTimeoutAsync(
+                        () => CryptCATAdminReleaseCatalogContext(admin, catalogContext, 0),
+                        "CryptCATAdminReleaseCatalogContext(cleanup)");
+                }
+                catch { }
+            }
             if (catalogAdded && admin != IntPtr.Zero)
-                CryptCATAdminRemoveCatalog(admin, catalogName, 0);
+            {
+                try
+                {
+                    await RunNativeWithTimeoutAsync(
+                        () => CryptCATAdminRemoveCatalog(admin, catalogName, 0),
+                        "CryptCATAdminRemoveCatalog");
+                }
+                catch { }
+            }
             if (admin != IntPtr.Zero)
-                CryptCATAdminReleaseContext(admin, 0);
+            {
+                try
+                {
+                    await RunNativeWithTimeoutAsync(
+                        () => CryptCATAdminReleaseContext(admin, 0),
+                        "CryptCATAdminReleaseContext");
+                }
+                catch { }
+            }
 
             if (publicSigner is not null)
             {
@@ -124,6 +150,30 @@ public sealed class WindowsCatalogSignatureIntegrationTests
                 publicSigner.Dispose();
             }
             try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static async Task<IntPtr> AcquireCatalogAdminAsync()
+    {
+        return await Task.Run(() =>
+        {
+            IntPtr handle = IntPtr.Zero;
+            if (!CryptCATAdminAcquireContext2(ref handle, IntPtr.Zero, "SHA256", IntPtr.Zero, 0))
+                throw new Win32Exception(Marshal.GetLastWin32Error(),
+                    "Could not acquire the Windows SHA-256 catalog administration context.");
+            return handle;
+        }).WaitAsync(TimeSpan.FromSeconds(45));
+    }
+
+    private static async Task<T> RunNativeWithTimeoutAsync<T>(Func<T> nativeCall, string operation)
+    {
+        try
+        {
+            return await Task.Run(nativeCall).WaitAsync(TimeSpan.FromSeconds(45));
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"Windows catalog API timed out: {operation}");
         }
     }
 
