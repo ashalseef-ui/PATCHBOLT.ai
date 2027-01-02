@@ -6,6 +6,8 @@ public interface IInventoryRepository
 {
     Task<InventoryImportResult> ImportAsync(
         IReadOnlyList<DiscoveredComputer> computers, CancellationToken cancellationToken);
+    Task<InventoryImportResult> ImportAsync(
+        IReadOnlyList<DiscoveredComputer> computers, string actor, CancellationToken cancellationToken);
     Task<bool> RetireIdentityAsync(
         string hostname, string expectedObjectGuid, CancellationToken cancellationToken);
 }
@@ -16,6 +18,11 @@ public interface IInventoryImportService
         IReadOnlyList<DiscoveredComputer> currentPreview,
         IReadOnlyList<string> selectedObjectGuids,
         CancellationToken cancellationToken);
+    Task<InventoryImportResult> ImportSelectedAsync(
+        IReadOnlyList<DiscoveredComputer> currentPreview,
+        IReadOnlyList<string> selectedObjectGuids,
+        string actor,
+        CancellationToken cancellationToken);
 }
 
 public sealed class InventoryImportService(IInventoryRepository repository) : IInventoryImportService
@@ -24,9 +31,17 @@ public sealed class InventoryImportService(IInventoryRepository repository) : II
         IReadOnlyList<DiscoveredComputer> currentPreview,
         IReadOnlyList<string> selectedObjectGuids,
         CancellationToken cancellationToken)
+        => ImportSelectedAsync(currentPreview, selectedObjectGuids, "PatchBolt", cancellationToken);
+
+    public Task<InventoryImportResult> ImportSelectedAsync(
+        IReadOnlyList<DiscoveredComputer> currentPreview,
+        IReadOnlyList<string> selectedObjectGuids,
+        string actor,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(currentPreview);
         ArgumentNullException.ThrowIfNull(selectedObjectGuids);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
 
         if (selectedObjectGuids.Count is < 1 or > 5000)
             throw new ArgumentException("Select between 1 and 5,000 directory computers.", nameof(selectedObjectGuids));
@@ -45,6 +60,6 @@ public sealed class InventoryImportService(IInventoryRepository repository) : II
         if (matches.Length != selected.Count)
             throw new InvalidOperationException("One or more selected directory objects are no longer present in the current discovery preview. Refresh discovery and try again.");
 
-        return repository.ImportAsync(matches, cancellationToken);
+        return repository.ImportAsync(matches, actor, cancellationToken);
     }
 }
