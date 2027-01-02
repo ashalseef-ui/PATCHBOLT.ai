@@ -84,7 +84,7 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
                    retrieved_utc, expires_utc
             FROM package_applicability_evidence
             WHERE package_sha256 = $package COLLATE NOCASE AND update_identity = $update
-            ORDER BY retrieved_utc DESC, evidence_id DESC;
+            ORDER BY retrieved_utc ASC, evidence_id ASC;
             """;
         command.Parameters.AddWithValue("$package", packageSha256);
         command.Parameters.AddWithValue("$update", UpdateIdentityRules.Normalize(updateIdentity));
@@ -119,17 +119,29 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
                     !string.Equals(document.RetrievedUtc.ToUniversalTime().ToString("O"), retrieved, StringComparison.Ordinal) ||
                     !string.Equals(document.ExpiresUtc.ToUniversalTime().ToString("O"), expires, StringComparison.Ordinal))
                     throw new CryptographicException("Persisted applicability evidence columns do not match the signed payload.");
-                if (baseline is not null &&
-                    (!string.Equals(baseline.SourceId, document.SourceId, StringComparison.Ordinal) ||
-                     !string.Equals(baseline.WindowsProduct, document.WindowsProduct, StringComparison.Ordinal) ||
-                     !string.Equals(baseline.Edition, document.Edition, StringComparison.Ordinal) ||
-                     !string.Equals(baseline.Architecture, document.Architecture, StringComparison.Ordinal) ||
-                     baseline.MinimumBuild != document.MinimumBuild ||
-                     baseline.MaximumBuild != document.MaximumBuild ||
-                     !string.Equals(latest!.KeyId, item.KeyId, StringComparison.Ordinal)))
-                    throw new InvalidDataException("Conflicting signed applicability evidence exists for the same exact package/update identity.");
-                baseline ??= document;
-                latest ??= item;
+                if (baseline is null)
+                {
+                    if (document.SupersedesEvidenceId is not null)
+                        throw new InvalidDataException("Applicability evidence supersedes an unknown prior record.");
+                }
+                else
+                {
+                    var claimsChanged =
+                        !string.Equals(baseline.SourceId, document.SourceId, StringComparison.Ordinal) ||
+                        !string.Equals(baseline.WindowsProduct, document.WindowsProduct, StringComparison.Ordinal) ||
+                        !string.Equals(baseline.Edition, document.Edition, StringComparison.Ordinal) ||
+                        !string.Equals(baseline.Architecture, document.Architecture, StringComparison.Ordinal) ||
+                        baseline.MinimumBuild != document.MinimumBuild ||
+                        baseline.MaximumBuild != document.MaximumBuild ||
+                        !string.Equals(latest!.KeyId, item.KeyId, StringComparison.Ordinal);
+                    if (claimsChanged && !string.Equals(document.SupersedesEvidenceId, baseline.EvidenceId, StringComparison.Ordinal))
+                        throw new InvalidDataException("Conflicting signed applicability evidence exists without explicit source supersession.");
+                    if (document.SupersedesEvidenceId is not null &&
+                        !string.Equals(document.SupersedesEvidenceId, baseline.EvidenceId, StringComparison.Ordinal))
+                        throw new InvalidDataException("Applicability evidence supersession chain is broken.");
+                }
+                baseline = document;
+                latest = item;
             }
             catch (FormatException exception)
             {
