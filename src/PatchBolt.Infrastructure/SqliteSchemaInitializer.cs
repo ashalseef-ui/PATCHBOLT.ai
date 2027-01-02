@@ -768,7 +768,6 @@ public static class SqliteSchemaInitializer
                 cleanupJournal.ExecuteNonQuery();
             }
 
-            if (currentVersion < 24)
             {
                 using var applicabilityEvidence = connection.CreateCommand();
                 applicabilityEvidence.Transaction = transaction;
@@ -803,12 +802,11 @@ public static class SqliteSchemaInitializer
                         SELECT RAISE(ABORT, 'package applicability evidence is append-only');
                     END;
 
-                    INSERT INTO schema_migrations(version, applied_utc)
+                    INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
                     VALUES (24, $applied);
                     """;
                 applicabilityEvidence.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
                 applicabilityEvidence.ExecuteNonQuery();
-            }
 
             transaction.Commit();
         }
