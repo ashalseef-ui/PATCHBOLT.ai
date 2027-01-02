@@ -132,7 +132,10 @@ public sealed class DeploymentRequestRepositoryTests
                 new string('A', 40), signerSha256, DateTimeOffset.UtcNow, true,
                 "CN=PatchBolt Test Issuing CA", "01AB23CD",
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-                "CatalogAuthenticode", 0, "CatalogTrusted"));
+                "CatalogAuthenticode", 0, "CatalogTrusted",
+                SignerCertificateChainJson: "[{\"CertificateSha256\":\"" + signerSha256 + "\"}]",
+                SignerChainStatusJson: "[]",
+                SignerCertificateChainTrusted: true));
             var verificationService = new SqlitePackageSignatureVerificationService(
                 database, packageDirectory, packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
             var verified = await verificationService.VerifyAsync(
