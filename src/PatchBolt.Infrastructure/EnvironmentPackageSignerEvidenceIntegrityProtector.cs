@@ -54,6 +54,9 @@ public sealed class EnvironmentPackageSignerEvidenceIntegrityProtector
 
     public bool IsReady => _activeKeyId is not null && _keys.ContainsKey(_activeKeyId);
 
+    public bool CanVerify(string keyId) =>
+        !string.IsNullOrWhiteSpace(keyId) && _keys.ContainsKey(keyId);
+
     public PackageSignerEvidenceMac? Protect(string canonicalPayload)
     {
         ArgumentNullException.ThrowIfNull(canonicalPayload);
