@@ -17,7 +17,7 @@ public sealed class PackageSignerEvidenceValidatorTests
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
                 new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
 
-            var result = await validator.ValidateAsync(fixture.Artifact.Id, CancellationToken.None);
+            var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
             Assert.True(result.Accepted);
             Assert.Equal("AuthoritativeSignerEvidenceRevalidated", result.Code);
@@ -38,7 +38,7 @@ public sealed class PackageSignerEvidenceValidatorTests
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
                 new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
 
-            var result = await validator.ValidateAsync(fixture.Artifact.Id, CancellationToken.None);
+            var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
             Assert.False(result.Accepted);
             Assert.Equal("ArtifactIntegrityFailed", result.Code);
@@ -60,7 +60,7 @@ public sealed class PackageSignerEvidenceValidatorTests
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
                 new StubSignatureVerifier(differentSigner), fixture.Allowlist);
 
-            var result = await validator.ValidateAsync(fixture.Artifact.Id, CancellationToken.None);
+            var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
             Assert.False(result.Accepted);
             Assert.Equal("PersistedSignerEvidenceMismatch", result.Code);
@@ -80,7 +80,7 @@ public sealed class PackageSignerEvidenceValidatorTests
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
                 new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
 
-            var result = await validator.ValidateAsync(fixture.Artifact.Id, CancellationToken.None);
+            var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
             Assert.False(result.Accepted);
             Assert.Equal("PublisherNotAllowed", result.Code);
