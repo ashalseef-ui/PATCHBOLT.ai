@@ -172,7 +172,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                             observed.RevisionNumber is not null &&
                             string.Equals(observed.UpdateId + ":" + observed.RevisionNumber.Value.ToString(
                                 System.Globalization.CultureInfo.InvariantCulture),
-                                UpdateIdentityRules.Normalize(selected), StringComparison.Ordinal)));
+                                UpdateIdentityRules.Normalize(selected), StringComparison.OrdinalIgnoreCase)));
                     if (!selectedUpdatesPresent)
                         blockers.Add("SelectedUpdateEvidenceMissing:" + hostname);
 
@@ -475,7 +475,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                     observed.RevisionNumber is not null &&
                     string.Equals(observed.UpdateId + ":" + observed.RevisionNumber.Value.ToString(
                         System.Globalization.CultureInfo.InvariantCulture),
-                        UpdateIdentityRules.Normalize(update), StringComparison.Ordinal));
+                        UpdateIdentityRules.Normalize(update), StringComparison.OrdinalIgnoreCase));
                 if (!exactScanIdentity)
                 {
                     blockers.Add("SelectedUpdateEvidenceMissing:" + hostname + ":" + update);
