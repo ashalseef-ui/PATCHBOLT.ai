@@ -51,9 +51,13 @@ function Write-PBAuditEvent {
 }
 
 function Get-PBTreeInventory {
-    param([string]$Root,[switch]$CaptureSecurity)
+    param([string]$Root,[switch]$CaptureSecurity,[switch]$AllowManifest)
     $files = @(); $directories = @(); $security = @()
     $rootItem = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
+    $manifestPath = Join-Path $rootItem.FullName '.patchbolt-backup-manifest.json'
+    if ((Test-Path -LiteralPath $manifestPath -PathType Leaf) -and -not $AllowManifest) {
+        throw 'The reserved backup-manifest filename is present in a data tree.'
+    }
     $allDirs = @($rootItem) + @(Get-ChildItem -LiteralPath $Root -Directory -Recurse -Force -ErrorAction Stop)
     foreach ($dir in $allDirs) {
         if (($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Reparse-point directory rejected: $($dir.FullName)" }
@@ -65,7 +69,9 @@ function Get-PBTreeInventory {
             $security += [pscustomobject]@{ Path = $rel; Kind = 'Directory'; Sddl = $acl.Sddl }
         }
     }
-    foreach ($file in @(Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop | Where-Object { $_.Name -ne '.patchbolt-backup-manifest.json' })) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop | Where-Object {
+        -not ($AllowManifest -and [string]::Equals($_.DirectoryName, $rootItem.FullName, [StringComparison]::OrdinalIgnoreCase) -and $_.Name -eq '.patchbolt-backup-manifest.json')
+    })) {
         if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Reparse-point file rejected: $($file.FullName)" }
         $rel = Get-PBRelativePath $Root $file.FullName
         $files += [pscustomobject]@{ Path = $rel; Length = [long]$file.Length; Sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash }
@@ -106,7 +112,7 @@ function Assert-PBManifestMatchesTree {
         try { $null = [Security.AccessControl.RawSecurityDescriptor]::new([string]$entry.Sddl) }
         catch { throw "Invalid security descriptor in backup manifest: $key" }
     }
-    $actual = Get-PBTreeInventory -Root $Root
+    $actual = Get-PBTreeInventory -Root $Root -AllowManifest
     if ($actual.Files.Count -ne $expectedFiles.Count -or $actual.Directories.Count -ne $expectedDirs.Count) { throw 'Backup file or directory count does not match the manifest.' }
     foreach ($file in $actual.Files) {
         if (-not $fileMap.ContainsKey($file.Path)) { throw "Unexpected backup file: $($file.Path)" }
