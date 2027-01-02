@@ -183,6 +183,28 @@ public sealed class PackageApplicabilityEvidenceTests
     }
 
     [Fact]
+    public async Task Changed_applicability_claims_require_signed_explicit_supersession()
+    {
+        var path = NewDatabasePath();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        try
+        {
+            var store = new SqlitePackageApplicabilityEvidenceStore(path, Enumerable.Repeat((byte)0x4D, 32).ToArray());
+            var first = Sign(key);
+            var second = Sign(key, product: "Windows 10", evidenceId: Guid.NewGuid().ToString("N"),
+                retrieved: Now.AddMinutes(-5), expires: Now.AddHours(2),
+                supersedesEvidenceId: first.Document.EvidenceId);
+            var v1 = PackageApplicabilityEvidenceValidator.Validate(first.Signed, first.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
+            var v2 = PackageApplicabilityEvidenceValidator.Validate(second.Signed, second.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
+            await store.AppendAsync(first.Document, first.Signed, v1.PayloadSha256!, CancellationToken.None);
+            await store.AppendAsync(second.Document, second.Signed, v2.PayloadSha256!, CancellationToken.None);
+            var latest = await store.GetLatestAsync(Hash, Update, CancellationToken.None);
+            Assert.Equal(second.Document.EvidenceId, latest!.EvidenceId);
+        }
+        finally { DeleteDatabase(path); }
+    }
+
+    [Fact]
     public async Task Deployment_service_persists_and_revalidates_signed_evidence()
     {
         var path = NewDatabasePath();
@@ -239,14 +261,15 @@ public sealed class PackageApplicabilityEvidenceTests
         string architecture = "x64", int minBuild = 22000, int maxBuild = 27999,
         DateTimeOffset? retrieved = null, DateTimeOffset? expires = null, string? evidenceId = null,
         string sourceId = "fixture-source",
-        string sourceReference = "https://updates.example.test/v1/metadata/" + Update)
+        string sourceReference = "https://updates.example.test/v1/metadata/" + Update,
+        string? supersedesEvidenceId = null)
     {
         var retrievedUtc = retrieved ?? Now.AddHours(-1);
         var document = new PackageApplicabilityEvidenceDocument(
             1, evidenceId ?? Guid.NewGuid().ToString("N"), sourceId,
             sourceReference,
             Hash, Update, product, edition, architecture, minBuild, maxBuild,
-            retrievedUtc, expires ?? retrievedUtc.AddHours(12));
+            retrievedUtc, expires ?? retrievedUtc.AddHours(12), supersedesEvidenceId);
         var payload = JsonSerializer.SerializeToUtf8Bytes(document);
         var signature = key.SignData(payload, HashAlgorithmName.SHA256);
         var signed = new SignedPackageApplicabilityEvidence(
