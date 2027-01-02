@@ -147,9 +147,29 @@ function Test-PBSecurityDescriptorEquivalent {
     $expected = [Security.AccessControl.RawSecurityDescriptor]::new($ExpectedSddl)
     $actual = [Security.AccessControl.RawSecurityDescriptor]::new($ActualSddl)
     if ([string]$expected.Owner -ne [string]$actual.Owner -or
-        [string]$expected.Group -ne [string]$actual.Group -or
-        [int]$expected.ControlFlags -ne [int]$actual.ControlFlags -or
-        [int]$expected.ResourceManagerControl -ne [int]$actual.ResourceManagerControl) { return $false }
+        [string]$expected.Group -ne [string]$actual.Group) { return $false }
+
+    # Windows may recalculate AUTO_INHERITED and DEFAULTED bookkeeping bits
+    # while applying a descriptor. Compare flags that change effective ACL
+    # semantics; compare ACE contents separately.
+    $semanticFlags = [int](
+        [Security.AccessControl.ControlFlags]::DiscretionaryAclPresent -bor
+        [Security.AccessControl.ControlFlags]::SystemAclPresent -bor
+        [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected -bor
+        [Security.AccessControl.ControlFlags]::SystemAclProtected -bor
+        [Security.AccessControl.ControlFlags]::DiscretionaryAclAutoInheritRequired -bor
+        [Security.AccessControl.ControlFlags]::SystemAclAutoInheritRequired
+    )
+    if (([int]$expected.ControlFlags -band $semanticFlags) -ne
+        ([int]$actual.ControlFlags -band $semanticFlags)) { return $false }
+
+    # Resource-manager control data is meaningful only when RMControlValid is set.
+    $rmControlValid = [Security.AccessControl.ControlFlags]::RMControlValid
+    $expectedRmValid = ($expected.ControlFlags -band $rmControlValid) -ne 0
+    $actualRmValid = ($actual.ControlFlags -band $rmControlValid) -ne 0
+    if ($expectedRmValid -ne $actualRmValid -or
+        ($expectedRmValid -and [int]$expected.ResourceManagerControl -ne [int]$actual.ResourceManagerControl)) { return $false }
+
     $expectedDacl = Get-PBNormalizedAclSignature -Acl $expected.DiscretionaryAcl -Discretionary
     $actualDacl = Get-PBNormalizedAclSignature -Acl $actual.DiscretionaryAcl -Discretionary
     if ($expectedDacl -cne $actualDacl) { return $false }
@@ -202,6 +222,7 @@ function Set-PBSecurityDescriptors {
             if ([int]$expectedDescriptor.ControlFlags -ne [int]$actualDescriptor.ControlFlags) { $differences += "ControlFlags($([int]$expectedDescriptor.ControlFlags)->$([int]$actualDescriptor.ControlFlags))" }
             if ((Get-PBNormalizedAclSignature -Acl $expectedDescriptor.DiscretionaryAcl -Discretionary) -cne (Get-PBNormalizedAclSignature -Acl $actualDescriptor.DiscretionaryAcl -Discretionary)) { $differences += 'DACL' }
             if ((Get-PBNormalizedAclSignature -Acl $expectedDescriptor.SystemAcl) -cne (Get-PBNormalizedAclSignature -Acl $actualDescriptor.SystemAcl)) { $differences += 'SACL' }
+            if ([int]$expectedDescriptor.ResourceManagerControl -ne [int]$actualDescriptor.ResourceManagerControl) { $differences += 'ResourceManagerControl' }
             throw "Directory security descriptor semantic verification failed: $($entry.Path) [$($differences -join ', ')]"
         }
     }
@@ -217,4 +238,4 @@ function Set-PBSecurityDescriptors {
         }
     }
 }
-Export-ModuleMember -Function Get-PBTreeInventory,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors,Assert-PBTreeInventoriesEqual,Test-PBSecurityDescriptorEquivalent
+Export-ModuleMember -Function Get-PBTreeInventory,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors,Assert-PBTreeInventoriesEqual,Test-PBSecurityDescriptorEquivalent,Assert-PBRelativePath
