@@ -107,6 +107,27 @@ try {
     $tamperedManifest.Files[0].Sha256 = ('0' * 64)
     Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $tamperedManifest -VerifyHashes } 'Tampered manifest hashes must be rejected.'
 
+    $duplicateFileManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $duplicateFileManifest.Files = @($duplicateFileManifest.Files) + @($duplicateFileManifest.Files[0])
+    $duplicateFileManifest.FileCount = 2
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $duplicateFileManifest -VerifyHashes } 'Duplicate manifest file paths must be rejected.'
+
+    $caseCollisionManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $caseCollision = $caseCollisionManifest.Files[0] | ConvertTo-Json | ConvertFrom-Json
+    $caseCollision.Path = ([string]$caseCollision.Path).ToUpperInvariant()
+    $caseCollisionManifest.Files = @($caseCollisionManifest.Files) + @($caseCollision)
+    $caseCollisionManifest.FileCount = 2
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $caseCollisionManifest -VerifyHashes } 'Case-colliding manifest paths must be rejected on Windows.'
+
+    $duplicateDirectoryManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $duplicateDirectoryManifest.Directories = @($duplicateDirectoryManifest.Directories) + @($duplicateDirectoryManifest.Directories[0])
+    $duplicateDirectoryManifest.DirectoryCount = @($duplicateDirectoryManifest.Directories).Count
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $duplicateDirectoryManifest -VerifyHashes } 'Duplicate directory manifest paths must be rejected.'
+
+    $duplicateSecurityManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $duplicateSecurityManifest.SecurityDescriptors = @($duplicateSecurityManifest.SecurityDescriptors) + @($duplicateSecurityManifest.SecurityDescriptors[0])
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $duplicateSecurityManifest -VerifyHashes } 'Duplicate security descriptor entries must be rejected.'
+
     $reservedNameTree = Join-Path $temp 'reserved-name'
     New-Item -ItemType Directory -Path $reservedNameTree | Out-Null
     Set-Content -LiteralPath (Join-Path $reservedNameTree '.patchbolt-backup-manifest.json') -Value 'not a PatchBolt manifest'
