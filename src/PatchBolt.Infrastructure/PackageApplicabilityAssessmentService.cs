@@ -44,7 +44,7 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
         try
         {
             var signed = await _provider.GetEvidenceAsync(
-                new PackageApplicabilityEvidenceRequest(packageSha256, UpdateIdentityRules.Normalize(updateIdentity)),
+                new PackageApplicabilityEvidenceRequest(packageSha256, UpdateIdentityRules.Normalize(updateIdentity), endpoint),
                 cancellationToken);
             var validation = PackageApplicabilityEvidenceValidator.Validate(
                 signed, _trust, packageSha256, updateIdentity, nowUtc, _maximumAge);
@@ -53,7 +53,7 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
                     ? NotApplicable(validation.Code, validation.Explanation)
                     : Block(validation.Code, validation.Explanation);
             await _store.AppendAsync(validation.Document, signed!, validation.PayloadSha256!, cancellationToken);
-            var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, cancellationToken);
+            var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, endpoint, cancellationToken);
             if (persisted is null || !string.Equals(persisted.EvidenceId, validation.Document.EvidenceId, StringComparison.Ordinal))
                 return Block("PersistedApplicabilityEvidenceMissing", "The newly validated evidence was not retained as the current signed evidence.");
             var assessment = PackageApplicabilityRules.Evaluate(
