@@ -17,7 +17,7 @@ Agentless enterprise patch-management platform for centrally managed Windows end
 
 Manual deployment requests are persisted with immutable preflight evidence and blockers. The browser supports operator submission and authorized approver/admin review. Current inventory and scan records do not prove the live responding endpoint; missing evidence remains a hard blocker. Manual scan requests still create queue records only, and remote scan/deployment/restart execution remains gated and is not exposed.
 
-See [MANUAL-JOBS.md](docs/MANUAL-JOBS.md) for the queue API and no-execution boundary, and [PACKAGE-REPOSITORY.md](docs/PACKAGE-REPOSITORY.md) for package upload, hash verification, IIS limits and publisher-trust gates.
+See [MANUAL-JOBS.md](docs/MANUAL-JOBS.md) for the queue API and no-execution boundary, [PACKAGE-REPOSITORY.md](docs/PACKAGE-REPOSITORY.md) for package upload, hash verification and publisher-trust gates, and [AUTHORITATIVE-APPLICABILITY-EVIDENCE.md](docs/AUTHORITATIVE-APPLICABILITY-EVIDENCE.md) for signed OS/build applicability evidence configuration and trust boundaries.
 
 ## Architecture
 
