@@ -35,13 +35,26 @@ builder.Services.AddSingleton<IPackageArtifactRepository>(_ =>
     new SqlitePackageArtifactRepository(databasePath, packageDirectory));
 builder.Services.AddSingleton<IPackageSignatureVerifier, WindowsAuthenticodePackageSignatureVerifier>();
 builder.Services.AddSingleton<IPublisherAllowlistRepository>(_ => new SqlitePublisherAllowlistRepository(databasePath));
+builder.Services.AddSingleton<IPackageSignerEvidenceIntegrityProtector>(_ =>
+    new EnvironmentPackageSignerEvidenceIntegrityProtector(
+        builder.Configuration["PatchBolt:SignerEvidenceHmacKeys"] ??
+            Environment.GetEnvironmentVariable("PATCHBOLT_PACKAGE_SIGNER_EVIDENCE_HMAC_KEYS"),
+        builder.Configuration["PatchBolt:SignerEvidenceHmacActiveKeyId"] ??
+            Environment.GetEnvironmentVariable("PATCHBOLT_PACKAGE_SIGNER_EVIDENCE_HMAC_ACTIVE_KEY_ID")));
 builder.Services.AddSingleton<IPackageSignatureVerificationService>(sp =>
     new SqlitePackageSignatureVerificationService(databasePath, packageDirectory,
         sp.GetRequiredService<IPackageArtifactRepository>(),
         sp.GetRequiredService<IPackageSignatureVerifier>(),
-        sp.GetRequiredService<IPublisherAllowlistRepository>()));
+        sp.GetRequiredService<IPublisherAllowlistRepository>(),
+        sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>()));
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
+builder.Services.AddSingleton<IPackageSignerEvidenceValidator>(sp =>
+    new SqlitePackageSignerEvidenceValidator(databasePath, packageDirectory,
+        sp.GetRequiredService<IPackageArtifactRepository>(),
+        sp.GetRequiredService<IPackageSignatureVerifier>(),
+        sp.GetRequiredService<IPublisherAllowlistRepository>(),
+        sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>()));
 var applicabilityEndpoint = builder.Configuration["PatchBolt:Applicability:EvidenceEndpoint"];
 var applicabilitySourcePrefix = builder.Configuration["PatchBolt:Applicability:SourceUriPrefix"];
 var applicabilitySourceId = builder.Configuration["PatchBolt:Applicability:SourceId"];
@@ -72,6 +85,9 @@ var applicabilityConfigured = applicabilityExplicitlyEnabled &&
     !string.IsNullOrWhiteSpace(applicabilityKeyId) &&
     !string.IsNullOrWhiteSpace(applicabilityPublicKey) &&
     applicabilityIntegrityConfigured;
+
+if (applicabilityExplicitlyEnabled && !applicabilityConfigured)
+    throw new InvalidOperationException("PatchBolt applicability was explicitly enabled without complete independently verified source and integrity-key configuration.");
 
 if (applicabilityConfigured)
 {
@@ -114,12 +130,15 @@ if (applicabilityConfigured)
 
 builder.Services.AddSingleton<IDeploymentRequestRepository>(sp =>
     new SqliteDeploymentRequestRepository(databasePath,
-        sp.GetService<IPackageApplicabilityAssessmentService>()));
+        sp.GetService<IPackageApplicabilityAssessmentService>(),
+        sp.GetRequiredService<IPackageSignerEvidenceValidator>(), packageDirectory));
 builder.Services.AddSingleton(_ => new SqliteDeploymentRequestReviewRepository(databasePath));
 builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
     new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
         sp.GetRequiredService<IPackageRepositoryReconciler>()));
-builder.Services.AddSingleton(_ => new SqliteReadinessProbe(databasePath, packageDirectory));
+builder.Services.AddSingleton(sp => new SqliteReadinessProbe(databasePath, packageDirectory,
+    sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>(),
+    sp.GetService<IPackageApplicabilityEvidenceIntegrityProtector>()));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
