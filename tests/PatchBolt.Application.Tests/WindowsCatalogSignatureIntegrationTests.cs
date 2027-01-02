@@ -67,12 +67,12 @@ public sealed class WindowsCatalogSignatureIntegrationTests
             var sdkMakeCat = FindWindowsSdkTool("makecat.exe");
             var sdkSignTool = FindWindowsSdkTool("signtool.exe");
 
-            await RunToolAsync(sdkMakeCat, "-r", "-v", Path.GetFileName(cdfPath), workingDirectory: root);
+            await RunToolAsync(sdkMakeCat, new[] { "-r", "-v", Path.GetFileName(cdfPath) }, root);
             Assert.True(File.Exists(catalogPath), "MakeCat did not create the catalog fixture.");
 
-            await RunToolAsync(sdkSignTool, "sign", "/fd", "SHA256", "/f", pfxPath,
-                "/p", PfxPassword, "/v", catalogPath);
-            await RunToolAsync(sdkSignTool, "verify", "/pa", "/v", catalogPath);
+            await RunToolAsync(sdkSignTool, new[] { "sign", "/fd", "SHA256", "/f", pfxPath,
+                "/p", PfxPassword, "/v", catalogPath }, null);
+            await RunToolAsync(sdkSignTool, new[] { "verify", "/pa", "/v", catalogPath }, null);
 
             Assert.True(CryptCATAdminAcquireContext2(
                 ref admin, IntPtr.Zero, "SHA256", IntPtr.Zero, 0),
