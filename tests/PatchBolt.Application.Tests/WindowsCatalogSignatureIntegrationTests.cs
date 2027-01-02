@@ -135,7 +135,13 @@ public sealed class WindowsCatalogSignatureIntegrationTests
 
     private static async Task<string> RunPowerShellAsync(string scriptPath, params string[] arguments)
     {
-        var start = new ProcessStartInfo("powershell.exe")
+        var windowsPowerShell = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (!File.Exists(windowsPowerShell))
+            throw new FileNotFoundException("Windows PowerShell 5.1 is required for the catalog fixture.", windowsPowerShell);
+
+        var start = new ProcessStartInfo(windowsPowerShell)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
