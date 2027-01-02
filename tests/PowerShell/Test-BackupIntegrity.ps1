@@ -12,7 +12,7 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) ('PatchBolt-BackupIntegrity-' + [Gu
 $source = Join-Path $temp 'source'; $backup = Join-Path $temp 'backup'; $audit = Join-Path $temp '.patchbolt-recovery-audit.jsonl'
 try {
     New-Item -ItemType Directory -Path (Join-Path $source 'nested') -Force | Out-Null
-    New-Item -ItemType Directory -Path (Join-Path $source 'nested\\empty-subdirectory') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $source 'nested\empty-subdirectory') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'PatchBolt recovery evidence' -NoNewline
     New-Item -ItemType Directory -Path $backup -Force | Out-Null
     $sourceInventory = Get-PBTreeInventory -Root $source -CaptureSecurity
@@ -41,9 +41,9 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $backup 'unexpected-directory') | Out-Null
     Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Unexpected directory must be rejected.'
     Remove-Item -LiteralPath (Join-Path $backup 'unexpected-directory') -Force
-    Remove-Item -LiteralPath (Join-Path $backup 'nested\\empty-subdirectory') -Force
+    Remove-Item -LiteralPath (Join-Path $backup 'nested\empty-subdirectory') -Force
     Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Missing empty directory must be rejected.'
-    New-Item -ItemType Directory -Path (Join-Path $backup 'nested\\empty-subdirectory') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $backup 'nested\empty-subdirectory') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $backup 'unexpected.txt') -Value 'unexpected'
     Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes } 'Unexpected file must be rejected.'
     Remove-Item -LiteralPath (Join-Path $backup 'unexpected.txt')
