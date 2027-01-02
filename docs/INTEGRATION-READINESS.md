@@ -67,6 +67,15 @@ Before integration, the following must remain true:
 
 Issue #15 specifies exact-byte SHA-256 binding to verified Authenticode signer identity, persisted evidence integrity, request/approval revalidation, legacy-record handling and TOCTOU protection. The assigned branch currently resolves to the exact main SHA. Existing package signature fields and publisher allowlisting do not satisfy this requirement. Deployment remains blocked until this module is implemented and independently reviewed.
 
+A focused read of the main-branch implementation confirms the following integration hazards for PB-ASG-001:
+- `SqlitePackageSignatureVerificationService.VerifyAsync` returns early for any artifact already marked `Verified`, fabricating successful boolean fields in the response while returning no signer identity and persisting no fresh evidence. The deployment-request repository currently adds an unconditional `AuthoritativePackageSignerBindingUnavailable` blocker, so this response is not sufficient to pass deployment, but the API result is misleading and must not be treated as proof.
+- Persisted package trust currently consists of mutable artifact-row fields (`signature_status`, signer subject/thumbprint, timestamp and three booleans); the inspected path does not persist a separately integrity-protected evidence record containing exact artifact hash plus certificate identity/chain/trust details.
+- Signature verification hashes the file before and after the Windows trust operation, but the verifier's file handle is closed before the service persists the decision. A replacement after verification and before persistence/request consumption is therefore not covered by that verifier session.
+- `SqliteDeploymentRequestRepository.CreateAsync` reads the artifact's database metadata and trust booleans but does not re-open and hash the stored artifact at request creation; it intentionally blocks all requests with `AuthoritativePackageSignerBindingUnavailable`. Approval-time exact-byte revalidation must be added to the actual approval transition, not inferred from the stored `Verified` flag.
+- Existing administrator review notes are explicitly append-only and cannot clear blockers or change request state. This is a useful boundary that the signer-binding implementation must preserve.
+
+These are source-review findings, not proof of an exploitable deployed system: the current request path remains fail-closed on the unconditional signer-binding blocker.
+
 ### PB-ASG-002 — code present, production trust not provisioned
 
 PR #13 adds a detached signed evidence envelope, ECDSA validation, append-only evidence storage with an external HMAC key, source URI constraints and deployment-time revalidation. Its own PR description correctly states that production applicability remains disabled until an authoritative source, source identity, ECDSA public key and independent trust configuration are provisioned.
