@@ -56,12 +56,14 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
                 return validation.Code is "PackageEvidenceMismatch" or "UpdateIdentityMismatch"
                     ? NotApplicable(validation.Code, validation.Explanation)
                     : Block(validation.Code, validation.Explanation);
+            var assessment = PackageApplicabilityRules.Evaluate(
+                endpoint, packageSha256, updateIdentity, validation.Evidence, nowUtc, _maximumAge);
+            if (assessment.Status != PackageApplicabilityStatus.Applicable)
+                return new PackageApplicabilityEvaluation(assessment, null, validation.PayloadSha256);
             await _store.AppendAsync(validation.Document, signed!, validation.PayloadSha256!, cancellationToken);
             var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, endpoint, cancellationToken);
             if (persisted is null || !string.Equals(persisted.EvidenceId, validation.Document.EvidenceId, StringComparison.Ordinal))
                 return Block("PersistedApplicabilityEvidenceMissing", "The newly validated evidence was not retained as the current signed evidence.");
-            var assessment = PackageApplicabilityRules.Evaluate(
-                endpoint, packageSha256, updateIdentity, validation.Evidence, nowUtc, _maximumAge);
             return new PackageApplicabilityEvaluation(
                 assessment, validation.Document.EvidenceId, validation.PayloadSha256);
         }
