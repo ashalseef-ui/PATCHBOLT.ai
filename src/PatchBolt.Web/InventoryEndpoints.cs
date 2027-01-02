@@ -152,9 +152,7 @@ public static class InventoryEndpoints
                 var preview = await discovery.PreviewAsync(
                     configuration["Discovery:SearchBase"] ?? "",
                     configuration.GetValue("Discovery:StaleDays", 90), ct);
-                var result = await importer.ImportSelectedAsync(preview.Computers, request.ObjectGuids, ct);
-                await audit.WriteAsync(actor, "Active Directory inventory import",
-                    $"Imported {result.Imported}; updated {result.Updated}; conflicts {result.Conflicts.Count}.", ct, "active-directory-inventory");
+                var result = await importer.ImportSelectedAsync(preview.Computers, request.ObjectGuids, actor, ct);
                 return Results.Ok(result);
             }
             catch (ArgumentException ex)
