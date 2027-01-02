@@ -34,6 +34,10 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
     {
         if (!UpdateIdentityRules.IsValid(updateIdentity))
             return Block("UpdateIdentityMissing", "An exact UpdateID GUID and revision are required.");
+        var requestProfile = PackageApplicabilityRules.Evaluate(
+            endpoint, packageSha256, updateIdentity, null, nowUtc, _maximumAge);
+        if (requestProfile.Code != "ApplicabilityEvidenceMissing")
+            return Block(requestProfile.Code, requestProfile.Explanation);
         var existing = await RevalidateAsync(packageSha256, updateIdentity, endpoint, nowUtc, cancellationToken);
         if (existing.EvidenceId is not null)
             return existing;
@@ -93,6 +97,10 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
     {
         if (!UpdateIdentityRules.IsValid(updateIdentity))
             return Block("UpdateIdentityMissing", "An exact UpdateID GUID and revision are required.");
+        var requestProfile = PackageApplicabilityRules.Evaluate(
+            endpoint, packageSha256, updateIdentity, null, nowUtc, _maximumAge);
+        if (requestProfile.Code != "ApplicabilityEvidenceMissing")
+            return Block(requestProfile.Code, requestProfile.Explanation);
         try
         {
             var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, endpoint, cancellationToken);
