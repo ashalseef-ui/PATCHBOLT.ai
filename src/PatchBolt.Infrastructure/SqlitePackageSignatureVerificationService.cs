@@ -98,8 +98,8 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             string.IsNullOrWhiteSpace(result.SignerSerialNumber) ||
             result.SignerNotBeforeUtc is null ||
             result.SignerNotAfterUtc is null ||
-            result.SignerNotBeforeUtc > result.SignerNotAfterUtc ||
-            now < result.SignerNotBeforeUtc || now > result.SignerNotAfterUtc ||
+            result.SignerNotBeforeUtc!.Value > result.SignerNotAfterUtc!.Value ||
+            now < result.SignerNotBeforeUtc!.Value || now > result.SignerNotAfterUtc!.Value ||
             result.SignatureKind is not ("EmbeddedAuthenticode" or "CatalogAuthenticode") ||
             result.VerifiedSignatureIndex is null or < 0)
         {
@@ -155,8 +155,8 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             !string.IsNullOrWhiteSpace(result.SignerSerialNumber) &&
             result.SignerNotBeforeUtc is not null &&
             result.SignerNotAfterUtc is not null &&
-            result.SignerNotBeforeUtc <= result.SignerNotAfterUtc &&
-            result.SignatureKind is "EmbeddedAuthenticode" or "CatalogAuthenticode" &&
+            result.SignerNotBeforeUtc!.Value <= result.SignerNotAfterUtc!.Value &&
+            (result.SignatureKind is "EmbeddedAuthenticode" or "CatalogAuthenticode") &&
             result.VerifiedSignatureIndex is >= 0;
         var status = verified ? "Verified" : "Rejected";
         await using var connection = new SqliteConnection(_connectionString);
