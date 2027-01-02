@@ -101,7 +101,7 @@ try {
     Assert-Throws { Assert-PBTreeInventoriesEqual -Expected $sameTree -Actual $badTreeCopy -Context 'Tampered rollback copy' } 'Rollback inventory mismatch must be rejected.'
 
     Assert-Throws {
-        Write-PBAuditEvent -AuditPath (Join-Path $temp 'missing-audit-parent\\audit.jsonl') -Operation 'Restore' -BackupId 'test-backup' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
+        Write-PBAuditEvent -AuditPath (Join-Path $temp 'missing-audit-parent\audit.jsonl') -Operation 'Restore' -BackupId 'test-backup' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
     } 'Audit write must fail closed when its destination directory is unavailable.'
 
     Write-PBAuditEvent -AuditPath $audit -Operation 'Backup' -BackupId 'test-backup' -Source $source -Destination $backup -ManifestResult 'Verified' -PermissionResult 'Captured' -Outcome 'Succeeded' -FailureReason ''
