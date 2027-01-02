@@ -16,16 +16,30 @@ New-Item -ItemType Directory -Path $fakeWebModule -Force | Out-Null
 $fakeModuleSource = @'
 function Get-WebAppPoolState {
     param([string]$Name)
-    if ($global:PBIntegrationGetStateFailure) { throw 'Simulated IIS state query failure.' }
-    [pscustomobject]@{ Value = $global:PBIntegrationPoolState }
+    if ($env:PBIntegrationStateFile) {
+        [pscustomobject]@{ Value = (Get-Content -LiteralPath $env:PBIntegrationStateFile -Raw).Trim() }
+    } else {
+        if ($global:PBIntegrationGetStateFailure) { throw 'Simulated IIS state query failure.' }
+        [pscustomobject]@{ Value = $global:PBIntegrationPoolState }
+    }
 }
 function Stop-WebAppPool {
     param([string]$Name)
+    if ($env:PBIntegrationStateFile) {
+        Set-Content -LiteralPath $env:PBIntegrationStateFile -Value 'Stopped' -NoNewline
+        if ($env:PBIntegrationStopMarker) { Set-Content -LiteralPath $env:PBIntegrationStopMarker -Value 'Stopped' -NoNewline }
+        if ($env:PBIntegrationHoldAfterStop -eq '1') { Start-Sleep -Seconds 60 }
+        return
+    }
     if ($global:PBIntegrationStopFailure) { throw 'Simulated IIS stop failure.' }
     $global:PBIntegrationPoolState = 'Stopped'
 }
 function Start-WebAppPool {
     param([string]$Name)
+    if ($env:PBIntegrationStateFile) {
+        Set-Content -LiteralPath $env:PBIntegrationStateFile -Value 'Started' -NoNewline
+        return
+    }
     if ($global:PBIntegrationStartFailure) { throw 'Simulated IIS start failure.' }
     $global:PBIntegrationPoolState = 'Started'
 }
@@ -90,6 +104,38 @@ try {
     $global:PBIntegrationStartFailure = $false
     Assert-True ($global:PBIntegrationPoolState -eq 'Stopped') 'An IIS restart failure must not be reported as a successful running service.'
     Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'original-recovery-content') 'Data verification must still complete before a failed IIS restart is reported.'
+
+    # Kill a child restore process while its simulated IIS stop call is held.
+    # The process termination bypasses PowerShell finally; the persisted pool
+    # state must remain Stopped and live data must remain untouched.
+    $stateFile = Join-Path $temp 'child-pool-state.txt'
+    $stopMarker = Join-Path $temp 'child-stop-marker.txt'
+    Set-Content -LiteralPath $stateFile -Value 'Started' -NoNewline
+    $env:PBIntegrationStateFile = $stateFile
+    $env:PBIntegrationStopMarker = $stopMarker
+    $env:PBIntegrationHoldAfterStop = '1'
+    $childProcess = $null
+    try {
+        $childCommand = "& '$restoreScript' -AppPoolName 'PatchBolt-Test' -BackupDirectory '$backup' -DataDirectory '$source' -RollbackRoot '$rollbackRoot' -ConfirmRestore"
+        $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childCommand))
+        $childExe = if ($PSVersionTable.PSVersion.Major -ge 6) { Join-Path $PSHOME 'pwsh.exe' } else { Join-Path $PSHOME 'powershell.exe' }
+        $childProcess = Start-Process -FilePath $childExe -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $encodedCommand" -PassThru -WindowStyle Hidden
+        $deadline = (Get-Date).AddSeconds(30)
+        while (-not (Test-Path -LiteralPath $stopMarker) -and -not $childProcess.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 1
+        }
+        Assert-True (Test-Path -LiteralPath $stopMarker) 'Child restore process must reach the IIS stop transition before termination.'
+        Stop-Process -Id $childProcess.Id -Force -ErrorAction Stop
+        $childProcess.WaitForExit(10000) | Out-Null
+        Assert-True ((Get-Content -LiteralPath $stateFile -Raw).Trim() -eq 'Stopped') 'Abrupt termination after IIS stop must leave the pool stopped.'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'original-recovery-content') 'Abrupt termination before live-data mutation must leave data unchanged.'
+    } finally {
+        if ($null -ne $childProcess -and -not $childProcess.HasExited) { Stop-Process -Id $childProcess.Id -Force -ErrorAction SilentlyContinue }
+        Remove-Item Env:PBIntegrationStateFile -ErrorAction SilentlyContinue
+        Remove-Item Env:PBIntegrationStopMarker -ErrorAction SilentlyContinue
+        Remove-Item Env:PBIntegrationHoldAfterStop -ErrorAction SilentlyContinue
+        $global:PBIntegrationPoolState = 'Started'
+    }
 
     # A reparse-point audit destination must fail closed and trigger a best-effort IIS stop.
     $global:PBIntegrationPoolState = 'Started'
