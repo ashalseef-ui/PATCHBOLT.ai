@@ -43,6 +43,12 @@ jobs:
           }
           if ($errors.Count -gt 0) { $errors | Write-Error; exit 1 }
           Write-Host "PowerShell runbook syntax is valid."
+      - name: Test Windows PowerShell 5.1 compatibility
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'This compatibility job must run Windows PowerShell 5.1.' }
+          ./tests/PowerShell/Test-PathSafety.ps1
+          ./tests/PowerShell/Test-BackupIntegrity.ps1
       - name: Test PowerShell path safety
         shell: pwsh
         run: ./tests/PowerShell/Test-PathSafety.ps1
