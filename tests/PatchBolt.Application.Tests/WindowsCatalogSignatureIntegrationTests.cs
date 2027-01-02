@@ -93,7 +93,7 @@ public sealed class WindowsCatalogSignatureIntegrationTests
 
             Assert.True(result.OperatingSystemTrustValid, result.Message);
             Assert.True(result.ArtifactBytesUnchanged, result.Message);
-            Assert.Equal("AuthenticodeTrusted", result.Code);
+            Assert.Equal("CatalogTrusted", result.Code);
             Assert.Equal(publicSigner.Thumbprint, result.SignerThumbprintSha1);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(publicSigner.RawData)),
                 result.SignerThumbprintSha256);
