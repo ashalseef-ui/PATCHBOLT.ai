@@ -1,0 +1,109 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
+using PatchBolt.Application;
+
+namespace PatchBolt.Infrastructure;
+
+/// <summary>
+/// Append-only signed-evidence history. A key held outside SQLite authenticates
+/// every row, so direct database edits are detected during reads.
+/// </summary>
+public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabilityEvidenceStore
+{
+    private readonly string _connectionString;
+    private readonly byte[] _integrityKey;
+
+    public SqlitePackageApplicabilityEvidenceStore(string databasePath, byte[] integrityKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        if (integrityKey is null || integrityKey.Length < 32)
+            throw new ArgumentException("A separately provisioned evidence integrity key of at least 256 bits is required.", nameof(integrityKey));
+        _integrityKey = integrityKey.ToArray();
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared, ForeignKeys = true, DefaultTimeout = 10
+        }.ToString();
+        SqliteSchemaInitializer.Initialize(databasePath);
+    }
+
+    public async Task AppendAsync(
+        PackageApplicabilityEvidenceDocument document,
+        SignedPackageApplicabilityEvidence signedEvidence,
+        string payloadSha256,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(signedEvidence);
+        var payload = Convert.FromBase64String(signedEvidence.PayloadBase64);
+        var actualDigest = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+        if (!string.Equals(actualDigest, payloadSha256, StringComparison.Ordinal) ||
+            !string.Equals(document.EvidenceId, document.EvidenceId.Trim(), StringComparison.Ordinal))
+            throw new CryptographicException("Evidence payload digest is inconsistent.");
+        var hmac = ComputeHmac(document.EvidenceId, document.PackageSha256, document.UpdateIdentity,
+            signedEvidence.KeyId, signedEvidence.PayloadBase64, signedEvidence.SignatureBase64,
+            signedEvidence.RetrievedFrom, payloadSha256);
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO package_applicability_evidence
+                (evidence_id, package_sha256, update_identity, key_id, payload_base64,
+                 signature_base64, retrieved_from, payload_sha256, record_hmac, retrieved_utc, expires_utc)
+            VALUES ($id, $package, $update, $key, $payload, $signature, $source,
+                    $digest, $hmac, $retrieved, $expires);
+            """;
+        command.Parameters.AddWithValue("$id", document.EvidenceId);
+        command.Parameters.AddWithValue("$package", document.PackageSha256.ToLowerInvariant());
+        command.Parameters.AddWithValue("$update", UpdateIdentityRules.Normalize(document.UpdateIdentity));
+        command.Parameters.AddWithValue("$key", signedEvidence.KeyId);
+        command.Parameters.AddWithValue("$payload", signedEvidence.PayloadBase64);
+        command.Parameters.AddWithValue("$signature", signedEvidence.SignatureBase64);
+        command.Parameters.AddWithValue("$source", signedEvidence.RetrievedFrom);
+        command.Parameters.AddWithValue("$digest", payloadSha256);
+        command.Parameters.AddWithValue("$hmac", hmac);
+        command.Parameters.AddWithValue("$retrieved", document.RetrievedUtc.ToUniversalTime().ToString("O"));
+        command.Parameters.AddWithValue("$expires", document.ExpiresUtc.ToUniversalTime().ToString("O"));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<PersistedSignedApplicabilityEvidence?> GetLatestAsync(
+        string packageSha256, string updateIdentity, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT evidence_id, package_sha256, update_identity, key_id, payload_base64,
+                   signature_base64, retrieved_from, payload_sha256, record_hmac
+            FROM package_applicability_evidence
+            WHERE package_sha256 = $package COLLATE NOCASE AND update_identity = $update
+            ORDER BY retrieved_utc DESC, evidence_id DESC LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$package", packageSha256);
+        command.Parameters.AddWithValue("$update", UpdateIdentityRules.Normalize(updateIdentity));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken)) return null;
+        var item = new PersistedSignedApplicabilityEvidence(
+            reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+            reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7), reader.GetString(8));
+        var expected = ComputeHmac(item.EvidenceId, item.PackageSha256, item.UpdateIdentity,
+            item.KeyId, item.PayloadBase64, item.SignatureBase64, item.RetrievedFrom, item.PayloadSha256);
+        if (!CryptographicOperations.FixedTimeEquals(
+                Convert.FromHexString(expected), Convert.FromHexString(item.RecordHmac)))
+            throw new CryptographicException("Persisted applicability evidence integrity verification failed.");
+        var payload = Convert.FromBase64String(item.PayloadBase64);
+        var digest = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+        if (!string.Equals(digest, item.PayloadSha256, StringComparison.Ordinal))
+            throw new CryptographicException("Persisted applicability evidence payload was tampered with.");
+        return item;
+    }
+
+    private string ComputeHmac(params string[] fields)
+    {
+        var bytes = Encoding.UTF8.GetBytes(string.Join("\n", fields));
+        return Convert.ToHexString(HMACSHA256.HashData(_integrityKey, bytes)).ToLowerInvariant();
+    }
+}
