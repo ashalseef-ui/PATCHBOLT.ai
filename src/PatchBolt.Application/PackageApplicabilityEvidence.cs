@@ -38,7 +38,8 @@ public sealed record PackageApplicabilityEvidenceDocument(
     int MinimumBuild,
     int MaximumBuild,
     DateTimeOffset RetrievedUtc,
-    DateTimeOffset ExpiresUtc);
+    DateTimeOffset ExpiresUtc,
+    string? SupersedesEvidenceId = null);
 
 public sealed record PersistedSignedApplicabilityEvidence(
     string EvidenceId,
@@ -153,6 +154,9 @@ public static class PackageApplicabilityEvidenceValidator
         }
         if (document is null || document.SchemaVersion != 1 ||
             !Guid.TryParseExact(document.EvidenceId, "N", out _) ||
+            (document.SupersedesEvidenceId is not null &&
+             (!Guid.TryParseExact(document.SupersedesEvidenceId, "N", out _) ||
+              string.Equals(document.EvidenceId, document.SupersedesEvidenceId, StringComparison.Ordinal))) ||
             !string.Equals(document.SourceId, trust.SourceId, StringComparison.Ordinal) ||
             !IsWithinSource(document.SourceReference, trust.SourceUriPrefix) ||
             !PackageArtifactRules.IsValidSha256(document.PackageSha256) ||
