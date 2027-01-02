@@ -35,7 +35,7 @@ SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-001 
 | PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; draft PR #18 | `f898e1125de268b0535d4d79a4c77902efe771b4` | Run [53305880372](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305880372) succeeded | **PARTIAL — fail-closed draft; signer association and evidence integrity incomplete** |
 | PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311` | Run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150) succeeded | **Review and trust configuration required** |
 | PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `c7521fb387d88b5a5822348a8b1feab676830700` | Run [53305672928](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305672928) succeeded (509 Application + 68 Web tests) | **Review findings remain open** |
-| PB-REL-001 backup/recovery | `reliability/enterprise-backup-restore-integrity`; draft PR #19 | `659a6b6808804c29fe71206177efb62e4f04ca77` | Run #1024 pending on latest head | **ACL and failure-path follow-up present; current-head CI and operational restore drill pending** |
+| PB-REL-001 backup/recovery | `reliability/enterprise-backup-restore-integrity`; draft PR #19 | `659a6b6808804c29fe71206177efb62e4f04ca77` | Run [53305949575](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305949575) succeeded on latest head | **ACL and failure-path follow-up present; current-head CI and operational restore drill pending** |
 
 Branch comparisons against the baseline show PB-ASG-001 is 44 commits ahead/0 behind, PB-ASG-002 is 74 ahead/0 behind, PB-ASG-003 is 18 ahead/0 behind, and PB-ASG-004 is 17 ahead/0 behind. These are isolated branches; the integration register does not combine their code.
 
@@ -121,7 +121,7 @@ Observed evidence:
 - PB-ASG-001 latest PR head CI run [53305880372](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305880372): completed successfully on exact head `f898e1125de268b0535d4d79a4c77902efe771b4`.
 - PB-ASG-002 latest PR head CI run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150): completed successfully on exact head `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311`.
 - PB-ASG-003 latest PR head CI run [53305672928](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305672928): completed successfully; 509 Application and 68 Web tests passed.
-- PB-REL-001 latest PR #19 head is `659a6b6808804c29fe71206177efb62e4f04ca77`; CI run #1024 is pending on this head. Earlier run #981 passed on the prior head `2744f81331edcfc59ddb04987666e094ea27cca2`; it does not validate the new failure-path follow-up.
+- PB-REL-001 latest PR #19 head is `659a6b6808804c29fe71206177efb62e4f04ca77`; CI run #1024 succeeded on this head. Earlier run #981 passed on the prior head `2744f81331edcfc59ddb04987666e094ea27cca2`; it does not validate the new failure-path follow-up.
 - No combined four-workstream candidate has been built or tested in this audit.
 - No target Windows Server/IIS restore drill has been evidenced.
 - No new test suite was run by this integration audit; the above are observed GitHub Actions results, not local execution claims.
