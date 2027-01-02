@@ -137,6 +137,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         var accepted = result with
         {
             Code = "PackageVerified",
+            WindowsTrustResult = result.WindowsTrustResult ?? result.Code,
             Message = "Windows trust validation, package integrity and the active publisher allowlist all passed."
         };
         return await PersistAsync(artifact.Id, artifact.PackageExtension, actor, accepted, true, acceptedThumbprint, cancellationToken);
@@ -216,7 +217,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
                 signerNotAfterUtc = result.SignerNotAfterUtc,
                 signatureKind = result.SignatureKind,
                 verifiedSignatureIndex = result.VerifiedSignatureIndex,
-                windowsTrustResult = result.Code,
+                windowsTrustResult = result.WindowsTrustResult ?? result.Code,
                 revocationPolicy = "WinVerifyTrust:RevokeWholeChain;ProviderFlags:RevocationCheckChainExcludeRoot",
                 capturedBy = actor.Trim(),
                 capturedUtc
@@ -248,7 +249,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             evidence.Parameters.AddWithValue("$notAfter", result.SignerNotAfterUtc!.Value.ToString("O"));
             evidence.Parameters.AddWithValue("$kind", result.SignatureKind!);
             evidence.Parameters.AddWithValue("$index", result.VerifiedSignatureIndex!.Value);
-            evidence.Parameters.AddWithValue("$trust", result.Code);
+            evidence.Parameters.AddWithValue("$trust", result.WindowsTrustResult ?? result.Code);
             evidence.Parameters.AddWithValue("$revocation", "WinVerifyTrust:RevokeWholeChain;ProviderFlags:RevocationCheckChainExcludeRoot");
             evidence.Parameters.AddWithValue("$actor", actor.Trim());
             evidence.Parameters.AddWithValue("$captured", capturedUtc.ToString("O"));
