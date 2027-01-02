@@ -191,11 +191,11 @@ try {
         param($auditPath,$targetPath,$readyPath)
         while ($true) {
             try {
-                if (Test-Path -LiteralPath $auditPath) { Remove-Item -LiteralPath $auditPath -Force -ErrorAction SilentlyContinue }
-                New-Item -ItemType SymbolicLink -Path $auditPath -Target $targetPath -Force -ErrorAction Stop | Out-Null
+                if ([IO.File]::Exists($auditPath)) { [IO.File]::Delete($auditPath) }
+                New-Item -ItemType SymbolicLink -Path $auditPath -Target $targetPath -ErrorAction Stop | Out-Null
                 Set-Content -LiteralPath $readyPath -Value 'ready' -NoNewline
                 Start-Sleep -Milliseconds 2
-                Remove-Item -LiteralPath $auditPath -Force -ErrorAction SilentlyContinue
+                [IO.File]::Delete($auditPath)
                 [IO.File]::WriteAllText($auditPath, 'ordinary-file')
                 Start-Sleep -Milliseconds 2
             } catch { Start-Sleep -Milliseconds 1 }
@@ -214,7 +214,7 @@ try {
         }
     } finally {
         if ($null -ne $raceJob) { Stop-Job -Job $raceJob -ErrorAction SilentlyContinue; Remove-Job -Job $raceJob -Force -ErrorAction SilentlyContinue }
-        if (Test-Path -LiteralPath $raceAudit) { Remove-Item -LiteralPath $raceAudit -Force -ErrorAction SilentlyContinue }
+        if ([IO.File]::Exists($raceAudit)) { [IO.File]::Delete($raceAudit) }
         if (Test-Path -LiteralPath $raceReady) { Remove-Item -LiteralPath $raceReady -Force -ErrorAction SilentlyContinue }
     }
     Assert-True ((Get-Content -LiteralPath $raceTarget -Raw) -eq 'outside-target-must-remain-unchanged') 'Concurrent reparse-point replacement must never redirect audit bytes to the external target.'
