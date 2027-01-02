@@ -214,8 +214,20 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
             }
             if (json is null || state != "Pending")
                 throw new InvalidOperationException("Cleanup preview was not found, is not pending, or belongs to another administrator.");
-            if (state == "Pending" && expires <= DateTimeOffset.UtcNow)
-                throw new InvalidOperationException("Cleanup preview expired. Create a fresh preview.");
+            var expired = expires <= DateTimeOffset.UtcNow;
+            if (expired)
+            {
+                await using var recovery = connection.CreateCommand();
+                recovery.Transaction = transaction;
+                recovery.CommandText = """
+                    SELECT EXISTS (SELECT 1 FROM package_repository_cleanup_items
+                    WHERE preview_id = $id AND state = 'Deleting');
+                    """;
+                recovery.Parameters.AddWithValue("$id", previewId);
+                if (Convert.ToInt32(await recovery.ExecuteScalarAsync(cancellationToken),
+                    System.Globalization.CultureInfo.InvariantCulture) != 1)
+                    throw new InvalidOperationException("Cleanup preview expired. Create a fresh preview.");
+            }
 
             candidates = JsonSerializer.Deserialize<PackageRepositoryCleanupCandidate[]>(json)
                 ?? throw new InvalidDataException("Cleanup preview data is invalid.");
@@ -249,6 +261,21 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
 
             if (state == "Pending")
             {
+                // An expired preview may only finish items whose durable delete intent
+                // was already committed; it must not authorize any new deletions.
+                if (DateTimeOffset.UtcNow >= DateTimeOffset.Parse(
+                    (await ReadPreviewExpiryAsync(previewId, cancellationToken))!,
+                    System.Globalization.CultureInfo.InvariantCulture))
+                {
+                    await using var expiredConnection = new SqliteConnection(_connectionString);
+                    await expiredConnection.OpenAsync(cancellationToken);
+                    await using var expiredTransaction = expiredConnection.BeginTransaction(deferred: false);
+                    await SetCleanupItemStateAsync(expiredConnection, expiredTransaction, previewId,
+                        candidate.RelativePath, "Preserved", cancellationToken);
+                    await expiredTransaction.CommitAsync(cancellationToken);
+                    continue;
+                }
+
                 await using var connection = new SqliteConnection(_connectionString);
                 await connection.OpenAsync(cancellationToken);
                 await using var transaction = connection.BeginTransaction(deferred: false);
@@ -349,6 +376,16 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
             resultReader.IsDBNull(0) ? 0 : resultReader.GetInt32(0),
             resultReader.IsDBNull(1) ? 0 : resultReader.GetInt32(1),
             resultReader.IsDBNull(2) ? 0 : resultReader.GetInt32(2));
+    }
+
+    private async Task<string?> ReadPreviewExpiryAsync(string previewId, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT expires_utc FROM package_repository_cleanup_previews WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", previewId);
+        return (string?)await command.ExecuteScalarAsync(cancellationToken);
     }
 
     private async Task<string?> ReadCleanupItemStateAsync(string previewId, string path, CancellationToken cancellationToken)
