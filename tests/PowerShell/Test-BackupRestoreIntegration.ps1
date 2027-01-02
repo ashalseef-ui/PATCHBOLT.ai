@@ -67,14 +67,22 @@ function global:robocopy.exe {
     $copyArgs = @($args)
     $isMirror = $copyArgs -contains '/MIR'
     $global:PBIntegrationRobocopyCallCount++
-    if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'RollbackCopyFailure') {
-        $global:LASTEXITCODE = 8
-        return
-    }
     & $global:PBRealRobocopyPath @copyArgs
     $nativeExit = $LASTEXITCODE
     if (-not $isMirror) {
         $global:PBIntegrationLastRollbackDestination = [string]$copyArgs[1]
+    }
+    if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'BackupCopyInterrupted') {
+        $partialBackupFile = Join-Path $copyArgs[1] 'nested\data.txt'
+        if (Test-Path -LiteralPath $partialBackupFile) { Remove-Item -LiteralPath $partialBackupFile -Force }
+        $global:LASTEXITCODE = 8
+        return
+    }
+    if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'RollbackCopyFailure') {
+        $partialRollbackFile = Join-Path $copyArgs[1] 'nested\data.txt'
+        if (Test-Path -LiteralPath $partialRollbackFile) { Remove-Item -LiteralPath $partialRollbackFile -Force }
+        $global:LASTEXITCODE = 8
+        return
     }
     if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'RollbackCopyMismatch') {
         $rollbackFile = Join-Path $global:PBIntegrationLastRollbackDestination 'nested\data.txt'
@@ -115,6 +123,19 @@ try {
     New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'original-recovery-content' -NoNewline
 
+    # A partial backup copy with an error exit must never publish a manifest.
+    $global:PBIntegrationRobocopyMode = 'BackupCopyInterrupted'
+    $global:PBIntegrationLastRollbackDestination = $null
+    Assert-Throws {
+        & $backupScript -AppPoolName 'PatchBolt-Test' -DataDirectory $source -BackupRoot $backupRoot | Out-Null
+    } 'An interrupted/partial backup copy must fail.'
+    $global:PBIntegrationRobocopyMode = ''
+    $partialBackup = $global:PBIntegrationLastRollbackDestination
+    Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'An interrupted backup must restart an originally running pool.'
+    Assert-True ($partialBackup -and (Test-Path -LiteralPath $partialBackup -PathType Container)) 'Interrupted backup must leave a traceable partial destination.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $partialBackup '.patchbolt-backup-manifest.json'))) 'Interrupted backup must not publish a completed manifest.'
+    Remove-Item -LiteralPath $partialBackup -Recurse -Force
+
     # Exercise the real backup script, real Robocopy and NTFS ACL capture.
     & $backupScript -AppPoolName 'PatchBolt-Test' -DataDirectory $source -BackupRoot $backupRoot | Out-Null
     Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Backup must return IIS to its original Started state.'
@@ -136,6 +157,19 @@ try {
     Assert-True ($null -ne $rollbackDirectory) 'Restore must preserve a pre-restore copy.'
     Assert-True ((Get-Content -LiteralPath (Join-Path $rollbackDirectory.FullName 'nested\data.txt') -Raw) -eq 'changed-live-content') 'Rollback copy must preserve the exact pre-restore content.'
 
+    # Restore must also work when the configured destination does not yet exist.
+    $missingTarget = Join-Path $temp 'missing-live-target'
+    & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $missingTarget -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
+    Assert-True ((Get-Content -LiteralPath (Join-Path $missingTarget 'nested\data.txt') -Raw) -eq 'original-recovery-content') 'Restore must initialize a missing destination directory.'
+    Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Restore to a missing destination must restart an originally running pool.'
+
+    # An existing but empty destination must be handled as a valid pre-restore tree.
+    $emptyTarget = Join-Path $temp 'empty-live-target'
+    New-Item -ItemType Directory -Path $emptyTarget -Force | Out-Null
+    & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $emptyTarget -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
+    Assert-True ((Get-Content -LiteralPath (Join-Path $emptyTarget 'nested\data.txt') -Raw) -eq 'original-recovery-content') 'Restore must populate an existing empty destination directory.'
+    Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Restore to an empty destination must restart an originally running pool.'
+
     # A stop failure occurs before live-data mutation; original pool state and data must be preserved.
     Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'must-survive-stop-failure' -NoNewline
     $global:PBIntegrationStopFailure = $true
@@ -155,6 +189,7 @@ try {
     } 'A failed rollback copy must abort before destructive restore.'
     $global:PBIntegrationRobocopyMode = ''
     Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Rollback copy failure before mutation must restore the original running pool state.'
+    Assert-True ($global:PBIntegrationLastRollbackDestination -and -not (Test-Path -LiteralPath (Join-Path $global:PBIntegrationLastRollbackDestination 'nested\data.txt'))) 'Interrupted rollback copy must leave an incomplete rollback destination.'
     Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'rollback-copy-failure-sentinel') 'Rollback copy failure must leave live data unchanged.'
 
     # Inject a reparse point after the first path validation, during rollback copy.
