@@ -175,6 +175,11 @@ try {
     } 'Audit write must fail closed when its destination directory is unavailable.'
 
     Write-PBAuditEvent -AuditPath $audit -Operation 'Backup' -BackupId 'test-backup' -Source $source -Destination $backup -ManifestResult 'Verified' -PermissionResult 'Captured' -Outcome 'Succeeded' -FailureReason ''
+    $auditLink = Join-Path $temp 'audit-reparse-link.jsonl'
+    New-Item -ItemType SymbolicLink -Path $auditLink -Target $audit -ErrorAction Stop | Out-Null
+    Assert-Throws {
+        Write-PBAuditEvent -AuditPath $auditLink -Operation 'Restore' -BackupId 'test-backup' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
+    } 'Audit writes must reject a reparse-point audit file.'
     $events = @(Get-Content -LiteralPath $audit)
     Assert-True ($events.Count -eq 1) 'Audit event must be persisted.'
     $event = $events[0] | ConvertFrom-Json
