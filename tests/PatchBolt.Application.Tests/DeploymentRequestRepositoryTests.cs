@@ -153,17 +153,17 @@ public sealed class DeploymentRequestRepositoryTests
                 evidenceDigest = (string)(await command.ExecuteScalarAsync())!;
             }
 
-            // Same-size replacement must still be detected; size-only checks are insufficient.
+            // Simulate a same-size replacement immediately after fresh signer validation returns
+            // but before request persistence acquires its read-only artifact lease.
             var storedPath = Path.Combine(packageDirectory, artifact.StoredRelativePath);
             var replacementBytes = originalBytes.ToArray();
             replacementBytes[0] ^= 0x20;
-            await File.WriteAllBytesAsync(storedPath, replacementBytes);
 
             var acceptedSnapshot = new PackageSignerEvidenceValidationResult(
                 true, "AuthoritativeSignerEvidenceRevalidated", "Test snapshot only.",
                 signerSha256, DateTimeOffset.UtcNow, artifact.Sha256, artifact.SizeBytes, evidenceDigest);
             var repository = new SqliteDeploymentRequestRepository(
-                database, new FixedSignerEvidenceValidator(acceptedSnapshot), packageDirectory);
+                database, new ReplacingSignerEvidenceValidator(storedPath, replacementBytes, acceptedSnapshot), packageDirectory);
 
             var request = await repository.CreateAsync(
                 new DeploymentRequestInput(artifact.Id, ["PC-001"], ["KB5070001"]),
@@ -178,6 +178,19 @@ public sealed class DeploymentRequestRepositoryTests
             SqliteConnection.ClearAllPools();
             try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
             catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private sealed class ReplacingSignerEvidenceValidator(
+        string path,
+        byte[] replacementBytes,
+        PackageSignerEvidenceValidationResult result) : IPackageSignerEvidenceValidator
+    {
+        public async Task<PackageSignerEvidenceValidationResult> ValidateAsync(
+            string artifactId, string actor, CancellationToken cancellationToken)
+        {
+            await File.WriteAllBytesAsync(path, replacementBytes, cancellationToken);
+            return result;
         }
     }
 
