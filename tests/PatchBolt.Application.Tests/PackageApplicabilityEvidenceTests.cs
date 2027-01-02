@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
@@ -219,7 +220,22 @@ public sealed class PackageApplicabilityEvidenceTests
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT record_hmac FROM package_applicability_evidence WHERE evidence_id = $id;";
             command.Parameters.AddWithValue("$id", second.Document.EvidenceId);
-            Assert.StartsWith("rotated-v2:", (string)(await command.ExecuteScalarAsync())!);
+            var storedMac = (string)(await command.ExecuteScalarAsync())!;
+            var canonicalPayload = string.Join("\n",
+                second.Document.EvidenceId,
+                second.Document.PackageSha256.ToLowerInvariant(),
+                UpdateIdentityRules.Normalize(second.Document.UpdateIdentity),
+                second.Signed.KeyId,
+                second.Signed.PayloadBase64,
+                second.Signed.SignatureBase64,
+                second.Signed.RetrievedFrom,
+                secondValidation.PayloadSha256!,
+                second.Document.RetrievedUtc.ToUniversalTime().ToString("O"),
+                second.Document.ExpiresUtc.ToUniversalTime().ToString("O"));
+            var expectedMac = Convert.ToHexString(HMACSHA256.HashData(
+                newKey, Encoding.UTF8.GetBytes(canonicalPayload))).ToLowerInvariant();
+            Assert.Equal(64, storedMac.Length);
+            Assert.Equal(expectedMac, storedMac);
 
             var missingOldKeyProtector = new EnvironmentPackageApplicabilityEvidenceIntegrityProtector(
                 "rotated-v2=" + Convert.ToBase64String(newKey), "rotated-v2");
