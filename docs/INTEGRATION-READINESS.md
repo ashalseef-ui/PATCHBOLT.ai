@@ -10,7 +10,7 @@
 
 **Release candidate: NOT READY. Integration acceptance: BLOCKED.**
 
-The four workstreams are not yet complete and independently accepted. The backup/restore branch currently fails its latest Windows CI run. The signer-to-artifact binding workstream has no implementation commits on its assigned branch. Applicability and job-management changes have successful CI evidence on their current PR heads, but they still require independent security review and integration verification. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
+The four workstreams are not yet complete and independently accepted. The backup/restore branch's latest Windows CI run now succeeds on the corrected ACL comparison and regression tests. The signer-to-artifact binding workstream has no implementation commits on its assigned branch. Applicability and job-management changes have successful CI evidence on their current PR heads, but they still require independent security review and integration verification. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
 
 This branch contains this integration register only. It does not silently combine or accept the workstream branches.
 
@@ -35,7 +35,7 @@ SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-002 
 | PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; issue #15 | Same SHA as main: `2b853ef329e9782ec6e6fc7612148d41fc828484` | No implementation run identified | **BLOCKED — no implementation** |
 | PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `86d8a96116a13c409950bbefdfa378ede4354564` | Run [53282875468](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53282875468) succeeded | **Review and trust configuration required** |
 | PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `8206fc545d371abdcc806200725b23e30a0331d3` | Run [53286622296](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53286622296) succeeded | **Review findings remain open** |
-| PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `2744f81331edcfc59ddb04987666e094ea27cca2` | Run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) in progress | **ACL comparison fix committed; CI validation pending** |
+| PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `2744f81331edcfc59ddb04987666e094ea27cca2` | Run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) succeeded | **CI passed on corrected ACL comparison; operational restore drill and independent review remain** |
 
 Branch comparisons against the baseline show PB-ASG-002 is 60 commits ahead/0 behind, PB-ASG-003 is 9 ahead/0 behind, and PB-ASG-004 is 17 ahead/0 behind (after the ACL comparison and regression-test commits). PB-ASG-001 is not ahead of main.
 
@@ -84,13 +84,13 @@ CI success is not independent security acceptance.
 
 PR #14 adds administrator-only list/detail endpoints, bounded filters, paging, credential redaction, persisted state display and concurrency tests. Its CI run succeeded. The repository's `Take` maximum of 101 is intentional: the endpoint requests `limit + 1` solely to calculate `hasMore`, then returns at most the public API limit of 100. This is not a contract mismatch and should not be changed to 100. Remaining acceptance checks include ownership boundaries, cancellation races, transactional audit consistency, redaction across all free-text fields and the no-execution wording; these are review checkpoints, not presumed passes.
 
-### PB-ASG-004 — latest CI is red
+### PB-ASG-004 — CI green; operational verification remains
 
-The previous run #956 (run ID `53302770029`) completed with failure in `Test-BackupIntegrity.ps1`. Follow-up commits `ce28a61bdacf6c0767b78d7e370b322089fe1d8b` and `2744f81331edcfc59ddb04987666e094ea27cca2` now update the ACL comparison to ignore Windows-generated defaulted/auto-inherited bookkeeping flags while preserving owner/group, ACL presence/protection, required inheritance semantics, ACE contents and valid resource-manager control data. The path assertion helper is also exported so the existing traversal tests invoke the real guard, and an explicit DACL-protection regression assertion was added. CI run #981 is currently in progress on the new head. The prior failure was: JavaScript syntax, PowerShell syntax and path-safety checks passed; the backup-integrity test failed with:
+The previous run #956 (run ID `53302770029`) failed in `Test-BackupIntegrity.ps1`; follow-up run #981 (run ID `53304340000`) passed all CI steps, including the PowerShell backup-integrity test, build and .NET tests. Follow-up commits `ce28a61bdacf6c0767b78d7e370b322089fe1d8b` and `2744f81331edcfc59ddb04987666e094ea27cca2` now update the ACL comparison to ignore Windows-generated defaulted/auto-inherited bookkeeping flags while preserving owner/group, ACL presence/protection, required inheritance semantics, ACE contents and valid resource-manager control data. The path assertion helper is also exported so the existing traversal tests invoke the real guard, and an explicit DACL-protection regression assertion was added. CI run #981 is currently in progress on the new head. The prior failure was: JavaScript syntax, PowerShell syntax and path-safety checks passed; the backup-integrity test failed with:
 
 `Directory security descriptor semantic verification failed: .`
 
-The .NET build and tests were skipped because this earlier step failed. The branch must not be called green. Preserve ACL verification; fix the semantic comparison and add coverage for owner/group/DACL (and SACL where applicable), privilege failure and actual restore/read-back. Issue #16 also requires rollback-copy verification, inventory/hash checks, failure-path tests and a full relevant suite after the coherent module is complete.
+The .NET build and tests were skipped because this earlier step failed. The branch CI is green on the corrected semantic comparison. This does not prove a real Windows Server/IIS recovery. Preserve ACL verification and complete the controlled restore/read-back, rollback-copy verification, inventory/hash checks, privilege/failure-path coverage and independent review required by issue #16.
 
 ## 5. Release blocker register
 
@@ -100,7 +100,7 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 | RB-02 | Critical | Authoritative applicability trust anchor/source is not provisioned | Independently verified source/key, protected configuration, source lifecycle and rotation evidence |
 | RB-03 | High | PB-ASG-002 has not received independent security review or combined integration test | Review record and integrated request/approval regression results |
 | RB-04 | High | PB-ASG-003 requires independent authorization, race, redaction and audit review | Review record and regression evidence covering ownership, cancellation races, redaction and transactional audit consistency |
-| RB-05 | Critical | PB-ASG-004 previous Windows CI run failed ACL semantic verification; follow-up fix is awaiting CI | Successful Windows CI on the corrected semantic ACL comparison, including the explicit ACL-protection regression test |
+| RB-05 | High | PB-ASG-004 still needs operational restore evidence and independent review; the CI failure is resolved | Controlled Windows restore/read-back, rollback-copy and inventory/hash evidence, plus independent review |
 | RB-06 | High | No combined candidate has been built from all four workstreams | Integration branch, resolved diffs, full regression suite and CI against exact candidate SHA |
 | RB-07 | High | No real Windows Server/IIS recovery drill is evidenced | Controlled restore drill with hashes, ACL/readiness checks, measured recovery and rollback evidence |
 | RB-08 | High | No independent review/owner acceptance for security-critical modules | Recorded independent approvals; no self-acceptance by implementation author |
@@ -110,14 +110,14 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 Observed evidence:
 - PB-ASG-002 PR head CI run [53282875468](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53282875468): completed successfully.
 - PB-ASG-003 PR head CI run [53286622296](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53286622296): completed successfully.
-- PB-ASG-004 prior CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped. Follow-up run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) on SHA `2744f81331edcfc59ddb04987666e094ea27cca2` is in progress; no pass is claimed.
+- PB-ASG-004 prior CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped. Follow-up run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) on SHA `2744f81331edcfc59ddb04987666e094ea27cca2` completed successfully, including the backup-integrity tests, build and .NET tests.
 - No combined four-workstream candidate has been built or tested in this audit.
 - No target Windows Server/IIS restore drill has been evidenced.
 - No new test suite was run by this integration audit; the above are observed GitHub Actions results, not local execution claims.
 
 ## 7. Integration sequence
 
-1. Complete PB-ASG-004 ACL/integrity fix and obtain green Windows CI. The semantic comparison and test changes are committed; the current Windows CI run must finish successfully before this gate can close.
+1. Complete PB-ASG-004 operational verification: CI is green on the ACL fix; perform a controlled Windows Server/IIS restore/read-back and validate rollback, inventory, hashes and ACLs.
 2. Complete PB-ASG-001 signer-to-artifact binding before treating any package as deployment-trusted.
 3. Close PB-ASG-002 trust provisioning and independent review; integrate it with signer binding in the single deployment preflight path.
 4. Independently review PB-ASG-003; verify authorization, ownership, concurrency, audit and redaction. Preserve the intentional 101-row repository lookahead for a 100-row API page.
