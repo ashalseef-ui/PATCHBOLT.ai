@@ -16,7 +16,7 @@ The host owns:
 - Audit records, backups and readiness monitoring.
 - Any future remote execution identity, which must be separate from the app-pool identity where permissions differ.
 
-Administrators access the application through the browser. They should not have routine filesystem access to the application directory, SQLite database or package repository. Package uploads use the authenticated application API and remain pending until publisher verification is implemented.
+Administrators access the application through the browser. They should not have routine filesystem access to the application directory, SQLite database or package repository. Package uploads use the authenticated application API. Administrators manage the publisher allowlist and perform manual signature verification; packages remain non-deployable while authoritative signer-to-artifact binding and the other deployment evidence gates are incomplete.
 
 ## Role allocation worksheet
 
@@ -29,7 +29,7 @@ Record actual domain group names only in the protected server configuration and 
 | Admin 3 | Configure on host | Operator | Discovery, inventory and future manual scan request |
 | Admin 4 | Configure on host | Viewer or Operator | Assign least privilege required |
 
-Approver is a separate role intended for future deployment approval. Do not assign it as a substitute for Administrator. Confirm role inheritance and deny-by-default behavior with the actual nested AD groups and cross-domain trust topology.
+Approver is a separate role for reviewing and approving deployment requests. Requests remain blocked until all evidence gates pass; Administrator is separately required for package trust policy, audit and identity administration. Do not assign Approver as a substitute for Administrator. Confirm role inheritance and deny-by-default behavior with the actual nested AD groups and cross-domain trust topology.
 
 ## Initial host setup checklist
 

@@ -4,7 +4,7 @@
 
 The package library is a central, content-addressed store. Operators can upload approved package file types (MSU, CAB, MSI, MSP and EXE) and review recent metadata. The server streams the upload to a unique staging file, computes SHA-256, compares it with the operator-supplied digest, and only then moves the content into its SHA-256-addressed location. Duplicate content is stored once.
 
-A matching SHA-256 proves that the uploaded bytes match the supplied digest. It does **not** prove who published the file, that the file is safe, or that it is suitable for a particular endpoint. Every new artifact remains `Pending`; package upload does not authorize execution. The operator package library also exposes an on-demand stored-content recheck: it recomputes the on-disk SHA-256 and size, reports missing or altered bytes as an integrity failure, and writes an audit event. This check proves file integrity against the recorded digest only; it does not establish publisher identity or Authenticode trust. There is no package download or deployment endpoint in this milestone.
+A matching SHA-256 proves that the uploaded bytes match the supplied digest. It does **not** prove who published the file, that the file is safe, or that it is suitable for a particular endpoint. Every new artifact remains `Pending` until an Administrator performs the separate signature-verification workflow; neither upload nor a `Verified` signature status authorizes execution by itself. The operator package library also exposes an on-demand stored-content recheck: it recomputes the on-disk SHA-256 and size, reports missing or altered bytes as an integrity failure, and writes an audit event. This check proves file integrity against the recorded digest only; it does not establish publisher identity or Authenticode trust. There is no package download or deployment endpoint in this milestone.
 
 ## Upload
 
@@ -61,13 +61,13 @@ Schema migration 18 adds a persistent publisher allowlist with an active-thumbpr
 
 The management API is administrator-only and all state-changing requests are protected by the application's antiforgery middleware. Add, update and revoke operations write their audit event in the same SQLite transaction as the allowlist change, and require a non-empty authenticated actor identity. The administrator console exposes the same operations and displays active and revoked entries.
 
-**Important trust boundary:** this module stores administrative policy only. It is not yet connected to the Windows signer-verification workflow, does not mark packages Verified, and does not enable download or deployment. An allowlist entry alone is never proof that a package's signer has been correctly identified. All uploaded packages remain Pending until exact signer binding and server-side policy evaluation are implemented and validated.
+**Important trust boundary:** this module stores administrative policy and is consumed by the manual Windows signature-verification service. A package is marked `Verified` only when the verifier reports operating-system trust and unchanged bytes, and the extracted signer matches an active allowlist entry for that exact package extension. An allowlist entry alone is never proof that a package's signer has been correctly identified. The separate authoritative signer-to-exact-artifact binding evidence is still incomplete, so deployment remains blocked.
 
 ## Publisher policy decision rules
 
 The application layer now has a pure, fail-closed publisher policy decision component. It requires a successful operating-system Authenticode trust result, an exact certificate thumbprint (40- or 64-hex form), an explicitly configured non-empty allowlist entry, and an exact allowed package extension. Wildcards, malformed entries, unsupported extensions and an empty allowlist reject the package. A malformed allowlist entry invalidates the policy rather than being silently ignored.
 
-This component does not perform Authenticode verification, extract the signer, or change a package from Pending. The initial Windows verifier now checks embedded-signature trust for EXE/MSI/MSP, but intentionally withholds signer identity; controlled Windows integration tests and a dependable exact-signer binding are still required before this policy can be applied to uploaded files.
+This component does not perform Authenticode verification or extract the signer. The Windows verification service applies the policy to signer identities returned by the Windows verifier. Exact signer extraction and trust-session binding remain format-specific, and authoritative persisted signer-to-artifact binding is not yet complete; deployment must remain blocked.
 
 ## Format-specific verification boundary
 

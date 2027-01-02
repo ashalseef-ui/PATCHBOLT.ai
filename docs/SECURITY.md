@@ -6,7 +6,7 @@ IIS Windows Authentication supplies the individual administrator identity. The a
 
 - Viewer: read dashboards and endpoint inventory.
 - Operator: preview discovery and explicitly import selected AD computer objects.
-- Approver: reserved for future deployment approval workflows.
+- Approver: reviews and approves deployment requests only when all deployment evidence gates pass.
 - Administrator: audit access and explicit endpoint identity retirement, plus future configuration administration.
 
 Role inheritance is cumulative: Operator includes Viewer, Approver includes Operator and Viewer, and Administrator includes all lower roles. The initial group mapping is deny-by-default: an authenticated account with no configured group mapping receives no role. Configure real domain groups on the server; never commit production group names or infrastructure details. Group nesting and cross-domain trust behavior must be tested in the target AD topology.
@@ -31,5 +31,5 @@ Do not grant the application pool Domain Admin. Grant only the directory read pe
 - Complete identity-to-role mapping integration tests against Windows/IIS and the actual domain group topology.
 - Independently verify endpoint identity, including validated hardware UUID evidence and dummy OEM UUID rejection.
 - Restrict management network paths and protocols with firewall rules and document the EDR/XDR-visible actions.
-- Add job ownership, cancellation, duplicate-job exclusion, remote cleanup verification and complete transition auditing.
+- Job requester ownership, queued-job cancellation, running-job stop requests, per-endpoint active-job exclusion and transactional job/target transition auditing are implemented for the queue foundation. Remote cancellation, task ownership enforcement during execution and verified endpoint cleanup remain unimplemented until a real worker is available.
 - Keep scan and deployment as separate explicit operator workflows. No automatic scheduling is in scope until manual acceptance gates pass.
