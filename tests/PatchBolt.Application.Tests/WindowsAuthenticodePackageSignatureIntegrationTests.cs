@@ -37,12 +37,15 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
 
             try
             {
-                using var embeddedCertificate = X509CertificateLoader.LoadCertificateFromFile(candidate!);
+                // LoadCertificateFromFile expects a certificate blob, not a PE
+                // executable. CreateFromSignedFile extracts the Authenticode signer
+                // certificate from the signed PE image.
+                using var embeddedCertificate = X509Certificate.CreateFromSignedFile(candidate!);
                 if (string.IsNullOrWhiteSpace(embeddedCertificate.Thumbprint))
                     continue;
 
                 sourcePath = candidate;
-                expectedSigner = X509CertificateLoader.LoadCertificate(embeddedCertificate.RawData);
+                expectedSigner = X509CertificateLoader.LoadCertificate(embeddedCertificate.GetRawCertData());
                 break;
             }
             catch (CryptographicException)
