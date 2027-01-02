@@ -254,7 +254,7 @@ public sealed class SqliteSchemaInitializerTests
             {
                 connection.Open();
                 using var command = connection.CreateCommand();
-                if (legacyState is "applicability-only" or "applicability-only-v25")
+                if (legacyState == "applicability-only")
                 {
                     command.CommandText = """
                         INSERT INTO package_applicability_evidence
@@ -269,7 +269,7 @@ public sealed class SqliteSchemaInitializerTests
                         DELETE FROM schema_migrations WHERE version > 24;
                         """;
                 }
-                else if (legacyState is "signer-only" or "signer-only-v25")
+                else if (legacyState == "signer-only")
                 {
                     command.CommandText = """
                         INSERT INTO package_artifacts
