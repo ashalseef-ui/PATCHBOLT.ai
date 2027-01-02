@@ -112,6 +112,69 @@ public sealed class SqliteSchemaInitializerTests
         SqliteConnection.ClearPool(connection);
     }
     [Fact]
+    public void Version_23_database_applies_applicability_evidence_migration_without_losing_history()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v23-{Guid.NewGuid():N}.db");
+        try
+        {
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE schema_migrations (
+                        version INTEGER PRIMARY KEY,
+                        applied_utc TEXT NOT NULL
+                    );
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (23, '2027-01-01T00:00:00Z');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            SqliteSchemaInitializer.Initialize(path);
+
+            using var migrated = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWrite, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            migrated.Open();
+            using var verify = migrated.CreateCommand();
+            verify.CommandText = """
+                SELECT
+                    (SELECT MAX(version) FROM schema_migrations),
+                    (SELECT COUNT(*) FROM schema_migrations WHERE version = 23),
+                    (SELECT COUNT(*) FROM schema_migrations WHERE version = 24),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'package_applicability_evidence'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_package_applicability_evidence_no_update'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_package_applicability_evidence_no_delete');
+                """;
+            using var reader = verify.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(24, reader.GetInt32(0));
+            Assert.Equal(1, reader.GetInt32(1));
+            Assert.Equal(1, reader.GetInt32(2));
+            Assert.Equal(1, reader.GetInt32(3));
+            Assert.Equal(1, reader.GetInt32(4));
+            Assert.Equal(1, reader.GetInt32(5));
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
     public void Version_one_database_backfills_current_identity_history()
     {
         var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v1-{Guid.NewGuid():N}.db");
