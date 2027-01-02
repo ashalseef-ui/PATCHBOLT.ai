@@ -231,9 +231,9 @@ public sealed class SqliteSchemaInitializerTests
 
 
     [Fact]
-    public void Version_24_database_still_creates_signer_evidence_after_applicability_migration()
+    public void Version_23_database_migrates_signer_evidence_and_hmac()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v24-signer-{Guid.NewGuid():N}.db");
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v23-signer-{Guid.NewGuid():N}.db");
         try
         {
             using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -245,7 +245,7 @@ public sealed class SqliteSchemaInitializerTests
                 using var command = connection.CreateCommand();
                 command.CommandText = """
                     CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_utc TEXT NOT NULL);
-                    INSERT INTO schema_migrations(version, applied_utc) VALUES (24, '2027-01-02T00:00:00Z');
+                    INSERT INTO schema_migrations(version, applied_utc) VALUES (23, '2027-01-02T00:00:00Z');
                     """;
                 command.ExecuteNonQuery();
             }
