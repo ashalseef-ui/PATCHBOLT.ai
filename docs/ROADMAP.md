@@ -59,7 +59,8 @@ The desktop behaviour-preservation checklist is maintained in [DESKTOP-PARITY.md
 - [x] Add bounded Administrator-only read-only package repository reconciliation for orphaned content, missing/tampered artifacts, staging-file age, scan errors and volume capacity diagnostics (Windows CI verified; staging age is not proof of inactivity).
 - [ ] Add active-upload/verification leases and separately gated cleanup with fresh reference checks, conservative retention and exact-path ownership validation.
 - [x] Add pure fail-closed exact-thumbprint publisher allowlist rules with extension scoping and edge-case tests (CI verified; does not replace Windows Authenticode verification).
-- [ ] Add trusted publisher policy, Microsoft/third-party Authenticode verification, provenance review and package integrity gates before deployment.
+- [x] Add Administrator-managed publisher allowlist and manual Windows signature-verification workflow with persisted OS-trust, byte-integrity and publisher-policy outcomes (CI verified; exact signer-to-artifact binding and full format-specific acceptance remain open).
+- [ ] Complete authoritative signer-to-exact-artifact binding, full Microsoft/third-party format-specific trust acceptance and provenance evidence before deployment.
 - [ ] Add manual deployment workflow with explicit target/update selection, health pre-checks, server protection, pilot gate, install ordering, failure brake, approval gates and outcome persistence.
 - [x] Port and test explicit workstation-only restart permission, three-check offline confirmation, startup grace period and boot-time verification rules (CI verified).
 - [ ] Add separate restart workflow, reboot detection, post-restart scan and verification reconciliation.

@@ -59,8 +59,9 @@ This register preserves the established PatchBolt desktop workflow as the refere
 - [ ] Download packages centrally; endpoints do not independently download updates.
 - [ ] Reuse verified packages across devices when title/package identity matches.
 - [ ] Verify Microsoft update Authenticode status and publisher identity before use; verify copied package integrity.
-- [x] Implement central content-addressed package storage, server-computed SHA-256 validation and on-demand stored-file integrity rechecks with tamper/missing-file tests. Authenticode and publisher trust remain open.
-- [ ] Verify MSI signatures and SHA-256 hashes; do not weaken publisher validation during migration.
+- [x] Implement central content-addressed package storage, server-computed SHA-256 validation and on-demand stored-file integrity rechecks with tamper/missing-file tests.
+- [x] Implement Administrator-managed publisher allowlisting and manual Windows signature verification with persisted trust/policy outcomes; exact signer-to-artifact binding and complete format-specific acceptance remain open.
+- [ ] Complete MSI/MSP/EXE/CAB/MSU format-specific signer validation, authoritative signer-to-artifact binding, provenance checks and target-Windows acceptance before deployment.
 - [ ] Skip missing/not-downloaded/non-installable packages with explicit Incomplete outcomes, not false success.
 - [ ] Preserve retry/cancel behaviour for downloads and avoid corrupt/partial repository entries.
 - [ ] Keep package provenance, source URL, hash, signature result and verification timestamp.
