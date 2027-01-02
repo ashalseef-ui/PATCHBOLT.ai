@@ -45,7 +45,7 @@ The public key must be provisioned out-of-band only after an administrator indep
 
 Migration 24 creates `package_applicability_evidence`. Evidence rows are append-only (SQLite update/delete triggers), retain the signed payload and signature, and are authenticated with an HMAC key stored outside the database. Reads verify the HMAC, payload digest and consistency between signed payload and indexed columns.
 
-The store inspects the full history for the exact package/update pair. Different source identities, signing keys, product/edition/architecture or build ranges are conflicting evidence and block applicability rather than silently selecting/replacing a row. Malformed, stale, future-dated, missing, tampered or mismatched evidence returns a stable blocked/not-applicable reason code.
+The store inspects the full history for the exact package/update pair. Different source identities, signing keys, product/edition/architecture or build ranges are conflicting evidence and block applicability rather than silently selecting/replacing a row. A changed applicability claim can supersede the immediately prior record only when the new source-signed document explicitly names that prior EvidenceId; the full chain remains stored and checked. Malformed, stale, future-dated, missing, tampered or mismatched evidence returns a stable blocked/not-applicable reason code.
 
 Administrator review notes use the existing append-only deployment review repository. They can record the ambiguity, rationale and suggested next action; they cannot change evidence, clear a blocker, promote package trust or authorize deployment.
 
