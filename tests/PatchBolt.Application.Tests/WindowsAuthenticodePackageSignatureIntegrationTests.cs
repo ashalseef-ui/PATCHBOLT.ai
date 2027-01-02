@@ -37,12 +37,12 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
 
             try
             {
-                using var embeddedCertificate = new X509Certificate2(X509Certificate.CreateFromSignedFile(candidate!));
+                using var embeddedCertificate = X509CertificateLoader.LoadCertificateFromFile(candidate!);
                 if (string.IsNullOrWhiteSpace(embeddedCertificate.Thumbprint))
                     continue;
 
                 sourcePath = candidate;
-                expectedSigner = new X509Certificate2(embeddedCertificate);
+                expectedSigner = X509CertificateLoader.LoadCertificate(embeddedCertificate.RawData);
                 break;
             }
             catch (CryptographicException)
