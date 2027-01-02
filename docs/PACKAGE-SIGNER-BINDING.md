@@ -32,7 +32,9 @@ The production embedded-signature path now uses documented Windows APIs rather t
 - `CertFindCertificateInStore` resolves the signer certificate from that message's certificate store by issuer and serial number.
 - The signer certificate identity is then bound to the only embedded signature that WinTrust accepted. Ambiguous, malformed, missing, or multi-signer messages fail closed.
 
-A Windows Server 2025 CI integration test verifies a real Microsoft-signed `dotnet.exe`, asserts the extracted signer fingerprint, and asserts the exact-signature binding flag. A modified copy is rejected. This is a controlled CI fixture, not a Windows Server/IIS recovery or production-host drill.
+A Windows Server 2025 CI integration test verifies a real Microsoft-signed `dotnet.exe`, asserts the extracted signer fingerprint, and asserts the exact-signature binding flag. A modified copy is rejected.
+
+A second CI integration test locates an installed Windows DriverStore catalog and one of its member files, copies the member bytes to a temporary `.cab` path, and exercises the catalog trust/PKCS#7 signer extraction path. It asserts the catalog trust result and signer certificate are present while the binding flag remains false. This is a real installed catalog-member fixture, but the copied member is not a valid CAB/MSU container; it does not replace controlled CAB/MSU package fixtures. Neither test is a Windows Server/IIS recovery or production-host drill.
 
 ### Catalog CAB/MSU
 
@@ -57,12 +59,13 @@ Request creation and approval revalidate evidence, artifact hash/size, current a
 
 ## Verification recorded on the branch
 
-- Windows CI run #1186: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53310175770
-- Exact tested head: `980b8cd55eab950a6683cf55eac307eb477d519e`.
-- Application tests: 525 passed.
+- Windows CI run #1232: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53312910459
+- Exact tested head: `9dd2ccadcfbd618bb85a2069151e0df40678d3a5`.
+- Application tests: 526 passed.
 - Web tests: 57 passed.
+- The application suite includes the real Microsoft-signed embedded EXE fixture and installed DriverStore catalog-member signer extraction fixture.
 - Build, JavaScript syntax, PowerShell syntax, and PowerShell path-safety checks passed.
-- The subsequent catalog fail-closed guard is a separate code change and requires a new exact-head CI run before it can be considered verified.
+- Earlier custom catalog fixture attempts using `New-FileCatalog` could not load `Microsoft.PowerShell.Security` on the runner, including when explicitly invoking Windows PowerShell 5.1. Those attempts were replaced by the installed DriverStore catalog-member fixture above.
 
 ## Remaining blockers
 
