@@ -59,7 +59,8 @@ builder.Services.AddSingleton(_ => new SqliteDeploymentRequestReviewRepository(d
 builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
     new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
         sp.GetRequiredService<IPackageRepositoryReconciler>()));
-builder.Services.AddSingleton(_ => new SqliteReadinessProbe(databasePath, packageDirectory));
+builder.Services.AddSingleton(sp => new SqliteReadinessProbe(databasePath, packageDirectory,
+    sp.GetRequiredService<IPackageSignerEvidenceIntegrityProtector>()));
 builder.Services.AddScoped<IInventoryImportService, InventoryImportService>();
 builder.Services.AddSingleton<IAuditWriter>(_ => new SqliteAuditWriter(databasePath));
 builder.Services.AddScoped<IDashboardService, DashboardService>();
