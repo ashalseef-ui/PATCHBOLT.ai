@@ -820,6 +820,9 @@ public static class SqliteSchemaInitializer
                         signature_kind TEXT NOT NULL CHECK (signature_kind IN ('EmbeddedAuthenticode', 'CatalogAuthenticode')),
                         verified_signature_index INTEGER NOT NULL CHECK (verified_signature_index >= 0),
                         windows_trust_result TEXT NOT NULL,
+                        signer_certificate_chain_json TEXT NOT NULL DEFAULT '',
+                        signer_chain_status_json TEXT NOT NULL DEFAULT '',
+                        signer_certificate_chain_trusted INTEGER NOT NULL DEFAULT 0 CHECK (signer_certificate_chain_trusted IN (0, 1)),
                         revocation_policy TEXT NOT NULL,
                         captured_by TEXT NOT NULL,
                         captured_utc TEXT NOT NULL,
@@ -853,6 +856,14 @@ public static class SqliteSchemaInitializer
                 "evidence_hmac_key_id", "TEXT NOT NULL DEFAULT ''");
             EnsureTableColumn(connection, transaction, "package_signer_evidence",
                 "evidence_hmac_sha256", "TEXT NOT NULL DEFAULT ''");
+            // Migration 27 binds persisted signer evidence to captured PKCS#7 chain status.
+            // Legacy rows are deliberately marked untrusted until fresh verification rewrites evidence.
+            EnsureTableColumn(connection, transaction, "package_signer_evidence",
+                "signer_certificate_chain_json", "TEXT NOT NULL DEFAULT ''");
+            EnsureTableColumn(connection, transaction, "package_signer_evidence",
+                "signer_chain_status_json", "TEXT NOT NULL DEFAULT ''");
+            EnsureTableColumn(connection, transaction, "package_signer_evidence",
+                "signer_certificate_chain_trusted", "INTEGER NOT NULL DEFAULT 0 CHECK (signer_certificate_chain_trusted IN (0, 1))");
 
             using (var evidenceVersion = connection.CreateCommand())
             {
@@ -864,6 +875,8 @@ public static class SqliteSchemaInitializer
                     VALUES (25, $applied);
                     INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
                     VALUES (26, $applied);
+                    INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
+                    VALUES (27, $applied);
                     """;
                 evidenceVersion.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
                 evidenceVersion.ExecuteNonQuery();
