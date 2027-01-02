@@ -258,3 +258,12 @@ The following is the latest observed state after the previous addenda. Exact-hea
 5. A coherent isolated integration candidate combining the current feature work and migration reconciliation has not yet been built and validated. Do not treat PR #20's isolated CI as combined-branch proof.
 
 No merge or deployment is authorized by this register update. No endpoint execution or production recovery exercise is claimed.
+
+
+### 10.9 PR #18 signer-binding scope correction
+
+The latest inspected PR #18 source now implements an embedded Authenticode signer-binding path for single-signer, single-signature EXE/MSI/MSP packages: the verifier performs WinVerifyTrust on signature index 0, rejects secondary embedded signatures and ambiguous/multi-signer PKCS#7 messages, and reads the sole PKCS#7 signer certificate from the same package file while the artifact handle prevents write/delete sharing. The result sets `SignerIdentityBoundToVerifiedSignature` only when that embedded path returns a signer. This supersedes earlier statements in this register that the production verifier always leaves the binding flag false.
+
+Catalog CAB/MSU binding remains explicitly disabled: the catalog verifier can establish Windows trust and inspect the catalog PKCS#7 signer, but returns `SignerIdentityBoundToVerifiedSignature = false` until controlled catalog-member-to-catalog-signature fixtures prove the association. Therefore CAB/MSU promotion remains fail-closed. Multi-signer and secondary embedded signature packages also remain fail-closed. PR #18 latest head `f6a0596e5c31d41f8ac6139ff14ad0b739494887` is under exact-head CI run #1220 (`53312055202`); no success is claimed until it completes. The latest commit bounds Windows SDK fixture tool and verifier execution timeouts.
+
+The remaining PR #18 gates are exact-head CI completion, controlled catalog fixtures and adversarial Windows package coverage, external production HMAC key provisioning/custody/rotation/recovery, supported Windows Server compatibility validation, and independent security review. Embedded single-signer binding implementation progress should not be generalized to catalog packages or treated as full production acceptance.
