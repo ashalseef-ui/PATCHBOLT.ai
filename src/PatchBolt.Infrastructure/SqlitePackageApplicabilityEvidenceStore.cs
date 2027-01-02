@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
 
@@ -43,7 +44,9 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
             throw new CryptographicException("Evidence payload digest is inconsistent.");
         var hmac = ComputeHmac(document.EvidenceId, document.PackageSha256, document.UpdateIdentity,
             signedEvidence.KeyId, signedEvidence.PayloadBase64, signedEvidence.SignatureBase64,
-            signedEvidence.RetrievedFrom, payloadSha256);
+            signedEvidence.RetrievedFrom, payloadSha256,
+            document.RetrievedUtc.ToUniversalTime().ToString("O"),
+            document.ExpiresUtc.ToUniversalTime().ToString("O"));
 
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -77,28 +80,63 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT evidence_id, package_sha256, update_identity, key_id, payload_base64,
-                   signature_base64, retrieved_from, payload_sha256, record_hmac
+                   signature_base64, retrieved_from, payload_sha256, record_hmac,
+                   retrieved_utc, expires_utc
             FROM package_applicability_evidence
             WHERE package_sha256 = $package COLLATE NOCASE AND update_identity = $update
-            ORDER BY retrieved_utc DESC, evidence_id DESC LIMIT 1;
+            ORDER BY retrieved_utc DESC, evidence_id DESC;
             """;
         command.Parameters.AddWithValue("$package", packageSha256);
         command.Parameters.AddWithValue("$update", UpdateIdentityRules.Normalize(updateIdentity));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken)) return null;
-        var item = new PersistedSignedApplicabilityEvidence(
-            reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-            reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7), reader.GetString(8));
-        var expected = ComputeHmac(item.EvidenceId, item.PackageSha256, item.UpdateIdentity,
-            item.KeyId, item.PayloadBase64, item.SignatureBase64, item.RetrievedFrom, item.PayloadSha256);
-        if (!CryptographicOperations.FixedTimeEquals(
-                Convert.FromHexString(expected), Convert.FromHexString(item.RecordHmac)))
-            throw new CryptographicException("Persisted applicability evidence integrity verification failed.");
-        var payload = Convert.FromBase64String(item.PayloadBase64);
-        var digest = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
-        if (!string.Equals(digest, item.PayloadSha256, StringComparison.Ordinal))
-            throw new CryptographicException("Persisted applicability evidence payload was tampered with.");
-        return item;
+        PersistedSignedApplicabilityEvidence? latest = null;
+        PackageApplicabilityEvidenceDocument? baseline = null;
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var item = new PersistedSignedApplicabilityEvidence(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7), reader.GetString(8));
+            var retrieved = reader.GetString(9);
+            var expires = reader.GetString(10);
+            string expected;
+            try
+            {
+                expected = ComputeHmac(item.EvidenceId, item.PackageSha256, item.UpdateIdentity,
+                    item.KeyId, item.PayloadBase64, item.SignatureBase64, item.RetrievedFrom,
+                    item.PayloadSha256, retrieved, expires);
+                if (!CryptographicOperations.FixedTimeEquals(
+                        Convert.FromHexString(expected), Convert.FromHexString(item.RecordHmac)))
+                    throw new CryptographicException("Persisted applicability evidence integrity verification failed.");
+                var payload = Convert.FromBase64String(item.PayloadBase64);
+                var digest = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+                if (!string.Equals(digest, item.PayloadSha256, StringComparison.Ordinal))
+                    throw new CryptographicException("Persisted applicability evidence payload was tampered with.");
+                var document = JsonSerializer.Deserialize<PackageApplicabilityEvidenceDocument>(payload)
+                    ?? throw new CryptographicException("Persisted applicability evidence payload is malformed.");
+                if (!string.Equals(document.EvidenceId, item.EvidenceId, StringComparison.Ordinal) ||
+                    !string.Equals(document.PackageSha256, item.PackageSha256, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(UpdateIdentityRules.Normalize(document.UpdateIdentity), item.UpdateIdentity, StringComparison.Ordinal) ||
+                    !string.Equals(document.RetrievedUtc.ToUniversalTime().ToString("O"), retrieved, StringComparison.Ordinal) ||
+                    !string.Equals(document.ExpiresUtc.ToUniversalTime().ToString("O"), expires, StringComparison.Ordinal))
+                    throw new CryptographicException("Persisted applicability evidence columns do not match the signed payload.");
+                if (baseline is not null &&
+                    (!string.Equals(baseline.SourceId, document.SourceId, StringComparison.Ordinal) ||
+                     !string.Equals(baseline.WindowsProduct, document.WindowsProduct, StringComparison.Ordinal) ||
+                     !string.Equals(baseline.Edition, document.Edition, StringComparison.Ordinal) ||
+                     !string.Equals(baseline.Architecture, document.Architecture, StringComparison.Ordinal) ||
+                     baseline.MinimumBuild != document.MinimumBuild ||
+                     baseline.MaximumBuild != document.MaximumBuild ||
+                     !string.Equals(latest!.KeyId, item.KeyId, StringComparison.Ordinal)))
+                    throw new InvalidDataException("Conflicting signed applicability evidence exists for the same exact package/update identity.");
+                baseline ??= document;
+                latest ??= item;
+            }
+            catch (FormatException exception)
+            {
+                throw new CryptographicException("Persisted applicability evidence encoding is invalid.", exception);
+            }
+        }
+        return latest;
     }
 
     private string ComputeHmac(params string[] fields)
