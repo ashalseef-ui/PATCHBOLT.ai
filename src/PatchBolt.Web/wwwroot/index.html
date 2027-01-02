@@ -147,9 +147,15 @@
     </section>
 
     <section class="discovery" id="deployment" hidden>
-      <div class="section-head"><div><h2>Deployment request review</h2><p>Read-only request visibility and append-only administrator review notes. This screen does not authorize deployment.</p></div><button id="refresh-deployment" type="button">↻ Refresh requests</button></div>
-      <div id="deployment-message" class="discovery-message">Loading deployment requests…</div>
-      <div class="table-wrap"><table><thead><tr><th>REQUESTED (UTC)</th><th>REQUEST</th><th>PACKAGE</th><th>REQUESTER</th><th>STATE</th><th>BLOCKERS</th><th>ACTION</th></tr></thead><tbody id="deployment-requests"><tr><td colspan="7" class="empty">No deployment requests loaded.</td></tr></tbody></table></div>
+      <div class="section-head"><div><h2>Manual deployment preflight &amp; approval</h2><p>Explicit package, update and endpoint selection. Requests persist evidence and blockers; approval never starts an installer.</p></div><button id="refresh-deployment" type="button">↻ Refresh requests</button></div>
+      <form id="deployment-request-form" class="package-upload">
+        <label>Package artifact ID<input id="deployment-package-id" type="text" maxlength="32" pattern="[A-Fa-f0-9]{32}" placeholder="32-character package ID" required></label>
+        <label>Endpoint hostnames (comma or newline separated)<textarea id="deployment-targets" maxlength="7000" placeholder="PC-001, PC-002" required></textarea></label>
+        <label>Update identifiers (KB or update ID, comma or newline separated)<textarea id="deployment-updates" maxlength="12000" placeholder="KB5070001, KB5070002" required></textarea></label>
+        <button id="submit-deployment-request" type="submit">Run preflight &amp; submit for approval</button>
+      </form>
+      <div id="deployment-message" class="discovery-message">Deployment preparation is manual. The server evaluates package, identity, lifecycle, scan, reboot, job-conflict and approval evidence. Missing evidence blocks approval.</div>
+      <div class="table-wrap"><table><thead><tr><th>REQUESTED (UTC)</th><th>REQUEST</th><th>PACKAGE</th><th>REQUESTER</th><th>STATE</th><th>PREFLIGHT BLOCKERS</th><th>ACTION</th></tr></thead><tbody id="deployment-requests"><tr><td colspan="7" class="empty">No deployment requests loaded.</td></tr></tbody></table></div>
       <section id="deployment-review-panel" class="identity-history" hidden>
         <div class="section-head"><div><h3 id="deployment-review-title">Administrator review history</h3><p>Notes are immutable and cannot override package trust, applicability, preflight, pilot or approval gates.</p></div><button id="refresh-deployment-reviews" type="button">↻ Refresh history</button></div>
         <div id="deployment-review-message" class="discovery-message">Select a request to inspect its review history.</div>

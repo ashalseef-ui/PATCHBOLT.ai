@@ -2,7 +2,7 @@
 
 Agentless enterprise patch-management platform for centrally managed Windows endpoints.
 
-> Status: foundation scaffold. The API can record an authenticated manual online/offline scan request, but does not execute it or contact endpoints. Deployment and restart remain unavailable. Remote execution will be introduced only behind authenticated, audited application services and explicit operator actions.
+> Status: manual deployment request preparation and approval controls are integrated, but the workflow remains fail-closed. It records explicit package/update/endpoint selections, evaluates available persisted evidence, and audits approval/rejection decisions. It does not execute installers, contact endpoints, schedule work or restart systems. Approval is blocked while live identity, current capacity/power/servicing, authoritative signer binding, trusted OS/build applicability or pilot evidence is unavailable.
 
 ## Current foundation capabilities
 
@@ -15,7 +15,7 @@ Agentless enterprise patch-management platform for centrally managed Windows end
 - Light, responsive elevated-glass browser interface for multiple administrators using one hosted instance.
 - Central content-addressed package library with authenticated uploads, server-computed SHA-256 verification, Administrator-managed publisher allowlisting and manual Windows signature verification. Package trust is still incomplete without authoritative signer-to-exact-artifact binding; packages are not deployable.
 
-These are foundation capabilities only. The manual scan API creates a queue record only; independent endpoint identity verification and remote scan/deployment/restart execution remain gated and are not exposed.
+Manual deployment requests are persisted with immutable preflight evidence and blockers. The browser supports operator submission and authorized approver/admin review. Current inventory and scan records do not prove the live responding endpoint; missing evidence remains a hard blocker. Manual scan requests still create queue records only, and remote scan/deployment/restart execution remains gated and is not exposed.
 
 See [MANUAL-JOBS.md](docs/MANUAL-JOBS.md) for the queue API and no-execution boundary, and [PACKAGE-REPOSITORY.md](docs/PACKAGE-REPOSITORY.md) for package upload, hash verification, IIS limits and publisher-trust gates.
 

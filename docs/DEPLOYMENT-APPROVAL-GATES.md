@@ -15,8 +15,22 @@ A deployment must be denied unless all applicable facts are positively establish
 
 The UI-independent `DeploymentApprovalRules` service evaluates these facts and returns a stable denial code. Unit tests cover each individual gate, pilot-required and pilot-optional cases, missing identities, and self-approval.
 
+## Current implementation status
+
+The control plane now accepts explicit operator selections and persists a preflight request. The server evaluates the available package and endpoint records, including package signature evidence freshness, endpoint scan freshness and identity association, workstation role, OS type, lifecycle status, pending reboot, selected-update presence and active-job conflicts. It stores the evidence snapshot and blocker list with the request. Approver and Administrator review actions are role-gated, self-approval is rejected, state transitions are transactional, and request/review/decision events are audited.
+
+The following evidence remains deliberately unavailable and therefore blocks approval:
+
+- A current live endpoint identity probe. Imported AD inventory and a previously stored scan are not proof of the currently responding endpoint. Remote transport is not enabled by this workflow.
+- Current free disk capacity, AC-power state, required service state and active servicing-process state.
+- Authoritative signer-to-exact-artifact binding, beyond the existing signature/publisher fields.
+- Trusted OS, edition, architecture and build applicability evidence bound to the exact package hash and update identity.
+- Persisted successful pilot evidence.
+
+The preflight policy has explicit PASSED, BLOCKED and WARNINGS outcomes. The integrated request repository never clears a blocker based on untrusted catalogue metadata. Until all required evidence is available, requests remain Blocked and cannot be approved.
+
 ## Important implementation boundary
 
-These rules are a safety contract, not an execution path. They do not run installers, create endpoint tasks, schedule work, or grant access to an endpoint. Until remote identity verification, Windows Authenticode verification, preflight collection, pilot result persistence, approval persistence and manual job execution are implemented and integrated, the web application must continue to deny deployment. Do not mark the manual deployment workflow complete based on these unit tests alone.
+These rules are a safety contract, not an execution path. They do not run installers, create endpoint tasks, schedule work, or grant access to an endpoint. Until the missing live evidence collection and trusted applicability/pilot evidence are implemented and validated, the web application must continue to deny approval for requests with blockers and must not execute deployment. Do not treat an Approved request as an execution job.
 
 Approval events must be persisted to the central audit log with the immutable job/request identifier, selected target and package identifiers, requester, approver, decision code, and UTC time. Failed or denied attempts must also be auditable. Never log secrets, package contents, or authentication tokens.
