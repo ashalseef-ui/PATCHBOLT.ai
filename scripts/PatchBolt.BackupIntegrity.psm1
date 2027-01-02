@@ -348,15 +348,31 @@ function Assert-PBTreeInventoriesEqual {
     return $true
 }
 
+function Set-PBSecurityDescriptorSections {
+    param([string]$LiteralPath,[string]$Sddl)
+    # Apply owner/group/DACL independently from the SACL. Reading a SACL with
+    # Get-Acl -Audit and then writing the whole descriptor can cause Windows to
+    # recalculate inherited DACL ACEs. Keep the DACL round-trip on the ordinary
+    # path and then apply only the audit section to the current descriptor.
+    $accessSections = [Security.AccessControl.AccessControlSections]::Owner -bor
+        [Security.AccessControl.AccessControlSections]::Group -bor
+        [Security.AccessControl.AccessControlSections]::Access
+    $accessAcl = Get-Acl -LiteralPath $LiteralPath -ErrorAction Stop
+    $accessAcl.SetSecurityDescriptorSddlForm($Sddl, $accessSections)
+    Set-Acl -LiteralPath $LiteralPath -AclObject $accessAcl -ErrorAction Stop
+
+    $auditAcl = Get-Acl -LiteralPath $LiteralPath -Audit -ErrorAction Stop
+    $auditAcl.SetSecurityDescriptorSddlForm($Sddl, [Security.AccessControl.AccessControlSections]::Audit)
+    Set-Acl -LiteralPath $LiteralPath -AclObject $auditAcl -ErrorAction Stop
+}
+
 function Set-PBSecurityDescriptors {
     param([string]$Root,[object[]]$Descriptors)
     $dirs = @($Descriptors | Where-Object { $_.Kind -eq 'Directory' } | Sort-Object { ($_.Path -split '[\\/]').Count })
     foreach ($entry in $dirs) {
         $target = if ($entry.Path -eq '.') { $Root } else { Join-Path $Root ($entry.Path.Replace('/', [IO.Path]::DirectorySeparatorChar)) }
         if (-not (Test-Path -LiteralPath $target -PathType Container)) { throw "Permission target directory is missing: $($entry.Path)" }
-        $acl = Get-Acl -LiteralPath $target -Audit -ErrorAction Stop
-        $acl.SetSecurityDescriptorSddlForm($entry.Sddl, [Security.AccessControl.AccessControlSections]::All)
-        Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
+        Set-PBSecurityDescriptorSections -LiteralPath $target -Sddl $entry.Sddl
         $verified = (Get-Acl -LiteralPath $target -Audit -ErrorAction Stop).Sddl
         if (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $entry.Sddl -ActualSddl $verified)) {
             $expectedDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($entry.Sddl)
@@ -374,9 +390,7 @@ function Set-PBSecurityDescriptors {
     foreach ($entry in @($Descriptors | Where-Object { $_.Kind -eq 'File' })) {
         $target = Join-Path $Root ($entry.Path.Replace('/', [IO.Path]::DirectorySeparatorChar))
         if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "Permission target file is missing: $($entry.Path)" }
-        $acl = Get-Acl -LiteralPath $target -Audit -ErrorAction Stop
-        $acl.SetSecurityDescriptorSddlForm($entry.Sddl, [Security.AccessControl.AccessControlSections]::All)
-        Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
+        Set-PBSecurityDescriptorSections -LiteralPath $target -Sddl $entry.Sddl
         $verified = (Get-Acl -LiteralPath $target -Audit -ErrorAction Stop).Sddl
         if (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $entry.Sddl -ActualSddl $verified)) {
             throw "File security descriptor semantic verification failed: $($entry.Path). Expected SDDL: $($entry.Sddl). Actual SDDL: $verified"
