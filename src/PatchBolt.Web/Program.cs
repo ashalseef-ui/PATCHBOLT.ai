@@ -47,7 +47,16 @@ var applicabilitySourcePrefix = builder.Configuration["PatchBolt:Applicability:S
 var applicabilitySourceId = builder.Configuration["PatchBolt:Applicability:SourceId"];
 var applicabilityKeyId = builder.Configuration["PatchBolt:Applicability:KeyId"];
 var applicabilityPublicKey = builder.Configuration["PatchBolt:Applicability:PublicKeySpkiBase64"];
-var applicabilityIntegrityKey = builder.Configuration["PatchBolt:Applicability:IntegrityKeyBase64"];
+var applicabilityIntegrityKeys = builder.Configuration["PatchBolt:Applicability:IntegrityKeys"];
+var applicabilityIntegrityActiveKeyId = builder.Configuration["PatchBolt:Applicability:IntegrityActiveKeyId"];
+var applicabilityLegacyIntegrityKey = builder.Configuration["PatchBolt:Applicability:IntegrityKeyBase64"];
+var hasIntegrityKeyRingSettings =
+    !string.IsNullOrWhiteSpace(applicabilityIntegrityKeys) ||
+    !string.IsNullOrWhiteSpace(applicabilityIntegrityActiveKeyId);
+var applicabilityIntegrityConfigured = hasIntegrityKeyRingSettings
+    ? !string.IsNullOrWhiteSpace(applicabilityIntegrityKeys) &&
+      !string.IsNullOrWhiteSpace(applicabilityIntegrityActiveKeyId)
+    : !string.IsNullOrWhiteSpace(applicabilityLegacyIntegrityKey);
 // Explicit, default-off production gates: possession of a URL/key alone must not
 // activate applicability. The verification flag is an operator attestation, not
 // proof; the source owner and key fingerprint still require independent validation.
@@ -62,22 +71,40 @@ var applicabilityConfigured = applicabilityExplicitlyEnabled &&
     !string.IsNullOrWhiteSpace(applicabilitySourceId) &&
     !string.IsNullOrWhiteSpace(applicabilityKeyId) &&
     !string.IsNullOrWhiteSpace(applicabilityPublicKey) &&
-    !string.IsNullOrWhiteSpace(applicabilityIntegrityKey);
+    applicabilityIntegrityConfigured;
 
 if (applicabilityConfigured)
 {
     var trust = new PackageApplicabilitySourceTrust(
         applicabilitySourceId!, applicabilitySourcePrefix!, applicabilityKeyId!, applicabilityPublicKey!);
-    var integrityKey = Convert.FromBase64String(applicabilityIntegrityKey!);
-    if (integrityKey.Length < 32)
-        throw new InvalidOperationException("PatchBolt applicability evidence integrity key must be at least 256 bits.");
+    IPackageApplicabilityEvidenceIntegrityProtector integrityProtector;
+    if (hasIntegrityKeyRingSettings)
+    {
+        integrityProtector = new EnvironmentPackageApplicabilityEvidenceIntegrityProtector(
+            applicabilityIntegrityKeys, applicabilityIntegrityActiveKeyId);
+    }
+    else
+    {
+        byte[] legacyIntegrityKey;
+        try { legacyIntegrityKey = Convert.FromBase64String(applicabilityLegacyIntegrityKey!); }
+        catch (FormatException exception)
+        {
+            throw new InvalidOperationException("PatchBolt applicability evidence integrity key is not valid Base64.", exception);
+        }
+        if (legacyIntegrityKey.Length != 32)
+            throw new InvalidOperationException("PatchBolt applicability evidence integrity key must be exactly 256 bits.");
+        integrityProtector = new EnvironmentPackageApplicabilityEvidenceIntegrityProtector(
+            "legacy=" + Convert.ToBase64String(legacyIntegrityKey), "legacy");
+    }
+    if (!integrityProtector.IsReady)
+        throw new InvalidOperationException("PatchBolt applicability evidence HMAC key ring is not ready.");
     builder.Services.AddSingleton(trust);
     builder.Services.AddSingleton<IPackageApplicabilityEvidenceProvider>(sp =>
         new SignedJsonPackageApplicabilityEvidenceProvider(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient("PatchBoltApplicabilityEvidence"),
             applicabilityEndpoint!, applicabilitySourcePrefix!));
     builder.Services.AddSingleton<IPackageApplicabilityEvidenceStore>(_ =>
-        new SqlitePackageApplicabilityEvidenceStore(databasePath, integrityKey));
+        new SqlitePackageApplicabilityEvidenceStore(databasePath, integrityProtector));
     builder.Services.AddSingleton<IPackageApplicabilityAssessmentService>(sp =>
         new PackageApplicabilityAssessmentService(
             sp.GetRequiredService<IPackageApplicabilityEvidenceProvider>(),
