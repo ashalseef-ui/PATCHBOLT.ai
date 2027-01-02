@@ -164,6 +164,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         var checkedUtc = DateTimeOffset.UtcNow;
         var verified = result.OperatingSystemTrustValid && result.ArtifactBytesUnchanged &&
             result.SignerIdentityBoundToVerifiedSignature && publisherAccepted &&
+            _integrityProtector is { IsReady: true } &&
             acceptedThumbprint is { Length: 64 } &&
             !string.IsNullOrWhiteSpace(result.SignerSubject) &&
             !string.IsNullOrWhiteSpace(result.SignerIssuer) &&
