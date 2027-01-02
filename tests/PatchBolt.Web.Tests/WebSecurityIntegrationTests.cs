@@ -494,6 +494,27 @@ public sealed class WebSecurityIntegrationTests
     }
 
     [Fact]
+    public async Task Administrator_job_console_uses_101st_record_only_as_paging_lookahead()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateAdministratorClient();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+
+        for (var index = 0; index < 101; index++)
+        {
+            await jobs.CreateAsync(ManualJobType.OnlineScan, "integration-test",
+                [($"PC-ADMIN-LIMIT-{index:000}", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+        }
+
+        using var response = await client.GetAsync("/api/admin/manual-jobs?take=100");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(100, json.RootElement.GetProperty("jobs").GetArrayLength());
+        Assert.True(json.RootElement.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(100, json.RootElement.GetProperty("nextSkip").GetInt32());
+    }
+
+    [Fact]
     public async Task Administrator_job_details_redact_credential_like_outcome_values()
     {
         using var factory = new PatchBoltWebApplicationFactory();
