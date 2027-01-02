@@ -102,6 +102,38 @@ public sealed class ManualJobRepositoryTests
 
 
     [Fact]
+    public async Task Concurrent_lifecycle_requests_apply_exactly_one_expected_state_transition()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            var repository = new SqliteManualJobRepository(path);
+            var job = await repository.CreateAsync(ManualJobType.OnlineScan, "DOMAIN\\operator",
+                [("PC-LIFECYCLE-RACE", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+            var results = await Task.WhenAll(
+                repository.TryTransitionAsync(job.Id, ManualJobState.Queued, ManualJobState.Running,
+                    "DOMAIN\\admin-a", "Start requested.", CancellationToken.None),
+                repository.TryTransitionAsync(job.Id, ManualJobState.Queued, ManualJobState.Cancelled,
+                    "DOMAIN\\admin-b", "Cancel requested.", CancellationToken.None));
+
+            Assert.Single(results, result => result);
+            var persisted = await repository.GetAsync(job.Id, CancellationToken.None);
+            Assert.NotNull(persisted);
+            Assert.Contains(persisted!.State, new[] { ManualJobState.Running, ManualJobState.Cancelled });
+            Assert.Equal(
+                persisted.State == ManualJobState.Cancelled ? ManualJobState.Cancelled : ManualJobState.Queued,
+                Assert.Single(persisted.Targets).State);
+            var audit = await new SqliteAuditReadRepository(path).GetRecentAsync(
+                10, null, null, CancellationToken.None);
+            Assert.Single(audit, entry =>
+                entry.Outcome.Contains(job.Id, StringComparison.Ordinal) &&
+                (entry.Action == "Manual job started" || entry.Action == "Manual job cancelled"));
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
     public async Task Concurrent_job_creation_for_same_endpoint_allows_only_one_owner()
     {
         var path = NewDatabasePath();

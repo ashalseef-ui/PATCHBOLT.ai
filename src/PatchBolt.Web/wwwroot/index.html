@@ -17,6 +17,7 @@
     <a class="nav" href="#audit" id="audit-nav" hidden>☷ <span>Audit history</span></a>
     <a class="nav" href="#inventory" id="inventory-nav">◫ <span>Endpoints</span></a>
     <a class="nav" href="#jobs" id="jobs-nav" hidden>◷ <span>Job history</span></a>
+    <a class="nav" href="#admin-jobs" id="admin-jobs-nav" hidden>◷ <span>Administrator jobs</span></a>
     <a class="nav" href="#packages" id="packages-nav" hidden>▤ <span>Package library</span></a>
     <a class="nav" href="#publisher-allowlist" id="publisher-allowlist-nav" hidden>✓ <span>Publisher allowlist</span></a>
     <a class="nav" href="#lifecycle" id="lifecycle-nav" hidden>◴ <span>Lifecycle data</span></a>
@@ -58,6 +59,32 @@
       <div class="section-head"><div><h2>Manual job history</h2><p>Queue records and persisted per-endpoint progress · no endpoint execution is enabled</p></div><button id="refresh-jobs">↻ Refresh jobs</button></div>
       <div id="jobs-message" class="discovery-message">Job history is available to PatchBolt operators for their own requests and administrators for all requests.</div>
       <div class="table-wrap"><table><thead><tr><th>CREATED (UTC)</th><th>JOB</th><th>TYPE</th><th>STATE</th><th>REQUESTED BY</th><th>TARGETS / PROGRESS</th><th>OUTCOME</th><th>ACTION</th></tr></thead><tbody id="job-events"><tr><td colspan="8" class="empty">No manual jobs loaded.</td></tr></tbody></table></div>
+    </section>
+<section class="discovery" id="admin-jobs" hidden>
+      <div class="section-head"><div><h2>Administrator job console</h2><p>Read-only persisted job visibility and safe cancellation of eligible queued jobs or stop requests for running jobs.</p></div><button id="refresh-admin-jobs" type="button">↻ Refresh jobs</button></div>
+      <form class="audit-filters" id="admin-job-filter-form" novalidate>
+        <input id="admin-job-search" type="search" maxlength="128" placeholder="Job ID or endpoint" aria-label="Search job ID or endpoint">
+        <select id="admin-job-type" aria-label="Job type"><option value="">All job types</option><option>OnlineScan</option><option>OfflineScan</option><option>Deployment</option><option>Restart</option><option>PostRestartVerification</option></select>
+        <select id="admin-job-state" aria-label="Job state"><option value="">All supported states</option><option>Queued</option><option>Running</option><option>StopRequested</option><option>Done</option><option>Incomplete</option><option>Failed</option><option>Cancelled</option></select>
+        <input id="admin-job-actor" type="search" maxlength="256" placeholder="Requesting administrator" aria-label="Requesting administrator">
+        <input id="admin-job-target" type="search" maxlength="128" placeholder="Target endpoint" aria-label="Target endpoint">
+        <label class="audit-date">From (UTC)<input id="admin-job-from" type="date" min="2000-01-01" max="2099-12-31"></label>
+        <label class="audit-date">To (UTC, inclusive)<input id="admin-job-to" type="date" min="2000-01-01" max="2099-12-31"></label>
+        <button type="submit">Apply filters</button>
+        <button id="clear-admin-job-filters" type="button">Clear filters</button>
+      </form>
+      <div id="admin-jobs-message" class="discovery-message" aria-live="polite">Administrator-only view of persisted manual jobs. Queue records do not imply endpoint execution.</div>
+      <div class="table-wrap"><table><thead><tr><th>CREATED (UTC)</th><th>JOB ID</th><th>TYPE</th><th>STATE</th><th>REQUESTED BY</th><th>TARGETS</th><th>OUTCOME / REASON</th><th>ACTIONS</th></tr></thead><tbody id="admin-job-events"><tr><td colspan="8" class="empty">Apply filters to load manual jobs.</td></tr></tbody></table></div>
+      <div class="audit-pager"><button id="load-more-admin-jobs" type="button" hidden>Load more jobs</button></div>
+      <section id="admin-job-detail" class="identity-history" hidden>
+        <div class="section-head"><div><h3 id="admin-job-detail-title">Job details</h3><p>Persisted timestamps, target state and recorded outcome. No live endpoint status is queried.</p></div><button id="close-admin-job-detail" type="button">Close</button></div>
+        <div id="admin-job-detail-message" class="discovery-message" aria-live="polite">Select a job to inspect its persisted details.</div>
+        <div class="table-wrap"><table><tbody id="admin-job-summary"></tbody></table></div>
+        <h3>Targets and recorded progress</h3>
+        <div class="table-wrap"><table><thead><tr><th>ENDPOINT</th><th>STATE</th><th>CREATED (UTC)</th><th>STARTED (UTC)</th><th>FINISHED (UTC)</th><th>PROGRESS</th><th>MESSAGE / OUTCOME</th></tr></thead><tbody id="admin-job-targets"><tr><td colspan="7" class="empty">No job selected.</td></tr></tbody></table></div>
+        <h3>Append-only job audit history</h3>
+        <div class="table-wrap"><table><thead><tr><th>EVENT</th><th>TIME (UTC)</th><th>ACTOR</th><th>ACTION</th><th>RECORDED OUTCOME</th></tr></thead><tbody id="admin-job-history"><tr><td colspan="5" class="empty">No job selected.</td></tr></tbody></table></div>
+      </section>
     </section>
 <section class="discovery" id="packages" hidden>
       <div class="section-head"><div><h2>Central package library</h2><p>Content-addressed storage · SHA-256 integrity checks · administrator Authenticode verification</p></div><button id="refresh-packages">↻ Refresh library</button></div>
