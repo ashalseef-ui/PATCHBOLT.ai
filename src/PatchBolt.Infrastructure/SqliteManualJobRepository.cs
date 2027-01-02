@@ -428,7 +428,7 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
                 await SqliteAuditTransactionWriter.InsertAsync(
                     connection, transaction, actor, "Manual job target finalized",
                     $"Job {id}; target {target.Hostname}; previous state {target.PreviousState}; new state {nextState}. {outcome}",
-                    DateTimeOffset.UtcNow, cancellationToken, $"endpoint:{target.Hostname}");
+                    DateTimeOffset.UtcNow, cancellationToken, $"manual-job:{id}");
             }
         }
 
