@@ -1,0 +1,135 @@
+# PATCHBOLT.ai — PB-ARCH-001 Integration Readiness
+
+**Role:** Chief Engineer and Integration Lead  
+**Repository:** `ashalseef-ui/PATCHBOLT.ai`  
+**Audit date:** 2027-01-02  
+**Baseline:** `main` at `2b853ef329e9782ec6e6fc7612148d41fc828484`  
+**Working branch:** `integration/pb-arch-001-release-candidate`
+
+## Executive decision
+
+**Release candidate: NOT READY. Integration acceptance: BLOCKED.**
+
+The four workstreams are not yet complete and independently accepted. The backup/restore branch currently fails its latest Windows CI run. The signer-to-artifact binding workstream has no implementation commits on its assigned branch. Applicability and job-management changes have successful CI evidence on their current PR heads, but they still require independent security review and integration verification. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
+
+This branch contains this integration register only. It does not silently combine or accept the workstream branches.
+
+## 1. Baseline architecture and integration boundaries
+
+The existing solution is a .NET 10 solution with these project boundaries:
+
+- `PatchBolt.Core`: domain types and invariants.
+- `PatchBolt.Application`: use cases, policy and interfaces.
+- `PatchBolt.Infrastructure`: SQLite, Active Directory and external adapters.
+- `PatchBolt.Web`: ASP.NET Core/IIS host, authorization, endpoints and browser assets.
+- Tests are split between Application and Web projects; the repository CI also runs JavaScript syntax, PowerShell syntax and PowerShell path-safety/integrity checks.
+
+The current host uses Windows Authentication, role-based authorization, a central antiforgery middleware for state-changing API calls, and centralized security response headers. `Program.cs` is the composition root and is therefore a cross-workstream integration hotspot.
+
+SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-002 adds migration 24 and updates readiness checks. PB-ASG-003 reuses the existing manual-job tables and repository; its reviewed diff does not add a migration. PB-ASG-004 is PowerShell backup/restore work and does not alter the application schema.
+
+## 2. Workstream register
+
+| Workstream | Branch / PR | Current observed head | CI evidence | Integration status |
+|---|---|---|---|---|
+| PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; issue #15 | Same SHA as main: `2b853ef329e9782ec6e6fc7612148d41fc828484` | No implementation run identified | **BLOCKED — no implementation** |
+| PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `86d8a96116a13c409950bbefdfa378ede4354564` | Run [53282875468](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53282875468) succeeded | **Review and trust configuration required** |
+| PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `8206fc545d371abdcc806200725b23e30a0331d3` | Run [53286622296](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53286622296) succeeded | **Review findings remain open** |
+| PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `58129746a267478d8e01b513cf11c3c962872ab9` | Run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029) failed | **BLOCKED — ACL semantic verification failure** |
+
+Branch comparisons against the baseline show PB-ASG-002 is 60 commits ahead/0 behind, PB-ASG-003 is 9 ahead/0 behind, and PB-ASG-004 is 14 ahead/0 behind. PB-ASG-001 is not ahead of main.
+
+## 3. Cross-workstream compatibility review
+
+### 3.1 Shared integration points
+
+- **Composition root:** PB-ASG-002 changes `src/PatchBolt.Web/Program.cs` to register the applicability provider, trust configuration, integrity store and assessment service. PB-ASG-003 does not change this file in its current diff. Any signer-binding implementation will also need composition-root registration and must be coordinated here.
+- **Deployment preflight:** PB-ASG-002 extends the existing `SqliteDeploymentRequestRepository` and the current applicability evaluator. PB-ASG-001 must extend the same deployment trust path rather than create a parallel approval policy. Both controls must be revalidated at request creation and approval.
+- **SQLite schema:** PB-ASG-002 adds `package_applicability_evidence` as migration 24 and raises the readiness requirement. No migration is present in the PB-ASG-003 diff. Any further migration must be monotonic, transactional and tested against existing databases.
+- **Browser asset:** PB-ASG-002 changes the deployment update identifier input in `wwwroot/index.html`; PB-ASG-003 adds the administrator jobs navigation and console markup to the same file. These are separate functional regions but still require a combined-file merge and browser regression check.
+- **CI workflow:** PB-ASG-004 changes `.github/workflows/ci.yml` to run PowerShell backup-integrity tests. This is independent of the C# feature changes but makes the integrated pipeline stricter and currently red.
+
+### 3.2 Required shared contract
+
+Before integration, the following must remain true:
+
+1. Package identity is the SHA-256 of the exact bytes currently stored and consumed, not a package ID, filename or publisher display name.
+2. Signer evidence is cryptographically bound to those exact bytes and rechecked at request and approval time. A mutable file replacement must invalidate trust.
+3. Applicability evidence is signed by an explicitly provisioned, independently verified source key and bound to the exact package hash, UpdateID/revision and endpoint profile. Missing trust configuration must block.
+4. Deployment approval evaluates both signer trust and applicability; neither can substitute for the other. Administrator review notes cannot clear either blocker.
+5. Manual job APIs report persisted queue/workflow state only. They must not imply endpoint contact, installation, restart or execution.
+6. Backup and restore must verify file inventory, bytes and required security descriptors, and must fail closed before destructive restore if preconditions or rollback integrity cannot be demonstrated.
+7. Audit writes for security-sensitive state transitions remain transactionally consistent with the state change where the current repository design supports that guarantee.
+
+## 4. Review findings and blockers
+
+### PB-ASG-001 — critical missing module
+
+Issue #15 specifies exact-byte SHA-256 binding to verified Authenticode signer identity, persisted evidence integrity, request/approval revalidation, legacy-record handling and TOCTOU protection. The assigned branch currently resolves to the exact main SHA. Existing package signature fields and publisher allowlisting do not satisfy this requirement. Deployment remains blocked until this module is implemented and independently reviewed.
+
+### PB-ASG-002 — code present, production trust not provisioned
+
+PR #13 adds a detached signed evidence envelope, ECDSA validation, append-only evidence storage with an external HMAC key, source URI constraints and deployment-time revalidation. Its own PR description correctly states that production applicability remains disabled until an authoritative source, source identity, ECDSA public key and independent trust configuration are provisioned.
+
+Static integration checks still required:
+- Verify the configured trust anchor is provisioned and protected outside the SQLite database and repository.
+- Verify invalid or partial configuration cannot accidentally register a permissive provider.
+- Verify source identity and key rotation/revocation procedures are operationally defined.
+- Verify deployment request creation and approval both consume the same exact package/update/profile binding.
+- Verify conflict/supersession handling and audit semantics with the signer-binding implementation.
+
+CI success is not independent security acceptance.
+
+### PB-ASG-003 — successful CI, review not closed
+
+PR #14 adds administrator-only list/detail endpoints, bounded filters, paging, credential redaction, persisted state display and concurrency tests. Its CI run succeeded. The current diff nevertheless contains a concrete validation inconsistency: `SqliteManualJobRepository.SearchAsync` accepts `Take` up to 101 while the endpoint contract caps it at 100. This must be corrected and covered by a repository-level test. The PR discussion also requests review of ownership boundaries, cancellation races, transactional audit consistency, redaction across all free-text fields and the no-execution wording. These remain acceptance checkpoints, not presumed passes.
+
+### PB-ASG-004 — latest CI is red
+
+The latest run #956 (run ID `53302770029`) completed with failure in `Test-BackupIntegrity.ps1`. JavaScript syntax, PowerShell syntax and path-safety checks passed; the backup-integrity test failed with:
+
+`Directory security descriptor semantic verification failed: .`
+
+The .NET build and tests were skipped because this earlier step failed. The branch must not be called green. Preserve ACL verification; fix the semantic comparison and add coverage for owner/group/DACL (and SACL where applicable), privilege failure and actual restore/read-back. Issue #16 also requires rollback-copy verification, inventory/hash checks, failure-path tests and a full relevant suite after the coherent module is complete.
+
+## 5. Release blocker register
+
+| ID | Severity | Blocker | Exit evidence |
+|---|---|---|---|
+| RB-01 | Critical | Exact signer-to-artifact binding is not implemented | Complete PB-ASG-001 module, adversarial tests, successful CI, independent security review |
+| RB-02 | Critical | Authoritative applicability trust anchor/source is not provisioned | Independently verified source/key, protected configuration, source lifecycle and rotation evidence |
+| RB-03 | High | PB-ASG-002 has not received independent security review or combined integration test | Review record and integrated request/approval regression results |
+| RB-04 | High | PB-ASG-003 has Take=101 repository/endpoint contract mismatch | Fix plus repository and API regression tests; review of authorization, races, redaction and audit |
+| RB-05 | Critical | PB-ASG-004 latest Windows CI run fails ACL semantic verification | Correct semantic ACL verification and complete successful Windows CI |
+| RB-06 | High | No combined candidate has been built from all four workstreams | Integration branch, resolved diffs, full regression suite and CI against exact candidate SHA |
+| RB-07 | High | No real Windows Server/IIS recovery drill is evidenced | Controlled restore drill with hashes, ACL/readiness checks, measured recovery and rollback evidence |
+| RB-08 | High | No independent review/owner acceptance for security-critical modules | Recorded independent approvals; no self-acceptance by implementation author |
+
+## 6. Verification record
+
+Observed evidence:
+- PB-ASG-002 PR head CI run [53282875468](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53282875468): completed successfully.
+- PB-ASG-003 PR head CI run [53286622296](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53286622296): completed successfully.
+- PB-ASG-004 latest branch CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped.
+- No combined four-workstream candidate has been built or tested in this audit.
+- No target Windows Server/IIS restore drill has been evidenced.
+- No new test suite was run by this integration audit; the above are observed GitHub Actions results, not local execution claims.
+
+## 7. Integration sequence
+
+1. Complete PB-ASG-004 ACL/integrity fix and obtain green Windows CI.
+2. Complete PB-ASG-001 signer-to-artifact binding before treating any package as deployment-trusted.
+3. Close PB-ASG-002 trust provisioning and independent review; integrate it with signer binding in the single deployment preflight path.
+4. Correct and independently review PB-ASG-003; verify authorization, ownership, concurrency, audit and redaction.
+5. Build a combined integration candidate, resolve shared-file changes and run the complete regression/security/concurrency suite once the coherent integration is assembled.
+6. Perform a controlled Windows Server/IIS restore drill and collect operational evidence.
+7. Update production readiness only from verified evidence. Keep endpoint execution, scheduling and automation disabled unless their separate gates are met.
+
+## 8. Governance and recommendation
+
+- `main` has not been modified by this integration work.
+- No workstream PR has been merged; no deployment has been performed.
+- Security-critical changes require independent review. The implementation author must not self-approve.
+- The current production-readiness register on main reports 0/8 production gates passed. This audit does not change that score.
+- **Recommendation: do not merge or deploy.** Continue on isolated workstream branches, close RB-01 and RB-05 first, then perform the combined integration and independent review.
+
