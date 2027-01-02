@@ -35,9 +35,9 @@ SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-002 
 | PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; issue #15 | Same SHA as main: `2b853ef329e9782ec6e6fc7612148d41fc828484` | No implementation run identified | **BLOCKED — no implementation** |
 | PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `86d8a96116a13c409950bbefdfa378ede4354564` | Run [53282875468](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53282875468) succeeded | **Review and trust configuration required** |
 | PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `8206fc545d371abdcc806200725b23e30a0331d3` | Run [53286622296](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53286622296) succeeded | **Review findings remain open** |
-| PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `58129746a267478d8e01b513cf11c3c962872ab9` | Run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029) failed | **BLOCKED — ACL semantic verification failure** |
+| PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `2744f81331edcfc59ddb04987666e094ea27cca2` | Run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) in progress | **ACL comparison fix committed; CI validation pending** |
 
-Branch comparisons against the baseline show PB-ASG-002 is 60 commits ahead/0 behind, PB-ASG-003 is 9 ahead/0 behind, and PB-ASG-004 is 14 ahead/0 behind. PB-ASG-001 is not ahead of main.
+Branch comparisons against the baseline show PB-ASG-002 is 60 commits ahead/0 behind, PB-ASG-003 is 9 ahead/0 behind, and PB-ASG-004 is 17 ahead/0 behind (after the ACL comparison and regression-test commits). PB-ASG-001 is not ahead of main.
 
 ## 3. Cross-workstream compatibility review
 
@@ -86,7 +86,7 @@ PR #14 adds administrator-only list/detail endpoints, bounded filters, paging, c
 
 ### PB-ASG-004 — latest CI is red
 
-The latest run #956 (run ID `53302770029`) completed with failure in `Test-BackupIntegrity.ps1`. JavaScript syntax, PowerShell syntax and path-safety checks passed; the backup-integrity test failed with:
+The previous run #956 (run ID `53302770029`) completed with failure in `Test-BackupIntegrity.ps1`. Follow-up commits `ce28a61bdacf6c0767b78d7e370b322089fe1d8b` and `2744f81331edcfc59ddb04987666e094ea27cca2` now update the ACL comparison to ignore Windows-generated defaulted/auto-inherited bookkeeping flags while preserving owner/group, ACL presence/protection, required inheritance semantics, ACE contents and valid resource-manager control data. The path assertion helper is also exported so the existing traversal tests invoke the real guard, and an explicit DACL-protection regression assertion was added. CI run #981 is currently in progress on the new head. The prior failure was: JavaScript syntax, PowerShell syntax and path-safety checks passed; the backup-integrity test failed with:
 
 `Directory security descriptor semantic verification failed: .`
 
@@ -100,7 +100,7 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 | RB-02 | Critical | Authoritative applicability trust anchor/source is not provisioned | Independently verified source/key, protected configuration, source lifecycle and rotation evidence |
 | RB-03 | High | PB-ASG-002 has not received independent security review or combined integration test | Review record and integrated request/approval regression results |
 | RB-04 | High | PB-ASG-003 requires independent authorization, race, redaction and audit review | Review record and regression evidence covering ownership, cancellation races, redaction and transactional audit consistency |
-| RB-05 | Critical | PB-ASG-004 latest Windows CI run fails ACL semantic verification | Correct semantic ACL verification and complete successful Windows CI |
+| RB-05 | Critical | PB-ASG-004 previous Windows CI run failed ACL semantic verification; follow-up fix is awaiting CI | Successful Windows CI on the corrected semantic ACL comparison, including the explicit ACL-protection regression test |
 | RB-06 | High | No combined candidate has been built from all four workstreams | Integration branch, resolved diffs, full regression suite and CI against exact candidate SHA |
 | RB-07 | High | No real Windows Server/IIS recovery drill is evidenced | Controlled restore drill with hashes, ACL/readiness checks, measured recovery and rollback evidence |
 | RB-08 | High | No independent review/owner acceptance for security-critical modules | Recorded independent approvals; no self-acceptance by implementation author |
@@ -110,14 +110,14 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 Observed evidence:
 - PB-ASG-002 PR head CI run [53282875468](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53282875468): completed successfully.
 - PB-ASG-003 PR head CI run [53286622296](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53286622296): completed successfully.
-- PB-ASG-004 latest branch CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped.
+- PB-ASG-004 prior CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped. Follow-up run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) on SHA `2744f81331edcfc59ddb04987666e094ea27cca2` is in progress; no pass is claimed.
 - No combined four-workstream candidate has been built or tested in this audit.
 - No target Windows Server/IIS restore drill has been evidenced.
 - No new test suite was run by this integration audit; the above are observed GitHub Actions results, not local execution claims.
 
 ## 7. Integration sequence
 
-1. Complete PB-ASG-004 ACL/integrity fix and obtain green Windows CI.
+1. Complete PB-ASG-004 ACL/integrity fix and obtain green Windows CI. The semantic comparison and test changes are committed; the current Windows CI run must finish successfully before this gate can close.
 2. Complete PB-ASG-001 signer-to-artifact binding before treating any package as deployment-trusted.
 3. Close PB-ASG-002 trust provisioning and independent review; integrate it with signer binding in the single deployment preflight path.
 4. Independently review PB-ASG-003; verify authorization, ownership, concurrency, audit and redaction. Preserve the intentional 101-row repository lookahead for a 100-row API page.
