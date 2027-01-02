@@ -565,7 +565,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 NativeLibrary.GetExport(library, "WTHelperGetProvCertFromChain"));
             return new WinTrustHelperApi(library, getProviderData, getProviderSigner, getProviderCertificate);
         }
-        catch (Exception exception) when (exception is EntryPointNotFoundException or ArgumentException or BadImageFormatException)
+        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
         {
             NativeLibrary.Free(library);
             return null;
