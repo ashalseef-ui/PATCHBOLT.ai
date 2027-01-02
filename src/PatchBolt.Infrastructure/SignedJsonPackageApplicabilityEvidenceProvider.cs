@@ -40,10 +40,10 @@ public sealed class SignedJsonPackageApplicabilityEvidenceProvider : IPackageApp
             throw new ArgumentException("An exact package hash and UpdateID/revision are required.", nameof(request));
 
         var builder = new UriBuilder(_endpoint);
-        var query = System.Web.HttpUtility.ParseQueryString(builder.Query);
-        query["packageSha256"] = request.PackageSha256.ToLowerInvariant();
-        query["updateIdentity"] = UpdateIdentityRules.Normalize(request.UpdateIdentity);
-        builder.Query = query.ToString() ?? "";
+        var existingQuery = builder.Query.TrimStart('?');
+        var requestQuery = "packageSha256=" + Uri.EscapeDataString(request.PackageSha256.ToLowerInvariant()) +
+            "&updateIdentity=" + Uri.EscapeDataString(UpdateIdentityRules.Normalize(request.UpdateIdentity));
+        builder.Query = string.IsNullOrEmpty(existingQuery) ? requestQuery : existingQuery + "&" + requestQuery;
         using var message = new HttpRequestMessage(HttpMethod.Get, builder.Uri);
         message.Headers.Accept.ParseAdd("application/json");
         using var response = await _client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
