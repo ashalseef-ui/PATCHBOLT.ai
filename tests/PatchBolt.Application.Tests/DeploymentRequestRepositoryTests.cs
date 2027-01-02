@@ -75,6 +75,18 @@ public sealed class DeploymentRequestRepositoryTests
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None));
 
+            var reviewRepository = new SqliteDeploymentRequestReviewRepository(path);
+            var review = await reviewRepository.AddAsync(request.Id,
+                new DeploymentRequestReviewInput("NeedsEvidence",
+                    "Applicability source provenance and exact package/update binding require administrator review.",
+                    "Validate the source signing key and obtain a corrected signed evidence revision."),
+                @"DOMAIN\administrator", CancellationToken.None);
+            Assert.Equal("NeedsEvidence", review.Outcome);
+            var stillBlocked = Assert.Single(await repository.GetRecentAsync(10, CancellationToken.None));
+            Assert.Equal("Blocked", stillBlocked.State);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None));
+
             var rejected = await repository.RejectAsync(
                 request.Id, @"DOMAIN\administrator", "Evidence is incomplete.", CancellationToken.None);
             Assert.NotNull(rejected);
