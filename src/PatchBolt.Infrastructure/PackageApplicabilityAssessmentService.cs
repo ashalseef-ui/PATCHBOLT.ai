@@ -49,7 +49,9 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
             var validation = PackageApplicabilityEvidenceValidator.Validate(
                 signed, _trust, packageSha256, updateIdentity, nowUtc, _maximumAge);
             if (!validation.Valid || validation.Document is null || validation.Evidence is null)
-                return Block(validation.Code, validation.Explanation);
+                return validation.Code is "PackageEvidenceMismatch" or "UpdateIdentityMismatch"
+                    ? NotApplicable(validation.Code, validation.Explanation)
+                    : Block(validation.Code, validation.Explanation);
             await _store.AppendAsync(validation.Document, signed!, validation.PayloadSha256!, cancellationToken);
             var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, cancellationToken);
             if (persisted is null || !string.Equals(persisted.EvidenceId, validation.Document.EvidenceId, StringComparison.Ordinal))
@@ -121,4 +123,7 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
 
     private static PackageApplicabilityEvaluation Block(string code, string explanation) =>
         new(new PackageApplicabilityAssessment(PackageApplicabilityStatus.Blocked, code, explanation), null, null);
+
+    private static PackageApplicabilityEvaluation NotApplicable(string code, string explanation) =>
+        new(new PackageApplicabilityAssessment(PackageApplicabilityStatus.NotApplicable, code, explanation), null, null);
 }
