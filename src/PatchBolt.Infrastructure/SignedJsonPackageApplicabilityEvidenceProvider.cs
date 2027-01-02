@@ -44,7 +44,11 @@ public sealed class SignedJsonPackageApplicabilityEvidenceProvider : IPackageApp
         var builder = new UriBuilder(_endpoint);
         var existingQuery = builder.Query.TrimStart('?');
         var requestQuery = "packageSha256=" + Uri.EscapeDataString(request.PackageSha256.ToLowerInvariant()) +
-            "&updateIdentity=" + Uri.EscapeDataString(UpdateIdentityRules.Normalize(request.UpdateIdentity));
+            "&updateIdentity=" + Uri.EscapeDataString(UpdateIdentityRules.Normalize(request.UpdateIdentity)) +
+            "&windowsProduct=" + Uri.EscapeDataString(request.Endpoint.WindowsProduct) +
+            "&edition=" + Uri.EscapeDataString(request.Endpoint.Edition) +
+            "&architecture=" + Uri.EscapeDataString(request.Endpoint.Architecture) +
+            "&build=" + Uri.EscapeDataString(request.Endpoint.Build);
         builder.Query = string.IsNullOrEmpty(existingQuery) ? requestQuery : existingQuery + "&" + requestQuery;
         using var message = new HttpRequestMessage(HttpMethod.Get, builder.Uri);
         message.Headers.Accept.ParseAdd("application/json");
