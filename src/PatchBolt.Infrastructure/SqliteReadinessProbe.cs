@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PatchBolt.Application;
 
 namespace PatchBolt.Infrastructure;
 
@@ -6,8 +7,13 @@ public sealed class SqliteReadinessProbe
 {
     private readonly string _connectionString;
     private readonly string _packageDirectory;
+    private readonly IPackageSignerEvidenceIntegrityProtector? _integrityProtector;
+    private readonly IPackageApplicabilityEvidenceIntegrityProtector? _applicabilityIntegrityProtector;
 
-    public SqliteReadinessProbe(string databasePath, string packageDirectory)
+    public SqliteReadinessProbe(
+        string databasePath, string packageDirectory,
+        IPackageSignerEvidenceIntegrityProtector? integrityProtector = null,
+        IPackageApplicabilityEvidenceIntegrityProtector? applicabilityIntegrityProtector = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
@@ -19,11 +25,16 @@ public sealed class SqliteReadinessProbe
             DefaultTimeout = 3
         }.ToString();
         _packageDirectory = Path.GetFullPath(packageDirectory);
+        _integrityProtector = integrityProtector;
+        _applicabilityIntegrityProtector = applicabilityIntegrityProtector;
     }
 
     public async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
     {
-        if (!Directory.Exists(_packageDirectory))
+        var integrityProtector = _integrityProtector;
+        if (!Directory.Exists(_packageDirectory) ||
+            integrityProtector is null || !integrityProtector.IsReady ||
+            (_applicabilityIntegrityProtector is not null && !_applicabilityIntegrityProtector.IsReady))
             return false;
 
         try
@@ -39,7 +50,7 @@ public sealed class SqliteReadinessProbe
             await using var schema = connection.CreateCommand();
             schema.CommandText = """
                 SELECT CASE
-                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 24
+                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 26
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'devices')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_events')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'device_identity_history')
@@ -49,12 +60,13 @@ public sealed class SqliteReadinessProbe
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'manual_job_targets')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'endpoint_scan_results')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_signer_evidence')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_applicability_evidence')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'publisher_allowlist')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_operations')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_cleanup_previews')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deployment_requests')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deployment_request_reviews')
-                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_applicability_evidence')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_sync_runs')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_catalog_snapshots')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_catalog_records')
@@ -63,6 +75,18 @@ public sealed class SqliteReadinessProbe
                 """;
             if (Convert.ToInt32(await schema.ExecuteScalarAsync(cancellationToken)) != 1)
                 return false;
+
+            // Every persisted evidence row must remain verifiable after key rotation.
+            await using (var evidenceKeys = connection.CreateCommand())
+            {
+                evidenceKeys.CommandText = "SELECT DISTINCT evidence_hmac_key_id FROM package_signer_evidence;";
+                await using var keyReader = await evidenceKeys.ExecuteReaderAsync(cancellationToken);
+                while (await keyReader.ReadAsync(cancellationToken))
+                {
+                    if (!integrityProtector.CanVerify(keyReader.GetString(0)))
+                        return false;
+                }
+            }
 
             // Existence alone does not prove the IIS identity can persist package bytes.
             var probePath = Path.Combine(_packageDirectory, ".patchbolt-readiness-" + Guid.NewGuid().ToString("N"));
