@@ -79,6 +79,9 @@ function Assert-PBManifestMatchesTree {
     }
     $expectedFiles = @($Manifest.Files); $expectedDirs = @($Manifest.Directories); $expectedSecurity = @($Manifest.SecurityDescriptors)
     if ($expectedFiles.Count -eq 0) { throw 'Backup manifest contains no data files.' }
+    if ([int]$Manifest.FileCount -ne $expectedFiles.Count -or [int]$Manifest.DirectoryCount -ne $expectedDirs.Count) {
+        throw 'Backup manifest summary counts do not match its detailed inventory.'
+    }
     if ($expectedSecurity.Count -ne ($expectedFiles.Count + $expectedDirs.Count + 1)) { throw 'Backup manifest security descriptor inventory is incomplete.' }
     $fileMap = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $expectedFiles) {
@@ -93,6 +96,8 @@ function Assert-PBManifestMatchesTree {
         $key = "$($entry.Kind):$($entry.Path)"
         if ($entry.Kind -notin @('File','Directory') -or [string]::IsNullOrWhiteSpace($entry.Sddl) -or -not $securitySet.Add($key)) { throw 'Invalid or duplicate security descriptor entry.' }
         if ($entry.Path -ne '.') { Assert-PBRelativePath $entry.Path }
+        try { $null = [Security.AccessControl.RawSecurityDescriptor]::new([string]$entry.Sddl) }
+        catch { throw "Invalid security descriptor in backup manifest: $key" }
     }
     $actual = Get-PBTreeInventory -Root $Root
     if ($actual.Files.Count -ne $expectedFiles.Count -or $actual.Directories.Count -ne $expectedDirs.Count) { throw 'Backup file or directory count does not match the manifest.' }
