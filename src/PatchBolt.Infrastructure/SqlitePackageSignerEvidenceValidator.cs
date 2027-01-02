@@ -32,7 +32,7 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.GetFullPath(databasePath),
-            Mode = SqliteOpenMode.ReadWrite,
+            Mode = SqliteOpenMode.ReadOnly,
             Cache = SqliteCacheMode.Shared,
             ForeignKeys = true,
             DefaultTimeout = 10
@@ -72,6 +72,7 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            _ = exception;
             return Reject("ArtifactPathUnsafe", "The stored package path could not be safely opened.", now);
         }
 
