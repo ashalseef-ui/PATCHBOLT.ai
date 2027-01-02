@@ -32,6 +32,15 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         var updates = input.Updates.Select(x => x.Trim()).ToArray();
         var blockers = new List<string>();
         string signatureStatus = "Missing";
+        string? packageSha256 = null;
+        long? packageSizeBytes = null;
+        string? packageExtension = null;
+        string? packageFileName = null;
+        string? signerThumbprint = null;
+        DateTimeOffset? signatureCheckedUtc = null;
+        bool operatingSystemTrustValid = false;
+        bool artifactBytesUnchanged = false;
+        bool publisherPolicyAccepted = false;
 
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -50,6 +59,19 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             if (await reader.ReadAsync(cancellationToken))
             {
                 signatureStatus = reader.GetString(0);
+                operatingSystemTrustValid = reader.GetInt32(1) == 1;
+                artifactBytesUnchanged = reader.GetInt32(2) == 1;
+                publisherPolicyAccepted = reader.GetInt32(3) == 1;
+                signerThumbprint = reader.IsDBNull(5) ? null : reader.GetString(5);
+                packageSha256 = reader.GetString(6);
+                packageSizeBytes = reader.GetInt64(7);
+                packageExtension = reader.GetString(8);
+                packageFileName = reader.GetString(9);
+                if (!reader.IsDBNull(4) &&
+                    DateTimeOffset.TryParse(reader.GetString(4),
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var parsedSignatureCheckedUtc))
+                    signatureCheckedUtc = parsedSignatureCheckedUtc;
                 if (!string.Equals(signatureStatus, "Verified", StringComparison.Ordinal))
                     blockers.Add("PackageNotVerified");
                 if (reader.GetInt32(1) != 1 || reader.GetInt32(2) != 1 || reader.GetInt32(3) != 1 ||
@@ -151,8 +173,9 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                     blockers.Add("LiveEndpointIdentityVerificationUnavailable:" + hostname);
                     // The scan contract does not include live free-space, power or servicing-process facts.
                     blockers.Add("CurrentEndpointCapacityPowerAndServicingEvidenceUnavailable:" + hostname);
-                    endpointEvidence.Add(hostname + "=ScanParsed;Role=" + endpointRole +
-                        ";Lifecycle=" + lifecycleStatus + ";PendingReboot=" + scan.PendingReboot);
+                    endpointEvidence.Add(hostname + "=ScanParsed;CollectedUtc=" + collected.ToString("O") +
+                        ";Role=" + endpointRole + ";Lifecycle=" + lifecycleStatus +
+                        ";PendingReboot=" + scan.PendingReboot + ";ObservedUpdates=" + scan.Updates.Count);
                 }
                 catch (Exception exception) when (exception is FormatException or InvalidOperationException)
                 {
@@ -188,9 +211,22 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         var blockerJson = JsonSerializer.Serialize(blockers);
         var evidenceJson = JsonSerializer.Serialize(new
         {
-            packageSignatureStatus = signatureStatus,
-            packageSignerBindingAuthoritative = false,
+            package = new
+            {
+                fileName = packageFileName,
+                sha256 = packageSha256,
+                sizeBytes = packageSizeBytes,
+                extension = packageExtension,
+                signatureStatus,
+                operatingSystemTrustValid,
+                artifactBytesUnchanged,
+                publisherPolicyAccepted,
+                signatureCheckedUtc,
+                signerThumbprint,
+                signerBindingAuthoritative = false
+            },
             endpointEvidence,
+            endpointScanFreshnessLimitMinutes = 30,
             trustedOsBuildApplicabilityAvailable = false,
             successfulPilotEvidenceAvailable = false,
             evaluatedUtc = now
