@@ -1,0 +1,83 @@
+using System.Security.Cryptography;
+using PatchBolt.Application;
+
+namespace PatchBolt.Infrastructure;
+
+/// <summary>
+/// Orchestrates source retrieval, signature/provenance validation, append-only
+/// persistence and the existing deterministic applicability rules.
+/// </summary>
+public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilityAssessmentService
+{
+    private readonly IPackageApplicabilityEvidenceProvider _provider;
+    private readonly IPackageApplicabilityEvidenceStore _store;
+    private readonly PackageApplicabilitySourceTrust _trust;
+    private readonly TimeSpan _maximumAge;
+
+    public PackageApplicabilityAssessmentService(
+        IPackageApplicabilityEvidenceProvider provider,
+        IPackageApplicabilityEvidenceStore store,
+        PackageApplicabilitySourceTrust trust,
+        TimeSpan? maximumAge = null)
+    {
+        _provider = provider ?? throw new ArgumentNullException(nameof(provider));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _trust = trust ?? throw new ArgumentNullException(nameof(trust));
+        _maximumAge = maximumAge ?? TimeSpan.FromHours(24);
+        if (_maximumAge <= TimeSpan.Zero || _maximumAge > TimeSpan.FromDays(7))
+            throw new ArgumentOutOfRangeException(nameof(maximumAge));
+    }
+
+    public async Task<PackageApplicabilityEvaluation> EvaluateAndPersistAsync(
+        string packageSha256, string updateIdentity, EndpointApplicabilityProfile endpoint,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    {
+        if (!UpdateIdentityRules.IsValid(updateIdentity))
+            return Block("UpdateIdentityMissing", "An exact UpdateID GUID and revision are required.");
+        var signed = await _provider.GetEvidenceAsync(
+            new PackageApplicabilityEvidenceRequest(packageSha256, UpdateIdentityRules.Normalize(updateIdentity)),
+            cancellationToken);
+        var validation = PackageApplicabilityEvidenceValidator.Validate(
+            signed, _trust, packageSha256, updateIdentity, nowUtc, _maximumAge);
+        if (!validation.Valid || validation.Document is null || validation.Evidence is null)
+            return Block(validation.Code, validation.Explanation);
+        await _store.AppendAsync(validation.Document, signed!, validation.PayloadSha256!, cancellationToken);
+        var assessment = PackageApplicabilityRules.Evaluate(
+            endpoint, packageSha256, updateIdentity, validation.Evidence, nowUtc, _maximumAge);
+        return new PackageApplicabilityEvaluation(
+            assessment, validation.Document.EvidenceId, validation.PayloadSha256);
+    }
+
+    public async Task<PackageApplicabilityEvaluation> RevalidateAsync(
+        string packageSha256, string updateIdentity, EndpointApplicabilityProfile endpoint,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    {
+        if (!UpdateIdentityRules.IsValid(updateIdentity))
+            return Block("UpdateIdentityMissing", "An exact UpdateID GUID and revision are required.");
+        try
+        {
+            var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, cancellationToken);
+            if (persisted is null)
+                return Block("ApplicabilityEvidenceMissing", "No persisted signed applicability evidence exists for this exact package/update pair.");
+            var signed = new SignedPackageApplicabilityEvidence(
+                persisted.KeyId, persisted.PayloadBase64, persisted.SignatureBase64, persisted.RetrievedFrom);
+            var validation = PackageApplicabilityEvidenceValidator.Validate(
+                signed, _trust, packageSha256, updateIdentity, nowUtc, _maximumAge);
+            if (!validation.Valid || validation.Document is null || validation.Evidence is null)
+                return Block(validation.Code, validation.Explanation);
+            if (!string.Equals(validation.Document.EvidenceId, persisted.EvidenceId, StringComparison.Ordinal) ||
+                !string.Equals(validation.PayloadSha256, persisted.PayloadSha256, StringComparison.Ordinal))
+                return Block("PersistedApplicabilityEvidenceBindingMismatch", "Persisted evidence identifiers or payload digest do not match the signed payload.");
+            var assessment = PackageApplicabilityRules.Evaluate(
+                endpoint, packageSha256, updateIdentity, validation.Evidence, nowUtc, _maximumAge);
+            return new PackageApplicabilityEvaluation(assessment, persisted.EvidenceId, persisted.PayloadSha256);
+        }
+        catch (CryptographicException)
+        {
+            return Block("PersistedApplicabilityEvidenceTampered", "Persisted applicability evidence failed its external-key integrity check.");
+        }
+    }
+
+    private static PackageApplicabilityEvaluation Block(string code, string explanation) =>
+        new(new PackageApplicabilityAssessment(PackageApplicabilityStatus.Blocked, code, explanation), null, null);
+}
