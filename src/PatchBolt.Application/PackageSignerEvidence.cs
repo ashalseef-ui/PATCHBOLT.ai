@@ -11,5 +11,6 @@ public interface IPackageSignerEvidenceValidator
 {
     Task<PackageSignerEvidenceValidationResult> ValidateAsync(
         string artifactId,
+        string actor,
         CancellationToken cancellationToken);
 }
