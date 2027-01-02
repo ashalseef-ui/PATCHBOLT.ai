@@ -71,6 +71,8 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
             Assert.True(result.OperatingSystemTrustValid, result.Message);
             Assert.True(result.ArtifactBytesUnchanged, result.Message);
             Assert.Equal("AuthenticodeTrusted", result.Code);
+            Assert.False(result.SignerIdentityBoundToVerifiedSignature,
+                "The production verifier must remain fail-closed until its signer binding contract is independently validated.");
             Assert.Equal(expectedSigner.GetCertHashString(), result.SignerThumbprintSha1);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(expectedSigner.RawData)),
                 result.SignerThumbprintSha256);
