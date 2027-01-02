@@ -122,6 +122,8 @@ function Set-PBSecurityDescriptors {
         $acl = Get-Acl -LiteralPath $target -ErrorAction Stop
         $acl.SetSecurityDescriptorSddlForm($entry.Sddl, [Security.AccessControl.AccessControlSections]::All)
         Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
+        $verified = (Get-Acl -LiteralPath $target -ErrorAction Stop).Sddl
+        if ($verified -ne $entry.Sddl) { throw "Directory security descriptor verification failed: $($entry.Path)" }
     }
     foreach ($entry in @($Descriptors | Where-Object { $_.Kind -eq 'File' })) {
         $target = Join-Path $Root ($entry.Path.Replace('/', [IO.Path]::DirectorySeparatorChar))
@@ -129,6 +131,8 @@ function Set-PBSecurityDescriptors {
         $acl = Get-Acl -LiteralPath $target -ErrorAction Stop
         $acl.SetSecurityDescriptorSddlForm($entry.Sddl, [Security.AccessControl.AccessControlSections]::All)
         Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
+        $verified = (Get-Acl -LiteralPath $target -ErrorAction Stop).Sddl
+        if ($verified -ne $entry.Sddl) { throw "File security descriptor verification failed: $($entry.Path)" }
     }
 }
 
