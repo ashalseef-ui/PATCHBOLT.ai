@@ -785,6 +785,9 @@ public static class SqliteSchemaInitializer
                         signature_kind TEXT NOT NULL CHECK (signature_kind IN ('EmbeddedAuthenticode', 'CatalogAuthenticode')),
                         verified_signature_index INTEGER NOT NULL CHECK (verified_signature_index >= 0),
                         windows_trust_result TEXT NOT NULL,
+                        signer_certificate_chain_json TEXT NOT NULL,
+                        signer_chain_status_json TEXT NOT NULL,
+                        signer_certificate_chain_trusted INTEGER NOT NULL CHECK (signer_certificate_chain_trusted IN (0, 1)),
                         revocation_policy TEXT NOT NULL,
                         captured_by TEXT NOT NULL,
                         captured_utc TEXT NOT NULL,
@@ -832,8 +835,48 @@ public static class SqliteSchemaInitializer
                 signerEvidenceMac.ExecuteNonQuery();
             }
 
+            // Migration 27 adds the signer certificate chain captured from the exact PKCS#7 message.
+            // Existing v24/v25/v26 evidence rows receive empty/untrusted defaults and are rejected
+            // by revalidation until fresh authoritative verification creates complete chain evidence.
+            EnsurePackageSignerEvidenceColumn(connection, transaction,
+                "signer_certificate_chain_json", "TEXT NOT NULL DEFAULT ''");
+            EnsurePackageSignerEvidenceColumn(connection, transaction,
+                "signer_chain_status_json", "TEXT NOT NULL DEFAULT ''");
+            EnsurePackageSignerEvidenceColumn(connection, transaction,
+                "signer_certificate_chain_trusted", "INTEGER NOT NULL DEFAULT 0 CHECK (signer_certificate_chain_trusted IN (0, 1))");
+            using (var signerChainMigration = connection.CreateCommand())
+            {
+                signerChainMigration.Transaction = transaction;
+                signerChainMigration.CommandText = """
+                    INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
+                    VALUES (27, $applied);
+                    """;
+                signerChainMigration.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                signerChainMigration.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
+    }
+
+    private static void EnsurePackageSignerEvidenceColumn(
+        SqliteConnection connection, SqliteTransaction transaction, string name, string definition)
+    {
+        using var check = connection.CreateCommand();
+        check.Transaction = transaction;
+        check.CommandText = "PRAGMA table_info(package_signer_evidence);";
+        using var reader = check.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), name, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+
+        using var alter = connection.CreateCommand();
+        alter.Transaction = transaction;
+        alter.CommandText = $"ALTER TABLE package_signer_evidence ADD COLUMN {name} {definition};";
+        alter.ExecuteNonQuery();
     }
 
     private static void EnsureDeviceColumn(
