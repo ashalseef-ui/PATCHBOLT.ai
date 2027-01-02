@@ -294,4 +294,61 @@ public sealed class SqliteSchemaInitializerTests
         }
     }
 
+
+    [Fact]
+    public void Version_24_database_still_creates_applicability_evidence_after_signer_migration()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-schema-v24-applicability-{Guid.NewGuid():N}.db");
+        try
+        {
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_utc TEXT NOT NULL);
+                    INSERT INTO schema_migrations(version, applied_utc) VALUES (24, '2027-01-02T00:00:00Z');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            SqliteSchemaInitializer.Initialize(path);
+            using var migrated = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            migrated.Open();
+            using var verify = migrated.CreateCommand();
+            verify.CommandText = """
+                SELECT
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'package_applicability_evidence'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'ix_package_applicability_lookup'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_package_applicability_evidence_no_update'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_package_applicability_evidence_no_delete'),
+                    (SELECT MAX(version) FROM schema_migrations);
+                """;
+            using var reader = verify.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(1, reader.GetInt32(0));
+            Assert.Equal(1, reader.GetInt32(1));
+            Assert.Equal(1, reader.GetInt32(2));
+            Assert.Equal(1, reader.GetInt32(3));
+            Assert.Equal(24, reader.GetInt32(4));
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
 }
