@@ -15,7 +15,7 @@ public sealed class PackageSignerEvidenceValidatorTests
         {
             var validator = new SqlitePackageSignerEvidenceValidator(
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
-                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
@@ -36,7 +36,7 @@ public sealed class PackageSignerEvidenceValidatorTests
             await File.WriteAllTextAsync(path, "replaced package bytes");
             var validator = new SqlitePackageSignerEvidenceValidator(
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
-                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
@@ -58,7 +58,7 @@ public sealed class PackageSignerEvidenceValidatorTests
             };
             var validator = new SqlitePackageSignerEvidenceValidator(
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
-                new StubSignatureVerifier(differentSigner), fixture.Allowlist);
+                new StubSignatureVerifier(differentSigner), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
@@ -78,7 +78,7 @@ public sealed class PackageSignerEvidenceValidatorTests
             await fixture.Allowlist.RevokeAsync(entry.Id, @"DOMAIN\administrator", CancellationToken.None);
             var validator = new SqlitePackageSignerEvidenceValidator(
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
-                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
@@ -100,7 +100,7 @@ public sealed class PackageSignerEvidenceValidatorTests
             };
             var validator = new SqlitePackageSignerEvidenceValidator(
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
-                new StubSignatureVerifier(staleResult), fixture.Allowlist);
+                new StubSignatureVerifier(staleResult), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             var result = await validator.ValidateAsync(
                 fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
@@ -139,7 +139,7 @@ public sealed class PackageSignerEvidenceValidatorTests
 
             var validator = new SqlitePackageSignerEvidenceValidator(
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
-                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
             var result = await validator.ValidateAsync(
                 fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
@@ -173,7 +173,7 @@ public sealed class PackageSignerEvidenceValidatorTests
             "CatalogAuthenticode", 0);
         var verification = new SqlitePackageSignatureVerificationService(
             database, packageDirectory, packages,
-            new StubSignatureVerifier(verifiedResult), allowlist);
+            new StubSignatureVerifier(verifiedResult), allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
         var outcome = await verification.VerifyAsync(
             artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
         Assert.NotNull(outcome);
