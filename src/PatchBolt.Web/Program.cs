@@ -23,7 +23,8 @@ builder.Services.AddSingleton<IDeviceIdentityHistoryReadRepository>(_ => new Sql
 builder.Services.AddSingleton<ISavedInventoryViewRepository>(_ => new SqliteSavedInventoryViewRepository(databasePath));
 builder.Services.AddSingleton<IManualJobRepository>(_ => new SqliteManualJobRepository(databasePath));
 builder.Services.AddHttpClient();
-builder.Services.AddHttpClient("PatchBoltApplicabilityEvidence")
+builder.Services.AddHttpClient("PatchBoltApplicabilityEvidence", client =>
+    client.Timeout = TimeSpan.FromSeconds(30))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton(_ => new SqliteLifecycleCatalogStore(databasePath));
 builder.Services.AddSingleton<ILifecycleCatalogReader>(sp => sp.GetRequiredService<SqliteLifecycleCatalogStore>());
