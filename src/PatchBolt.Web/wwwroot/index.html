@@ -178,7 +178,7 @@
       <form id="deployment-request-form" class="package-upload">
         <label>Package artifact ID<input id="deployment-package-id" type="text" maxlength="32" pattern="[A-Fa-f0-9]{32}" placeholder="32-character package ID" required></label>
         <label>Endpoint hostnames (comma or newline separated)<textarea id="deployment-targets" maxlength="7000" placeholder="PC-001, PC-002" required></textarea></label>
-        <label>Update identifiers (KB or update ID, comma or newline separated)<textarea id="deployment-updates" maxlength="12000" placeholder="KB5070001, KB5070002" required></textarea></label>
+        <label>Exact Windows Update identities (GUID:revision, comma or newline separated)<textarea id="deployment-updates" maxlength="12000" placeholder="11111111-1111-1111-1111-111111111111:7" required></textarea></label>
         <button id="submit-deployment-request" type="submit">Run preflight &amp; submit for approval</button>
       </form>
       <div id="deployment-message" class="discovery-message">Deployment preparation is manual. The server evaluates package, identity, lifecycle, scan, reboot, job-conflict and approval evidence. Missing evidence blocks approval.</div>
