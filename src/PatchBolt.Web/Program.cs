@@ -46,7 +46,7 @@ builder.Services.AddSingleton<IPackageSignerEvidenceValidator>(sp =>
         sp.GetRequiredService<IPublisherAllowlistRepository>()));
 builder.Services.AddSingleton<IDeploymentRequestRepository>(sp =>
     new SqliteDeploymentRequestRepository(databasePath,
-        sp.GetRequiredService<IPackageSignerEvidenceValidator>()));
+        sp.GetRequiredService<IPackageSignerEvidenceValidator>(), packageDirectory));
 builder.Services.AddSingleton(_ => new SqliteDeploymentRequestReviewRepository(databasePath));
 builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
     new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
