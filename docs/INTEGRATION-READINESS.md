@@ -33,11 +33,11 @@ SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-002 
 | Workstream | Branch / PR | Current observed head | CI evidence | Integration status |
 |---|---|---|---|---|
 | PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; issue #15 | Same SHA as main: `2b853ef329e9782ec6e6fc7612148d41fc828484` | No implementation run identified | **BLOCKED — no implementation** |
-| PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `86d8a96116a13c409950bbefdfa378ede4354564` | Run [53282875468](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53282875468) succeeded | **Review and trust configuration required** |
-| PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `8206fc545d371abdcc806200725b23e30a0331d3` | Run [53286622296](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53286622296) succeeded | **Review findings remain open** |
+| PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311` | Run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150) in progress | **Review and trust configuration required** |
+| PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `60b2c6ebc4d2a8b285a703659fe115d614071f2b` | Run [53304186476](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304186476) succeeded | **Review findings remain open** |
 | PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `2744f81331edcfc59ddb04987666e094ea27cca2` | Run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) succeeded | **CI passed on corrected ACL comparison; operational restore drill and independent review remain** |
 
-Branch comparisons against the baseline show PB-ASG-002 is 60 commits ahead/0 behind, PB-ASG-003 is 9 ahead/0 behind, and PB-ASG-004 is 17 ahead/0 behind (after the ACL comparison and regression-test commits). PB-ASG-001 is not ahead of main.
+Branch comparisons against the baseline show PB-ASG-002 is 74 commits ahead/0 behind, PB-ASG-003 is 18 ahead/0 behind, and PB-ASG-004 is 17 ahead/0 behind (after the ACL comparison and regression-test commits). PB-ASG-001 is not ahead of main.
 
 ## 3. Cross-workstream compatibility review
 
@@ -117,8 +117,8 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 ## 6. Verification record
 
 Observed evidence:
-- PB-ASG-002 PR head CI run [53282875468](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53282875468): completed successfully.
-- PB-ASG-003 PR head CI run [53286622296](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53286622296): completed successfully.
+- PB-ASG-002 latest PR head CI run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150): in progress; the previous head's run is not evidence for the current SHA.
+- PB-ASG-003 latest PR head CI run [53304186476](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304186476): completed successfully.
 - PB-ASG-004 prior CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped. Follow-up run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) on SHA `2744f81331edcfc59ddb04987666e094ea27cca2` completed successfully, including the backup-integrity tests, build and .NET tests.
 - No combined four-workstream candidate has been built or tested in this audit.
 - No target Windows Server/IIS restore drill has been evidenced.
