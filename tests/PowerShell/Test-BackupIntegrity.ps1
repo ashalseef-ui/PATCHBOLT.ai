@@ -90,7 +90,8 @@ try {
     Assert-Throws {
         Set-PBSecurityDescriptors -Root $backup -Descriptors @([pscustomobject]@{ Path = '.'; Kind = 'Directory'; Sddl = 'not-a-security-descriptor' })
     } 'Invalid ACL data must be rejected rather than silently accepted.'
-\n    $changedDescriptor = (Get-Acl -LiteralPath $empty).Sddl
+
+    $changedDescriptor = (Get-Acl -LiteralPath $empty).Sddl
     if ($sameDescriptor -cne $changedDescriptor) {
         Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $changedDescriptor)) 'Different security descriptors must not compare equal.'
     }
