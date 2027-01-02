@@ -86,26 +86,18 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             .Select(entry => new PublisherAllowlistEntry(entry.Thumbprint, entry.AllowedExtensions))
             .ToArray();
 
-        PublisherPolicyResult policy;
-        string? acceptedThumbprint = null;
-        foreach (var candidate in new[] { result.SignerThumbprintSha256, result.SignerThumbprintSha1 })
+        var acceptedThumbprint = PackagePublisherPolicyRules.NormalizeThumbprint(result.SignerThumbprintSha256);
+        var policy = PackagePublisherPolicyRules.Evaluate(
+            true, acceptedThumbprint, artifact.PackageExtension, activeEntries);
+        if (acceptedThumbprint is null || acceptedThumbprint.Length != 64 || !policy.Accepted)
         {
-            if (string.IsNullOrWhiteSpace(candidate)) continue;
-            policy = PackagePublisherPolicyRules.Evaluate(true, candidate, artifact.PackageExtension, activeEntries);
-            if (!policy.Accepted) continue;
-            acceptedThumbprint = PackagePublisherPolicyRules.NormalizeThumbprint(candidate);
-            break;
-        }
-
-        if (acceptedThumbprint is null)
-        {
-            policy = PackagePublisherPolicyRules.Evaluate(true,
-                result.SignerThumbprintSha256 ?? result.SignerThumbprintSha1,
-                artifact.PackageExtension, activeEntries);
             var rejected = result with
             {
-                Code = policy.Code,
-                Message = policy.Message,
+                Code = acceptedThumbprint is null || acceptedThumbprint.Length != 64
+                    ? "SignerSha256ThumbprintRequired" : policy.Code,
+                Message = acceptedThumbprint is null || acceptedThumbprint.Length != 64
+                    ? "A SHA-256 signer certificate fingerprint is required; SHA-1-only publisher identity is not accepted."
+                    : policy.Message,
                 OperatingSystemTrustValid = true,
                 ArtifactBytesUnchanged = true
             };
