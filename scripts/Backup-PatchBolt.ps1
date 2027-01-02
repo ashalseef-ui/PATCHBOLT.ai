@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)] [string] $BackupRoot
 )
 $ErrorActionPreference = 'Stop'
-Import-Module WebAdministration -ErrorAction Stop
+Import-Module WebAdministration -Global -ErrorAction Stop
 Import-Module (Join-Path $PSScriptRoot 'PatchBolt.PathSafety.psm1') -Force -ErrorAction Stop
 Import-Module (Join-Path $PSScriptRoot 'PatchBolt.BackupIntegrity.psm1') -Force -ErrorAction Stop
 
