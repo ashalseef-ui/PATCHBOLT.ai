@@ -152,25 +152,29 @@ This addendum supersedes the head-SHA and CI-status snapshots above where they d
 
 | Workstream | PR | Current observed head | Draft / state | Latest exact-head CI |
 |---|---:|---|---|---|
-| PB-ASG-001 signer binding | #18 | `7ccb18371cf9e4cb341b60273edb5c7d2f0b2f5c` | Draft / open | No run returned for this exact head at recheck; earlier run #1129 was on a preceding head and is not evidence for this SHA |
-| PB-ASG-002 applicability | #13 | `5636f7eb5749eb0e0c4fee8d1e0ab704f67d7d3f` | Ready for review / open | Run #1130 (`53307705396`) completed successfully on this exact head |
+| PB-ASG-001 signer binding | #18 | `e73a04d9e790758251d14703f26a6add7b72ef82` | Draft / open | Run #1154 (`53308590982`) in progress on this exact head |
+| PB-ASG-002 applicability | #13 | `92610ef22e12a704f5d464d1be941261a5d95551` | Ready for review / open | Run #1150 (`53308366345`) completed successfully on this exact head |
 | PB-ASG-003 manual job management | #14 | `051ab250517f40c987c4fbafc4b7a7eddb848710` | Draft / open | Run #1061 (`53306637592`) completed successfully on this exact head |
-| PB-REL-001 backup/restore | #19 | `c51d52bc3c57082d5fb8382be5b65af31cf1538b` | Draft / open | Run #1140 (`53307970052`) was in progress at recheck; do not infer success |
-| PB-ARCH-001 integration register | #17 | `ad0f75e9130ad1c21f7c85fdac6a6a21b29bf4dc` | Draft / open | Run #1043 (`53306385942`) completed successfully on this exact head |
+| PB-REL-001 backup/restore | #19 | `49da462e736224278d8c539240de75fc07b544bf` | Draft / open | Run #1152 (`53308395113`) in progress on this exact head |
+| PB-ARCH-001 integration register | #17 | `cb54f62c7d7e89f197586ee15cbf92235d884236` | Draft / open | Run #1148 (`53308170780`) completed successfully on this exact head |
 
-### 9.2 Migration collision — remains open
+### 9.2 Shared SQLite migration — initial collision mitigated; combined proof remains
 
-The earlier collision finding is **not closed**. PR #13 and PR #18 still originate from independently developed schema changes that both claim migration version 24 for different evidence tables. The missing-brace compile issue previously observed on intermediate heads is no longer present in the latest PR #13 head; PR #13's exact-head CI run #1130 passed. PR #18 has advanced again since its prior CI run, and no exact-head CI result was returned for its current SHA.
+PR #13 and PR #18 now each create their distinct evidence table and associated indexes/triggers with idempotent `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` / trigger creation, even when schema marker 24 is already present. Both use `INSERT OR IGNORE` for the shared version-24 marker. PR #18 adds its HMAC columns at version 25. This removes the original failure modes in which one branch's marker 24 could suppress the other table's creation, or both blocks could fail by inserting duplicate version-24 markers.
 
-Do not merge either branch into the other or into `main` until migration ownership and ordering are resolved. Required proof remains: both migration application orders, populated-v23 upgrade, already-v24 upgrade with the other evidence table absent, and repeat-startup idempotency. A green PR #13 CI run alone does not test the combined migration sequence.
+The reciprocal regression coverage has advanced:
+- PR #18 tests a database already marked version 24 with applicability evidence applied first, and asserts signer evidence, HMAC columns and append-only triggers are created with schema version 25.
+- PR #13 now tests a database already marked version 25 with signer migration applied first, and asserts applicability evidence, its index and append-only triggers are still created without lowering the schema version. Its exact-head CI run #1150 passed.
+
+This is a material mitigation, but not yet the full combined integration proof. The branches still need to be exercised together in both migration application orders against populated databases, including a populated v23 upgrade, already-v24 and v25 databases with the opposite evidence table absent, and repeated initialization. Keep RB-09 open until that combined-branch coverage is run on a coherent candidate. Do not merge the two branches into `main` as a substitute for that verification.
 
 ### 9.3 Current delivery decision
 
-- PR #13: exact-head CI is green, but authoritative source/key provisioning and independent security review remain release blockers.
-- PR #18: draft remains fail-closed; exact-head CI evidence is missing at this recheck. Signer-to-exact-artifact association and evidence authenticity remain unaccepted.
-- PR #14: exact-head CI is green; independent review remains outstanding. Its UI reports persisted manual job state only and does not execute endpoint work.
-- PR #19: latest exact-head CI was still running at recheck; controlled Windows Server/IIS recovery evidence and independent review remain outstanding.
-- PR #17: remains a draft integration register, not an integrated candidate. No combined branch has been built or tested.
+- **PR #13:** exact-head CI run #1150 is green. Its migration-order regression now covers the signer-first version-25 case. Authoritative source/key provisioning, full profile-change and source lifecycle coverage, and independent security review remain release blockers.
+- **PR #18:** draft remains fail-closed. The prior run #1151 exposed a Windows CI compile error in the Authenticode test; the certificate assertion was corrected to use `GetCertHashString()`. Further hardening now checks that authenticated persisted Windows trust-result and revocation-policy values match the fresh verifier result and configured policy. A regression test covers a changed fresh trust result. Request creation also holds a read-only artifact lease and rehashes exact bytes through commit; its race test now performs a same-size replacement immediately after the validator returns. Latest exact-head run #1154 is in progress; no green result is claimed yet. Supported signer-to-exact-signature association remains deliberately unimplemented in the production verifier, so package promotion stays blocked.
+- **PR #14:** exact-head CI run #1061 is green; independent review remains outstanding. Its console reports persisted manual job state only and does not execute endpoint work.
+- **PR #19:** exact-head run #1152 is still in progress. Controlled Windows Server/IIS recovery evidence and independent review remain outstanding.
+- **PR #17:** remains a draft integration register, not an integrated candidate. Its current-head CI run #1148 is green, but no combined branch has been built or tested.
 - No PR was merged, `main` was not changed, and no endpoint execution or deployment was authorized by this audit.
 
-**Recommendation remains: do not merge or deploy.** Obtain exact-head CI for PR #18, close the shared migration design with both-order regression tests, and retain independent review and operational recovery gates.
+**Recommendation remains: do not merge or deploy.** Finish exact-head CI on PR #18 and PR #19, execute the combined migration-order tests on a coherent integration candidate, and retain independent review and operational recovery gates.
