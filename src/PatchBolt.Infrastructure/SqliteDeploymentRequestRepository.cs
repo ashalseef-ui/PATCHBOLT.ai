@@ -57,7 +57,8 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                     reader.GetString(5).Length is not (40 or 64))
                     blockers.Add("PackageTrustEvidenceIncomplete");
                 else if (!DateTimeOffset.TryParse(reader.GetString(4),
-                             System.Globalization.CultureInfo.InvariantCulture, out var signatureChecked) ||
+                             System.Globalization.CultureInfo.InvariantCulture,
+                             System.Globalization.DateTimeStyles.None, out var signatureChecked) ||
                          now - signatureChecked > TimeSpan.FromHours(24) ||
                          signatureChecked > now.AddMinutes(2))
                     blockers.Add("PackageSignatureEvidenceStale");
