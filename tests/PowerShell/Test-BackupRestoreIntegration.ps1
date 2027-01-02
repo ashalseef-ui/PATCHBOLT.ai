@@ -77,6 +77,10 @@ function global:robocopy.exe {
         $rollbackFile = Join-Path $copyArgs[1] 'nested\data.txt'
         Set-Content -LiteralPath $rollbackFile -Value 'corrupt-rollback-copy' -NoNewline
     }
+    if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'InjectBackupReparse') {
+        $injectedLink = Join-Path $global:PBIntegrationBackupPath 'race-injected-link.txt'
+        New-Item -ItemType SymbolicLink -Path $injectedLink -Target $global:PBIntegrationExternalTarget -ErrorAction Stop | Out-Null
+    }
     if ($isMirror -and $global:PBIntegrationRobocopyMode -eq 'RestoreCopyFailure') {
         $global:LASTEXITCODE = 8
         return
@@ -114,6 +118,7 @@ try {
         Where-Object { $_.Name -like 'PatchBolt-*' } | Select-Object -First 1
     Assert-True ($null -ne $backupDirectory) 'Backup script must create a dated backup directory.'
     $backup = $backupDirectory.FullName
+    $global:PBIntegrationBackupPath = $backup
     Assert-True (Test-Path -LiteralPath (Join-Path $backup '.patchbolt-backup-manifest.json') -PathType Leaf) 'Successful backup must contain a completed manifest.'
 
     # Change live data, then exercise the real destructive restore and verified rollback copy.
@@ -147,6 +152,25 @@ try {
     $global:PBIntegrationRobocopyMode = ''
     Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Rollback copy failure before mutation must restore the original running pool state.'
     Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'rollback-copy-failure-sentinel') 'Rollback copy failure must leave live data unchanged.'
+
+    # Inject a reparse point after the first path validation, during rollback copy.
+    # The restore must rescan and reject it before invoking the destructive mirror.
+    $externalTarget = Join-Path $temp 'outside-backup-target.txt'
+    Set-Content -LiteralPath $externalTarget -Value 'outside-target-must-not-change' -NoNewline
+    $global:PBIntegrationExternalTarget = $externalTarget
+    $injectedLink = Join-Path $backup 'race-injected-link.txt'
+    $global:PBIntegrationRobocopyMode = 'InjectBackupReparse'
+    $global:PBIntegrationRobocopyCallCount = 0
+    Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'must-survive-reparse-insertion' -NoNewline
+    Assert-Throws {
+        & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
+    } 'A backup reparse point inserted after preflight must be rejected before the destructive mirror.'
+    $global:PBIntegrationRobocopyMode = ''
+    if (Test-Path -LiteralPath $injectedLink) { [IO.File]::Delete($injectedLink) }
+    Assert-True ($global:PBIntegrationRobocopyCallCount -eq 1) 'Reparse-point revalidation must abort before the second (destructive mirror) Robocopy call.'
+    Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'A reparse-point rejection before mutation must restore the original running pool state.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'must-survive-reparse-insertion') 'A reparse-point inserted before mirror must not change live data.'
+    Assert-True ((Get-Content -LiteralPath $externalTarget -Raw) -eq 'outside-target-must-not-change') 'The injected reparse point must not redirect data access to its external target.'
 
     # A successful Robocopy exit is insufficient: independently detect rollback hash mismatch.
     $global:PBIntegrationRobocopyMode = 'RollbackCopyMismatch'
