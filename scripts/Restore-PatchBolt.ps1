@@ -62,6 +62,16 @@ try {
         $rollbackInventory = Get-PBTreeInventory -Root $rollback
         Assert-PBTreeInventoriesEqual -Expected $liveInventory -Actual $rollbackInventory -Context 'Pre-restore rollback copy' | Out-Null
     }
+
+    # Revalidate the backup and live tree after rollback copying and immediately
+    # before the destructive mirror. This catches reparse points or content
+    # changes introduced after the initial preflight while IIS was stopping.
+    Assert-NoReparsePointPath -Path $backup
+    Assert-NoReparsePoints -Directory $backup
+    Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes | Out-Null
+    Assert-NoReparsePointPath -Path $data
+    if (Test-Path -LiteralPath $data -PathType Container) { Assert-NoReparsePoints -Directory $data }
+
     $restoreMutationStarted = $true
     New-Item -ItemType Directory -Path $data -Force -ErrorAction Stop | Out-Null
     Assert-NoReparsePointPath -Path $data
