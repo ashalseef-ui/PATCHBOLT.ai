@@ -119,7 +119,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 isCatalogPackage
                     ? signerIdentity is null
                         ? "Windows accepted a catalog containing the exact package hash, but the verified catalog signer certificate could not be read; publisher policy must reject this package."
-                        : "Windows accepted a catalog containing the exact package hash and the signer certificate was read from that same trust session."
+                        : "Windows accepted a catalog containing the exact package hash and its PKCS#7 signer certificate was read; catalog signer binding remains disabled pending controlled catalog fixtures."
                     : signerIdentity is null
                         ? "Windows accepted every enumerated embedded signature, but the primary signer certificate could not be read; publisher policy must reject this package."
                         : "Windows accepted every enumerated embedded signature and the primary signer certificate was read from that same trust session.",
@@ -127,7 +127,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 signerIdentity?.ThumbprintSha1,
                 signerIdentity?.ThumbprintSha256,
                 DateTimeOffset.UtcNow,
-                signerIdentity is not null,
+                signerIdentity is not null && !isCatalogPackage,
                 signerIdentity?.Issuer,
                 signerIdentity?.SerialNumber,
                 signerIdentity?.NotBeforeUtc,
