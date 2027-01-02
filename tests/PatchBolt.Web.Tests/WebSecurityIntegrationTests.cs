@@ -523,7 +523,7 @@ public sealed class WebSecurityIntegrationTests
         var created = await jobs.CreateAsync(ManualJobType.OnlineScan, "integration-test",
             [("PC-ADMIN-REDACT", Guid.NewGuid().ToString("D"))], CancellationToken.None);
         Assert.True(await jobs.TryTransitionAsync(created.Id, ManualJobState.Queued,
-            ManualJobState.Running, "integration-test", "password=topsecret Bearer abc.def.ghi \"password\":\"json secret\" Authorization: Bearer authsecret access_token=querysecret https://user:uri-secret@example.test/ eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signaturepayload123456",
+            ManualJobState.Running, "integration-test", "password=topsecret Bearer abc.def.ghi \"password\":\"json secret\" Authorization: Bearer authsecret access_token=querysecret https://user:uri-secret@example.test/ eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signaturepayload123456 -----BEGIN PRIVATE KEY----- private-key-material-with-secret",
             CancellationToken.None));
         Assert.True(await jobs.TryTransitionTargetAsync(created.Id, "PC-ADMIN-REDACT",
             ManualJobState.Queued, ManualJobState.Running, "integration-test", "Target started.", CancellationToken.None));
@@ -542,6 +542,7 @@ public sealed class WebSecurityIntegrationTests
         Assert.DoesNotContain("querysecret", body, StringComparison.Ordinal);
         Assert.DoesNotContain("uri-secret", body, StringComparison.Ordinal);
         Assert.DoesNotContain("signaturepayload123456", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-key-material-with-secret", body, StringComparison.Ordinal);
         Assert.DoesNotContain("progresssecret", body, StringComparison.Ordinal);
         Assert.DoesNotContain("progress-token", body, StringComparison.Ordinal);
     }
