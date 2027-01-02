@@ -27,6 +27,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     private const uint VerifySpecificSignature = 0x1;
     private const uint GetSecondarySignatureCount = 0x2;
     private const uint MaxEmbeddedSignatures = 32;
+    private static readonly Lazy<WinTrustHelperApi?> WinTrustHelpers =
+        new(LoadWinTrustHelpers, LazyThreadSafetyMode.ExecutionAndPublication);
 
     public Task<PackageSignatureVerificationResult> VerifyAsync(
         PackageSignatureVerificationRequest request,
@@ -417,15 +419,34 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         if (stateData == IntPtr.Zero)
             return null;
 
-        var providerData = WTHelperProvDataFromStateData(stateData);
+        var helpers = WinTrustHelpers.Value;
+        if (helpers is null)
+            return null;
+
+        var providerData = helpers.GetProviderData(stateData);
         if (providerData == IntPtr.Zero)
             return null;
 
-        var providerSigner = WTHelperGetProvSignerFromChain(providerData, 0, false, 0);
+        // Publisher policy is only implemented for one signer. Do not silently
+        // select signer zero when a PKCS#7 object exposes additional signers.
+        var providerDataPrefix = Marshal.PtrToStructure<CryptProviderDataPrefix>(providerData);
+        if (providerDataPrefix.Size < Marshal.SizeOf<CryptProviderDataPrefix>() ||
+            providerDataPrefix.SignerCount != 1 ||
+            providerDataPrefix.Signers == IntPtr.Zero)
+            return null;
+
+        var providerSigner = helpers.GetSignerFromChain(providerData, 0, false, 0);
         if (providerSigner == IntPtr.Zero)
             return null;
 
-        var providerCertificate = WTHelperGetProvCertFromChain(providerSigner, 0);
+        var signerPrefix = Marshal.PtrToStructure<CryptProviderSignerPrefix>(providerSigner);
+        if (signerPrefix.Size < Marshal.SizeOf<CryptProviderSignerPrefix>() ||
+            signerPrefix.CertificateChainCount == 0 ||
+            signerPrefix.Error != 0 ||
+            signerPrefix.ChainContext == IntPtr.Zero)
+            return null;
+
+        var providerCertificate = helpers.GetCertFromChain(providerSigner, 0);
         if (providerCertificate == IntPtr.Zero)
             return null;
 
@@ -459,10 +480,96 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct CryptProviderDataPrefix
+    {
+        public uint Size;
+        public IntPtr WinTrustData;
+        public int FileOpened;
+        public IntPtr ParentWindow;
+        public IntPtr ActionId;
+        public IntPtr CryptProvider;
+        public uint Error;
+        public uint RegistrySecuritySettings;
+        public uint RegistryPolicySettings;
+        public IntPtr ProviderFunctions;
+        public uint TrustStepErrorCount;
+        public IntPtr TrustStepErrors;
+        public uint StoreCount;
+        public IntPtr Stores;
+        public uint Encoding;
+        public IntPtr Message;
+        public uint SignerCount;
+        public IntPtr Signers;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CryptProviderSignerPrefix
+    {
+        public uint Size;
+        public uint VerifyAsOfLow;
+        public uint VerifyAsOfHigh;
+        public uint CertificateChainCount;
+        public IntPtr Certificates;
+        public uint SignerType;
+        public IntPtr SignerInfo;
+        public uint Error;
+        public uint CounterSignerCount;
+        public IntPtr CounterSigners;
+        public IntPtr ChainContext;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct CryptProviderCertPrefix
     {
         public uint Size;
         public IntPtr CertificateContext;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate IntPtr GetProviderDataDelegate(IntPtr stateData);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate IntPtr GetProviderSignerDelegate(
+        IntPtr providerData, uint signerIndex,
+        [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate IntPtr GetProviderCertificateDelegate(IntPtr providerSigner, uint certificateIndex);
+
+    private sealed class WinTrustHelperApi(
+        IntPtr libraryHandle,
+        GetProviderDataDelegate getProviderData,
+        GetProviderSignerDelegate getProviderSigner,
+        GetProviderCertificateDelegate getProviderCertificate)
+    {
+        // Keep the native module loaded for the lifetime of the delegates.
+        private readonly IntPtr _libraryHandle = libraryHandle;
+        public IntPtr GetProviderData(IntPtr stateData) => getProviderData(stateData);
+        public IntPtr GetSignerFromChain(IntPtr providerData, uint index, bool counterSigner, uint counterIndex) =>
+            getProviderSigner(providerData, index, counterSigner, counterIndex);
+        public IntPtr GetCertFromChain(IntPtr providerSigner, uint index) =>
+            getProviderCertificate(providerSigner, index);
+    }
+
+    private static WinTrustHelperApi? LoadWinTrustHelpers()
+    {
+        if (!OperatingSystem.IsWindows() || !NativeLibrary.TryLoad("wintrust.dll", out var library))
+            return null;
+        try
+        {
+            var getProviderData = Marshal.GetDelegateForFunctionPointer<GetProviderDataDelegate>(
+                NativeLibrary.GetExport(library, "WTHelperProvDataFromStateData"));
+            var getProviderSigner = Marshal.GetDelegateForFunctionPointer<GetProviderSignerDelegate>(
+                NativeLibrary.GetExport(library, "WTHelperGetProvSignerFromChain"));
+            var getProviderCertificate = Marshal.GetDelegateForFunctionPointer<GetProviderCertificateDelegate>(
+                NativeLibrary.GetExport(library, "WTHelperGetProvCertFromChain"));
+            return new WinTrustHelperApi(library, getProviderData, getProviderSigner, getProviderCertificate);
+        }
+        catch (Exception exception) when (exception is EntryPointNotFoundException or ArgumentException or BadImageFormatException)
+        {
+            NativeLibrary.Free(library);
+            return null;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -538,16 +645,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         public uint VerifiedSignatureIndex;
         public IntPtr CryptoPolicy;
     }
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperGetProvSignerFromChain(
-        IntPtr providerData, uint signerIndex, [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr providerSigner, uint certificateIndex);
 
     [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
