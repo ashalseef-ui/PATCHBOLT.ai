@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace PatchBolt.Application;
 
-public sealed record PackageApplicabilityEvidenceRequest(string PackageSha256, string UpdateIdentity);
+public sealed record PackageApplicabilityEvidenceRequest(
+    string PackageSha256, string UpdateIdentity, EndpointApplicabilityProfile Endpoint);
 
 /// <summary>
 /// Detached signed evidence. Payload is the exact UTF-8 byte sequence signed by the source.
@@ -67,7 +68,8 @@ public interface IPackageApplicabilityEvidenceStore
         CancellationToken cancellationToken);
 
     Task<PersistedSignedApplicabilityEvidence?> GetLatestAsync(
-        string packageSha256, string updateIdentity, CancellationToken cancellationToken);
+        string packageSha256, string updateIdentity, EndpointApplicabilityProfile endpoint,
+        CancellationToken cancellationToken);
 }
 
 public sealed record PackageApplicabilityEvidenceValidation(
