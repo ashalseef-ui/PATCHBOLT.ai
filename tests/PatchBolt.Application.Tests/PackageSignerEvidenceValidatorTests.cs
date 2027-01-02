@@ -52,9 +52,11 @@ public sealed class PackageSignerEvidenceValidatorTests
         var fixture = await CreateVerifiedFixtureAsync();
         try
         {
+            var changedSigner = new string('C', 64);
             var differentSigner = fixture.VerifiedResult with
             {
-                SignerThumbprintSha256 = new string('C', 64)
+                SignerThumbprintSha256 = changedSigner,
+                SignerCertificateChainJson = ChainJson(changedSigner)
             };
             var validator = new SqlitePackageSignerEvidenceValidator(
                 fixture.Database, fixture.PackageDirectory, fixture.Packages,
@@ -64,6 +66,35 @@ public sealed class PackageSignerEvidenceValidatorTests
 
             Assert.False(result.Accepted);
             Assert.Equal("PersistedSignerEvidenceMismatch", result.Code);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
+
+    [Fact]
+    public async Task Freshly_verified_different_certificate_chain_is_rejected()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            var changedChain = System.Text.Json.JsonSerializer.Serialize(new[]
+            {
+                new { CertificateSha256 = fixture.SignerSha256 },
+                new { CertificateSha256 = new string('C', 64) }
+            });
+            var differentChain = fixture.VerifiedResult with
+            {
+                SignerCertificateChainJson = changedChain
+            };
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(differentChain), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
+
+            var result = await validator.ValidateAsync(
+                fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
+
+            Assert.False(result.Accepted);
+            Assert.Equal("PersistedSignerCertificateEvidenceMismatch", result.Code);
         }
         finally { DeleteDirectory(fixture.Root); }
     }
