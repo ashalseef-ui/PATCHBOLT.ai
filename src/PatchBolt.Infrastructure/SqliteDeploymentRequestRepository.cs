@@ -51,7 +51,8 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             package.Transaction = transaction;
             package.CommandText = """
                 SELECT signature_status, os_trust_valid, artifact_bytes_unchanged,
-                       publisher_policy_accepted, signature_checked_utc, signer_thumbprint
+                       publisher_policy_accepted, signature_checked_utc, signer_thumbprint,
+                       sha256, size_bytes, package_extension, file_name
                 FROM package_artifacts WHERE id = $id;
                 """;
             package.Parameters.AddWithValue("$id", input.PackageArtifactId);
