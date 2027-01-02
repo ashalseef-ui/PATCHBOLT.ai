@@ -39,7 +39,14 @@ builder.Services.AddSingleton<IPackageSignatureVerificationService>(sp =>
         sp.GetRequiredService<IPublisherAllowlistRepository>()));
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
-builder.Services.AddSingleton<IDeploymentRequestRepository>(_ => new SqliteDeploymentRequestRepository(databasePath));
+builder.Services.AddSingleton<IPackageSignerEvidenceValidator>(sp =>
+    new SqlitePackageSignerEvidenceValidator(databasePath, packageDirectory,
+        sp.GetRequiredService<IPackageArtifactRepository>(),
+        sp.GetRequiredService<IPackageSignatureVerifier>(),
+        sp.GetRequiredService<IPublisherAllowlistRepository>()));
+builder.Services.AddSingleton<IDeploymentRequestRepository>(sp =>
+    new SqliteDeploymentRequestRepository(databasePath,
+        sp.GetRequiredService<IPackageSignerEvidenceValidator>()));
 builder.Services.AddSingleton(_ => new SqliteDeploymentRequestReviewRepository(databasePath));
 builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
     new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
