@@ -69,6 +69,29 @@ public sealed class PackageSignerEvidenceValidatorTests
     }
 
     [Fact]
+    public async Task Fresh_windows_trust_result_must_match_authenticated_persisted_evidence()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            var changedTrustResult = fixture.VerifiedResult with
+            {
+                WindowsTrustResult = "DifferentTrustProviderResult"
+            };
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(changedTrustResult), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
+
+            var result = await validator.ValidateAsync(
+                fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
+
+            Assert.False(result.Accepted);
+            Assert.Equal("PersistedSignerCertificateEvidenceMismatch", result.Code);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
+    [Fact]
     public async Task Revoked_publisher_is_rejected_during_fresh_revalidation()
     {
         var fixture = await CreateVerifiedFixtureAsync();
