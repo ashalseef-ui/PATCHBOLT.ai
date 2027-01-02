@@ -190,7 +190,7 @@ public sealed class PackageApplicabilityEvidenceTests
         {
             var store = new SqlitePackageApplicabilityEvidenceStore(path, Enumerable.Repeat((byte)0x3C, 32).ToArray());
             var first = Sign(key);
-            var second = Sign(key, product: "Windows 10", evidenceId: Guid.NewGuid().ToString("N"),
+            var second = Sign(key, maxBuild: 26000, evidenceId: Guid.NewGuid().ToString("N"),
                 retrieved: Now.AddMinutes(-5), expires: Now.AddHours(2));
             var v1 = PackageApplicabilityEvidenceValidator.Validate(first.Signed, first.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
             var v2 = PackageApplicabilityEvidenceValidator.Validate(second.Signed, second.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
@@ -198,6 +198,30 @@ public sealed class PackageApplicabilityEvidenceTests
             await store.AppendAsync(second.Document, second.Signed, v2.PayloadSha256!, CancellationToken.None);
             await Assert.ThrowsAsync<InvalidDataException>(() =>
                 store.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None));
+        }
+        finally { DeleteDatabase(path); }
+    }
+
+    [Fact]
+    public async Task Different_endpoint_profiles_keep_separate_signed_applicability_records()
+    {
+        var path = NewDatabasePath();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        try
+        {
+            var store = new SqlitePackageApplicabilityEvidenceStore(path, Enumerable.Repeat((byte)0x6C, 32).ToArray());
+            var windows11 = Sign(key);
+            var windows10 = Sign(key, product: "Windows 10", evidenceId: Guid.NewGuid().ToString("N"),
+                retrieved: Now.AddMinutes(-5), expires: Now.AddHours(2));
+            var v1 = PackageApplicabilityEvidenceValidator.Validate(windows11.Signed, windows11.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
+            var v2 = PackageApplicabilityEvidenceValidator.Validate(windows10.Signed, windows10.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
+            await store.AppendAsync(windows11.Document, windows11.Signed, v1.PayloadSha256!, CancellationToken.None);
+            await store.AppendAsync(windows10.Document, windows10.Signed, v2.PayloadSha256!, CancellationToken.None);
+            Assert.Equal(windows11.Document.EvidenceId,
+                (await store.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None))!.EvidenceId);
+            Assert.Equal(windows10.Document.EvidenceId,
+                (await store.GetLatestAsync(Hash, Update, Endpoint with { WindowsProduct = "Windows 10" },
+                    CancellationToken.None))!.EvidenceId);
         }
         finally { DeleteDatabase(path); }
     }
@@ -211,7 +235,7 @@ public sealed class PackageApplicabilityEvidenceTests
         {
             var store = new SqlitePackageApplicabilityEvidenceStore(path, Enumerable.Repeat((byte)0x4D, 32).ToArray());
             var first = Sign(key);
-            var second = Sign(key, product: "Windows 10", evidenceId: Guid.NewGuid().ToString("N"),
+            var second = Sign(key, maxBuild: 26000, evidenceId: Guid.NewGuid().ToString("N"),
                 retrieved: Now.AddMinutes(-5), expires: Now.AddHours(2),
                 supersedesEvidenceId: first.Document.EvidenceId);
             var v1 = PackageApplicabilityEvidenceValidator.Validate(first.Signed, first.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
