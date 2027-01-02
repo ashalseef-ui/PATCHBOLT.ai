@@ -392,6 +392,11 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         PackageSignerEvidenceValidationResult evidence,
         CancellationToken cancellationToken)
     {
+        var approvalCheckUtc = DateTimeOffset.UtcNow;
+        if (approvalCheckUtc - evidence.CheckedUtc > TimeSpan.FromMinutes(2) ||
+            evidence.CheckedUtc > approvalCheckUtc.AddMinutes(2))
+            throw new InvalidOperationException("Approval is blocked because the signer verification evidence is stale.");
+
         if (_packageDirectory is null ||
             string.IsNullOrWhiteSpace(evidence.ArtifactSha256) ||
             evidence.ArtifactSizeBytes is null or <= 0 ||
