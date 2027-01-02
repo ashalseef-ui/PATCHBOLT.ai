@@ -653,7 +653,7 @@ async function load() {
     byId('preview-discovery').hidden = !currentSession.canOperate;
     byId('import-selected').hidden = !currentSession.canOperate;
     byId('audit-nav').hidden = !currentSession.isAdministrator;
-    byId('deployment-nav').hidden = !currentSession.canApprove && !currentSession.canOperate;
+    byId('deployment-nav').hidden = !currentSession.canApprove && !currentSession.canOperate && !currentSession.isAdministrator;
     byId('deployment-request-form').hidden = !currentSession.canOperate;
     byId('deployment').hidden = !currentSession.canApprove;
     byId('deployment-review-form').hidden = !currentSession.isAdministrator;
@@ -668,7 +668,7 @@ async function load() {
     byId('packages').hidden = !currentSession.canOperate;
     byId('jobs').hidden = !currentSession.canOperate;
     byId('audit').hidden = !currentSession.isAdministrator;
-    if (currentSession.canApprove) await loadDeploymentRequests();
+    if (currentSession.canApprove || currentSession.isAdministrator) await loadDeploymentRequests();
     if (currentSession.isAdministrator) await loadSavedViews();
     if (currentSession.isAdministrator) await loadAudit();
     if (currentSession.canOperate) await loadJobs();
@@ -1016,7 +1016,7 @@ async function submitDeploymentRequest(event) {
       ' · ' + (request.blockers?.length || 0) + ' blocker(s). ' +
       (request.blockers || []).join('; ') +
       ' · No installer was executed and no endpoint was contacted.';
-    if (currentSession?.canApprove) await loadDeploymentRequests();
+    if (currentSession?.canApprove || currentSession?.isAdministrator) await loadDeploymentRequests();
   } catch (error) {
     byId('deployment-message').textContent = error.message;
   } finally {
@@ -1046,7 +1046,7 @@ async function rejectDeploymentRequest(requestId) {
   } catch (error) { byId('deployment-message').textContent = error.message; }
 }
 async function loadDeploymentRequests() {
-  if (!currentSession?.canApprove) return;
+  if (!currentSession?.canApprove && !currentSession?.isAdministrator) return;
   const message = byId('deployment-message');
   message.textContent = 'Loading deployment requests…';
   try {
