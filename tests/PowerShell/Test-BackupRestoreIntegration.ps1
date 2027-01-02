@@ -187,6 +187,14 @@ try {
         & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
     } catch { $rollbackMismatchError = $_.Exception.Message }
     $global:PBIntegrationRobocopyMode = ''
+    $latestRollback = Get-ChildItem -LiteralPath $rollbackRoot -Directory -Force |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $rollbackFileContent = if ($latestRollback) {
+        Get-Content -LiteralPath (Join-Path $latestRollback.FullName 'nested\data.txt') -Raw
+    } else { '<missing>' }
+    Write-Host "Rollback mismatch failure: $rollbackMismatchError"
+    Write-Host "Rollback mismatch fixture content: $rollbackFileContent"
+    Assert-True ($rollbackFileContent -eq 'corrupt-rollback-copy') 'Fault injection must corrupt the rollback copy, not live data.'
     Assert-True ($rollbackMismatchError -like '*Pre-restore rollback copy file content differs from source*') "A rollback hash mismatch must be detected before the destructive mirror. Actual error: $rollbackMismatchError"
     Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Rollback inventory mismatch must restore the original running pool state.'
     Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'must-survive-reparse-insertion') 'Rollback mismatch must not alter live data.'
