@@ -35,7 +35,7 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.GetFullPath(databasePath),
-            Mode = SqliteOpenMode.ReadOnly,
+            Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared,
             ForeignKeys = true,
             DefaultTimeout = 10
@@ -51,14 +51,7 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             throw new ArgumentException("A valid authenticated actor identity is required.", nameof(actor));
 
         var result = await ValidateCoreAsync(artifactId, cancellationToken);
-        await using var auditConnection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = new SqliteConnectionStringBuilder(_connectionString).DataSource,
-            Mode = SqliteOpenMode.ReadWrite,
-            Cache = SqliteCacheMode.Shared,
-            ForeignKeys = true,
-            DefaultTimeout = 10
-        }.ToString());
+        await using var auditConnection = new SqliteConnection(_connectionString);
         await auditConnection.OpenAsync(cancellationToken);
         await using var auditTransaction = auditConnection.BeginTransaction(deferred: false);
         await SqliteAuditTransactionWriter.InsertAsync(
