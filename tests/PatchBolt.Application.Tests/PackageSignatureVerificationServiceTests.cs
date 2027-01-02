@@ -186,7 +186,7 @@ public sealed class PackageSignatureVerificationServiceTests
     }
 
     [Fact]
-    public async Task Revoked_publisher_between_policy_read_and_persistence_cannot_verify_package()
+    public async Task Revoked_publisher_between_policy_read_and_persistence_is_rejected()
     {
         var root = Path.Combine(Path.GetTempPath(), "patchbolt-signature-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -209,13 +209,15 @@ public sealed class PackageSignatureVerificationServiceTests
                 new string('F', 40), signer, DateTimeOffset.UtcNow, true,
                 "CN=Trusted Issuing CA", "01AB23CD",
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-                "CatalogAuthenticode", 0));
+                "CatalogAuthenticode", 0,
+                SignerCertificateChainJson: "[{\"CertificateSha256\":\"" + signer + "\"}]",
+                SignerChainStatusJson: "[]",
+                SignerCertificateChainTrusted: true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, racingAllowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                service.VerifyAsync(artifact.Id, @"DOMAIN\\administrator", CancellationToken.None));
-
+            var outcome = await service.VerifyAsync(artifact.Id, @"DOMAIN\\administrator", CancellationToken.None);
+            Assert.Equal("Rejected", outcome.SignatureStatus);
             Assert.NotEqual("Verified", (await packages.GetAsync(artifact.Id, CancellationToken.None))!.SignatureStatus);
         }
         finally { DeleteDirectory(root); }
