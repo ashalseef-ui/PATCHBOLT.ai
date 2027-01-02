@@ -41,7 +41,7 @@ function Assert-NoReparsePoints {
     if (($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
         throw "Directory root is a reparse point: $($rootItem.FullName)"
     }
-    $reparsePoint = Get-ChildItem -LiteralPath $Directory -Force -Recurse |
+    $reparsePoint = Get-ChildItem -LiteralPath $Directory -Force -Recurse -ErrorAction Stop |
         Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 } |
         Select-Object -First 1
     if ($null -ne $reparsePoint) { throw "Directory contains a reparse point: $($reparsePoint.FullName)" }

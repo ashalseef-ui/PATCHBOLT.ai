@@ -4,189 +4,126 @@ param(
     [Parameter(Mandatory)] [string] $BackupDirectory,
     [Parameter(Mandatory)] [string] $DataDirectory,
     [Parameter(Mandatory)] [string] $RollbackRoot,
+    [ValidateRange(1,600)] [int] $IisTransitionTimeoutSeconds = 120,
     [Parameter(Mandatory)] [switch] $ConfirmRestore
 )
-
 $ErrorActionPreference = 'Stop'
-if (-not $ConfirmRestore) {
-    throw 'Restore is destructive. Re-run with -ConfirmRestore after reviewing the backup and target paths.'
-}
-Import-Module WebAdministration
-
-
-Import-Module (Join-Path $PSScriptRoot 'PatchBolt.PathSafety.psm1')
+if (-not $ConfirmRestore) { throw 'Restore is destructive. Re-run with -ConfirmRestore after reviewing the backup and target paths.' }
+Import-Module WebAdministration -Global -ErrorAction Stop
+Import-Module (Join-Path $PSScriptRoot 'PatchBolt.PathSafety.psm1') -Force -ErrorAction Stop
+Import-Module (Join-Path $PSScriptRoot 'PatchBolt.BackupIntegrity.psm1') -Force -ErrorAction Stop
 
 $backup = [IO.Path]::GetFullPath($BackupDirectory)
 $data = [IO.Path]::GetFullPath($DataDirectory)
 $rollbackRoot = [IO.Path]::GetFullPath($RollbackRoot)
 $manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
 Assert-NoReparsePointPath -Path $backup
+Assert-NoReparsePoints -Directory $backup
 Assert-NoReparsePointPath -Path $data
 Assert-NoReparsePointPath -Path $rollbackRoot
-# Validate the complete backup tree before opening its manifest; the manifest itself
-# must not be a link, and no nested link may redirect a later read or restore copy.
-Assert-NoReparsePoints -Directory $backup
-if (Test-Path -LiteralPath $data -PathType Container) {
-    # Robocopy /MIR must not operate through pre-existing destination junctions.
-    Assert-NoReparsePoints -Directory $data
+if (Test-Path -LiteralPath $data -PathType Container) { Assert-NoReparsePoints -Directory $data }
+if (Test-PathOverlap -First $rollbackRoot -Second $data) { throw 'Rollback root and live data directory must not contain one another.' }
+if (Test-PathOverlap -First $backup -Second $data) { throw 'Backup source and live data directory must be separate.' }
+if (Test-PathOverlap -First $rollbackRoot -Second $backup) { throw 'Rollback root and backup source must be separate.' }
+if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw 'Backup manifest is missing.' }
+
+$manifestResult = 'Failed'; $permissionResult = 'NotStarted'; $outcome = 'Failed'; $failureReason = $null
+$manifest = $null; $backupId = 'Unknown'; $auditPath = Join-Path (Split-Path -Parent $backup) '.patchbolt-recovery-audit.jsonl'
+try {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $backupId = [string]$manifest.BackupId
+    Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes | Out-Null
+    $manifestResult = 'Verified'
+} catch {
+    $failureReason = $_.Exception.Message
+    $auditFailure = $null
+    try { Write-PBAuditEvent -AuditPath $auditPath -Operation 'Restore' -BackupId $backupId -Source $backup -Destination $data -ManifestResult $manifestResult -PermissionResult $permissionResult -Outcome 'Failed' -FailureReason $failureReason }
+    catch { $auditFailure = $_.Exception.Message }
+    if ($auditFailure) { throw "Backup rejected before application modification: $failureReason. Mandatory audit write also failed: $auditFailure" }
+    throw "Backup rejected before application modification: $failureReason"
 }
 
-if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
-    throw 'Backup manifest is missing.'
-}
-if (Test-PathOverlap -First $rollbackRoot -Second $data) {
-    throw 'Rollback root and live data directory must not contain one another.'
-}
-if (Test-PathOverlap -First $backup -Second $data) {
-    throw 'Backup source and live data directory must be separate and must not contain one another.'
-}
-if (Test-PathOverlap -First $rollbackRoot -Second $backup) {
-    throw 'Rollback root and backup source must be separate and must not contain one another.'
-}
-
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-if ($manifest.FormatVersion -ne 1 -or $null -eq $manifest.Files) {
-    throw 'Unsupported or invalid backup manifest.'
-}
-# PowerShell may unwrap a one-element JSON array during assignment. Normalize it
-# explicitly so a valid backup containing exactly one file is still accepted.
-$manifestFiles = @($manifest.Files)
-if ($manifestFiles.Count -eq 0) {
-    throw 'Backup manifest contains no data files.'
-}
-$backupPrefix = $backup.TrimEnd('\') + '\'
-$manifestPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($entry in $manifestFiles) {
-    if ([string]::IsNullOrWhiteSpace($entry.Path) -or [IO.Path]::IsPathRooted($entry.Path) -or
-        $entry.Path.Contains(':') -or $entry.Path.Contains([char]0) -or
-        @($entry.Path -split '[\\/]') -contains '..' -or
-        @($entry.Path -split '[\\/]') -contains '.') {
-        throw 'Backup manifest contains an invalid relative path.'
-    }
-    $source = [IO.Path]::GetFullPath((Join-Path $backup $entry.Path))
-    if (-not $source.StartsWith($backupPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'Backup manifest contains a path outside the backup directory.'
-    }
-    if (-not $manifestPaths.Add($entry.Path)) {
-        throw 'Backup manifest contains duplicate file paths.'
-    }
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-        throw "Backup file is missing: $($entry.Path)"
-    }
-    $file = Get-Item -LiteralPath $source -Force
-    if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "Backup file is a reparse point: $($entry.Path)"
-    }
-    if ($file.Length -ne [long]$entry.Length) {
-        throw "Backup file size mismatch: $($entry.Path)"
-    }
-    $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
-    if ($hash -ne $entry.Sha256) {
-        throw "Backup SHA-256 mismatch: $($entry.Path)"
-    }
-}
-
-# Robocopy /MIR must never copy files that were not covered by the backup manifest.
-$actualFiles = @(Get-ChildItem -LiteralPath $backup -File -Recurse -Force |
-    Where-Object { $_.FullName -ne $manifestPath })
-if ($actualFiles.Count -ne $manifestPaths.Count) {
-    throw 'Backup contains files that do not exactly match its manifest.'
-}
-foreach ($actual in $actualFiles) {
-    if (($actual.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "Backup contains a reparse-point file: $($actual.FullName)"
-    }
-    $relative = $actual.FullName.Substring($backupPrefix.Length)
-    if (-not $manifestPaths.Contains($relative)) {
-        throw "Backup contains an unmanifested file: $relative"
-    }
-}
-$backupDirectories = @(Get-ChildItem -LiteralPath $backup -Directory -Recurse -Force)
-if ($backupDirectories | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 }) {
-    throw 'Backup contains a reparse-point directory.'
-}
-
-New-Item -ItemType Directory -Path $rollbackRoot -Force | Out-Null
+if (-not (Test-Path -LiteralPath $rollbackRoot -PathType Container)) { New-Item -ItemType Directory -Path $rollbackRoot -Force -ErrorAction Stop | Out-Null }
 Assert-NoReparsePointPath -Path $rollbackRoot
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$rollback = Join-Path $rollbackRoot "PatchBolt-before-restore-$stamp"
-if (Test-Path -LiteralPath $rollback) {
-    throw "Rollback destination already exists; retry after the current restore attempt or choose a new rollback root: $rollback"
-}
+$rollback = Join-Path $rollbackRoot ("PatchBolt-before-restore-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $rollback -ErrorAction Stop | Out-Null
-$poolStarted = $false
-$restoreSucceeded = $false
+$poolStarted = $false; $restoreSucceeded = $false; $restoreMutationStarted = $false
 try {
     $pool = Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop
     $poolStarted = $pool.Value -eq 'Started'
     if ($poolStarted) {
-        Stop-WebAppPool -Name $AppPoolName
-        $deadline = (Get-Date).AddMinutes(2)
-        do {
-            Start-Sleep -Seconds 2
-            $state = (Get-WebAppPoolState -Name $AppPoolName).Value
-        } while ($state -ne 'Stopped' -and (Get-Date) -lt $deadline)
-        if ($state -ne 'Stopped') { throw "IIS application pool '$AppPoolName' did not stop." }
+        Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped -TimeoutSeconds $IisTransitionTimeoutSeconds
     }
-
     if (Test-Path -LiteralPath $data -PathType Container) {
         & robocopy.exe $data $rollback /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
-        if ($LASTEXITCODE -ge 4) { throw "Pre-restore rollback copy reported mismatched files or failed with exit code $LASTEXITCODE. Restore is stopped." }
+        $rollbackCode = $LASTEXITCODE
+        if ($rollbackCode -ge 4) { throw "Pre-restore rollback copy failed or reported mismatches (exit code $rollbackCode)." }
+        $liveInventory = Get-PBTreeInventory -Root $data
+        $rollbackInventory = Get-PBTreeInventory -Root $rollback
+        Assert-PBTreeInventoriesEqual -Expected $liveInventory -Actual $rollbackInventory -Context 'Pre-restore rollback copy' | Out-Null
     }
 
-    New-Item -ItemType Directory -Path $data -Force | Out-Null
+    # Revalidate the backup and live tree after rollback copying and immediately
+    # before the destructive mirror. This catches reparse points or content
+    # changes introduced after the initial preflight while IIS was stopping.
+    Assert-NoReparsePointPath -Path $backup
+    Assert-NoReparsePoints -Directory $backup
+    Assert-PBManifestMatchesTree -Root $backup -Manifest $manifest -VerifyHashes | Out-Null
     Assert-NoReparsePointPath -Path $data
-    & robocopy.exe $backup $data /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
-    if ($LASTEXITCODE -ge 4) { throw "Restore copy reported mismatched files or failed with exit code $LASTEXITCODE. Previous data copy: $rollback" }
-    Remove-Item -LiteralPath (Join-Path $data '.patchbolt-backup-manifest.json') -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $data -PathType Container) { Assert-NoReparsePoints -Directory $data }
 
-    $dataPrefix = $data.TrimEnd('\') + '\'
-    foreach ($entry in $manifestFiles) {
-        $target = [IO.Path]::GetFullPath((Join-Path $data $entry.Path))
-        if (-not $target.StartsWith($dataPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-            throw 'Restore target path escaped the configured data directory.'
-        }
-        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) {
-            throw "Restored file is missing: $($entry.Path)"
-        }
-        $file = Get-Item -LiteralPath $target
-        if ($file.Length -ne [long]$entry.Length -or
-            (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $entry.Sha256) {
-            throw "Restored file verification failed: $($entry.Path)"
-        }
-    }
-    $restoredFiles = @(Get-ChildItem -LiteralPath $data -File -Recurse -Force)
-    if ($restoredFiles.Count -ne $manifestPaths.Count) {
-        throw 'Restored data contains files that do not exactly match the backup manifest.'
-    }
-    foreach ($restored in $restoredFiles) {
-        if (($restored.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw "Restored data contains a reparse-point file: $($restored.FullName)"
-        }
-        $relative = $restored.FullName.Substring($dataPrefix.Length)
-        if (-not $manifestPaths.Contains($relative)) {
-            throw "Restored data contains an unmanifested file: $relative"
-        }
-    }
-    $restoredDirectories = @(Get-ChildItem -LiteralPath $data -Directory -Recurse -Force)
-    if ($restoredDirectories | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 }) {
-        throw 'Restored data contains a reparse-point directory.'
-    }
+    $restoreMutationStarted = $true
+    New-Item -ItemType Directory -Path $data -Force -ErrorAction Stop | Out-Null
+    Assert-NoReparsePointPath -Path $data
+    & robocopy.exe $backup $data /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP /XF '.patchbolt-backup-manifest.json'
+    $restoreCode = $LASTEXITCODE
+    if ($restoreCode -ge 4) { throw "Restore copy failed or reported mismatches (exit code $restoreCode). Pre-restore copy: $rollback" }
+    $targetManifest = Join-Path $data '.patchbolt-backup-manifest.json'
+    if (Test-Path -LiteralPath $targetManifest) { Remove-Item -LiteralPath $targetManifest -Force -ErrorAction Stop }
 
+    Set-PBSecurityDescriptors -Root $data -Descriptors @($manifest.SecurityDescriptors)
+    $permissionResult = 'Restored'
+    $restoredInventory = Get-PBTreeInventory -Root $data
+    if ($restoredInventory.Files.Count -ne @($manifest.Files).Count -or $restoredInventory.Directories.Count -ne @($manifest.Directories).Count) {
+        throw 'Restored file or directory count differs from the verified manifest.'
+    }
+    $expected = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in @($manifest.Files)) { $expected.Add($entry.Path, $entry) }
+    foreach ($file in $restoredInventory.Files) {
+        if (-not $expected.ContainsKey($file.Path)) { throw "Unexpected restored file: $($file.Path)" }
+        $entry = $expected[$file.Path]
+        if ($file.Length -ne [long]$entry.Length -or $file.Sha256 -ne $entry.Sha256) { throw "Restored file verification failed: $($file.Path)" }
+    }
+    foreach ($dir in @($manifest.Directories)) {
+        if (-not ($restoredInventory.Directories | Where-Object { $_.Path -ieq $dir.Path })) { throw "Restored directory is missing: $($dir.Path)" }
+    }
     $restoreSucceeded = $true
-    Write-Output "Restore and SHA-256 verification completed. Pre-restore copy: $rollback"
+    $outcome = 'Succeeded'
+}
+catch {
+    $failureReason = $_.Exception.Message
+    throw
 }
 finally {
-    if ($poolStarted -and $restoreSucceeded) {
-        Start-WebAppPool -Name $AppPoolName
-        $deadline = (Get-Date).AddMinutes(2)
-        do {
-            Start-Sleep -Seconds 2
-            $state = (Get-WebAppPoolState -Name $AppPoolName).Value
-        } while ($state -ne 'Started' -and (Get-Date) -lt $deadline)
-        if ($state -ne 'Started') { throw "IIS application pool '$AppPoolName' did not restart." }
+    if ($poolStarted -and ($restoreSucceeded -or -not $restoreMutationStarted)) {
+        # If no destructive mirror began, recover the original running state even
+        # when stopping IIS or creating the rollback copy failed.
+        try {
+            Set-PBAppPoolState -Name $AppPoolName -DesiredState Started -TimeoutSeconds $IisTransitionTimeoutSeconds
+        } catch { $outcome = 'Failed'; $failureReason = if ($failureReason) { "$failureReason; IIS restart: $($_.Exception.Message)" } else { "IIS restart: $($_.Exception.Message)" } }
+    } elseif ($poolStarted) {
+        Write-Warning "Restore failed after live-data modification began. IIS application pool '$AppPoolName' is intentionally left stopped. Preserve rollback copy: $rollback"
     }
-    elseif ($poolStarted) {
-        Write-Warning "Restore failed. IIS application pool '$AppPoolName' is intentionally left stopped. Review the error and pre-restore copy before recovery."
+    try { Write-PBAuditEvent -AuditPath $auditPath -Operation 'Restore' -BackupId $backupId -Source $backup -Destination $data -ManifestResult $manifestResult -PermissionResult $permissionResult -Outcome $outcome -FailureReason $failureReason }
+    catch {
+        $outcome = 'Failed'
+        $failureReason = "Mandatory audit write failed: $($_.Exception.Message)"
+        if ($poolStarted -and $restoreSucceeded) {
+            try {
+                Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped -TimeoutSeconds $IisTransitionTimeoutSeconds
+            } catch { $failureReason += "; failed to stop IIS after audit failure: $($_.Exception.Message)" }
+        }
     }
 }
+if ($outcome -ne 'Succeeded') { throw "Restore did not complete successfully. $failureReason. Pre-restore copy: $rollback" }
+Write-Output "Restore, SHA-256 inventory and ACL restoration completed. Pre-restore copy: $rollback"
