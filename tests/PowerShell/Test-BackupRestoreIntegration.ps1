@@ -73,14 +73,11 @@ function global:robocopy.exe {
     }
     & $global:PBRealRobocopyPath @copyArgs
     $nativeExit = $LASTEXITCODE
+    if (-not $isMirror) {
+        $global:PBIntegrationLastRollbackDestination = [string]$copyArgs[1]
+    }
     if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'RollbackCopyMismatch') {
-        # Resolve the current rollback directory from the test's isolated root
-        # rather than relying on native-command argument binding inside this
-        # PowerShell 5.1 function shim.
-        $rollbackDirectory = Get-ChildItem -LiteralPath $global:PBIntegrationRollbackRoot -Directory -Force |
-            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-        if ($null -eq $rollbackDirectory) { throw 'The restore did not create a rollback directory before copy verification.' }
-        $rollbackFile = Join-Path $rollbackDirectory.FullName 'nested\data.txt'
+        $rollbackFile = Join-Path $global:PBIntegrationLastRollbackDestination 'nested\data.txt'
         Set-Content -LiteralPath $rollbackFile -Value 'corrupt-rollback-copy' -NoNewline
     }
     if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'InjectBackupReparse') {
@@ -182,18 +179,19 @@ try {
     # A successful Robocopy exit is insufficient: independently detect rollback hash mismatch.
     $global:PBIntegrationRobocopyMode = 'RollbackCopyMismatch'
     $global:PBIntegrationRobocopyCallCount = 0
+    $global:PBIntegrationLastRollbackDestination = $null
     $rollbackMismatchError = $null
     try {
         & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
     } catch { $rollbackMismatchError = $_.Exception.Message }
     $global:PBIntegrationRobocopyMode = ''
-    $latestRollback = Get-ChildItem -LiteralPath $rollbackRoot -Directory -Force |
-        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-    $rollbackFileContent = if ($latestRollback) {
-        Get-Content -LiteralPath (Join-Path $latestRollback.FullName 'nested\data.txt') -Raw
+    $rollbackFileContent = if ($global:PBIntegrationLastRollbackDestination) {
+        Get-Content -LiteralPath (Join-Path $global:PBIntegrationLastRollbackDestination 'nested\data.txt') -Raw
     } else { '<missing>' }
     Write-Host "Rollback mismatch failure: $rollbackMismatchError"
+    Write-Host "Rollback mismatch destination: $global:PBIntegrationLastRollbackDestination"
     Write-Host "Rollback mismatch fixture content: $rollbackFileContent"
+    Assert-True ($global:PBIntegrationLastRollbackDestination -ne $source) 'Rollback copy destination must not be the live data directory.'
     Assert-True ($rollbackFileContent -eq 'corrupt-rollback-copy') 'Fault injection must corrupt the rollback copy, not live data.'
     Assert-True ($rollbackMismatchError -like '*Pre-restore rollback copy file content differs from source*') "A rollback hash mismatch must be detected before the destructive mirror. Actual error: $rollbackMismatchError"
     Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Rollback inventory mismatch must restore the original running pool state.'
