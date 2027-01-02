@@ -267,3 +267,13 @@ The latest inspected PR #18 source now implements an embedded Authenticode signe
 Catalog CAB/MSU binding remains explicitly disabled: the catalog verifier can establish Windows trust and inspect the catalog PKCS#7 signer, but returns `SignerIdentityBoundToVerifiedSignature = false` until controlled catalog-member-to-catalog-signature fixtures prove the association. Therefore CAB/MSU promotion remains fail-closed. Multi-signer and secondary embedded signature packages also remain fail-closed. PR #18 latest head `f6a0596e5c31d41f8ac6139ff14ad0b739494887` is under exact-head CI run #1220 (`53312055202`); no success is claimed until it completes. The latest commit bounds Windows SDK fixture tool and verifier execution timeouts.
 
 The remaining PR #18 gates are exact-head CI completion, controlled catalog fixtures and adversarial Windows package coverage, external production HMAC key provisioning/custody/rotation/recovery, supported Windows Server compatibility validation, and independent security review. Embedded single-signer binding implementation progress should not be generalized to catalog packages or treated as full production acceptance.
+
+
+### 10.10 Latest CI completion observations — 2027-01-02
+
+- PR #19 latest head `d6f5b9c18a42f5665065e06f0a0fbaa724cfec26`: exact-head run #1218 (`53311948291`) completed successfully. The log records 508/508 Application tests and 57/57 Web tests passing; PowerShell 5.1 compatibility, path safety, backup integrity, and backup/restore Windows integration script steps passed. This is CI evidence only; the Windows integration script uses a simulated WebAdministration module and is not a controlled IIS Server recovery drill.
+- PR #20 latest head `611da57e09b80196c48ff1c032d3bb3a5a295853`: exact-head run #1219 (`53311966970`) completed successfully, with 509/509 Application tests and 57/57 Web tests passing. However, code inspection still finds the v25 fixture branches shadowed by earlier pattern-matching branches. Therefore the green run does not yet demonstrate true v25 migration-state coverage; the correction requested in PR comment #8309282507 remains required.
+- PR #18 latest head `f6a0596e5c31d41f8ac6139ff14ad0b739494887`: exact-head run #1220 (`53312055202`) remains in progress; build has passed and the test step is running at this observation.
+- PR #17 register head `e55180322b5ac1740a760bb2b9c8e9d4764c67c4`: exact-head run #1222 (`53312155238`) is in progress. The previous #1176 success is for the preceding head and is not a substitute.
+
+No independent reviews were present for PR #19 or PR #20 at this observation. All affected PRs remain draft. Continue to require independent review, combined migration testing, and operational recovery evidence before acceptance.
