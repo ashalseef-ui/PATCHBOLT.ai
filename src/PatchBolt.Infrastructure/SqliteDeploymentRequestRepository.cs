@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PatchBolt.Application;
@@ -9,18 +10,29 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
 {
     private readonly string _connectionString;
     private readonly IPackageSignerEvidenceValidator? _signerEvidenceValidator;
+    private readonly string? _packageDirectory;
 
     public SqliteDeploymentRequestRepository(string databasePath)
-        : this(databasePath, null)
+        : this(databasePath, null, null)
     {
     }
 
     public SqliteDeploymentRequestRepository(
         string databasePath,
         IPackageSignerEvidenceValidator? signerEvidenceValidator)
+        : this(databasePath, signerEvidenceValidator, null)
+    {
+    }
+
+    public SqliteDeploymentRequestRepository(
+        string databasePath,
+        IPackageSignerEvidenceValidator? signerEvidenceValidator,
+        string? packageDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         _signerEvidenceValidator = signerEvidenceValidator;
+        _packageDirectory = string.IsNullOrWhiteSpace(packageDirectory)
+            ? null : Path.GetFullPath(packageDirectory);
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
@@ -316,6 +328,11 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             current.State != "PendingApproval")
             throw new InvalidOperationException("Approval is blocked because one or more required evidence gates are missing, or self-approval was attempted.");
 
+        // Hold a read-only, non-write-share file handle through the approval commit. This
+        // rechecks exact bytes and pins the artifact against replacement during the decision.
+        await using var artifactLease = await OpenVerifiedArtifactLeaseForApprovalAsync(
+            connection, transaction, packageArtifactId, signerEvidence, cancellationToken);
+
         var now = DateTimeOffset.UtcNow;
         await using var update = connection.CreateCommand();
         update.Transaction = transaction;
@@ -366,6 +383,103 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             "Deployment request rejected", $"Request {id}; reason: {reason.Trim()}.", now, cancellationToken, $"deployment-request:{id}");
         await transaction.CommitAsync(cancellationToken);
         return current with { State = "Rejected", ReviewedBy = actor.Trim(), ReviewedUtc = now, ReviewReason = reason.Trim() };
+    }
+
+    private async Task<FileStream> OpenVerifiedArtifactLeaseForApprovalAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string artifactId,
+        PackageSignerEvidenceValidationResult evidence,
+        CancellationToken cancellationToken)
+    {
+        if (_packageDirectory is null ||
+            string.IsNullOrWhiteSpace(evidence.ArtifactSha256) ||
+            evidence.ArtifactSizeBytes is null or <= 0 ||
+            string.IsNullOrWhiteSpace(evidence.SignerThumbprintSha256) ||
+            string.IsNullOrWhiteSpace(evidence.EvidenceDigestSha256))
+            throw new InvalidOperationException("Approval is blocked because the authoritative signer evidence snapshot is incomplete.");
+
+        string? storedRelativePath = null;
+        string? sha256 = null;
+        string? signerThumbprint = null;
+        string? evidenceDigest = null;
+        string? packageExtension = null;
+        long sizeBytes = 0;
+        string? signatureStatus = null;
+        bool trustValid = false;
+        bool bytesUnchanged = false;
+        bool publisherAccepted = false;
+        bool activePublisher = false;
+
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT pa.stored_relative_path, pa.sha256, pa.size_bytes, pa.package_extension,
+                       pa.signature_status, pa.signer_thumbprint, pa.os_trust_valid,
+                       pa.artifact_bytes_unchanged, pa.publisher_policy_accepted,
+                       se.evidence_digest_sha256,
+                       EXISTS (
+                           SELECT 1 FROM publisher_allowlist p
+                           WHERE p.revoked_utc IS NULL
+                             AND upper(p.thumbprint) = upper(pa.signer_thumbprint)
+                             AND instr(',' || lower(p.allowed_extensions) || ',',
+                                       ',' || lower(pa.package_extension) || ',') > 0
+                       )
+                FROM package_artifacts pa
+                LEFT JOIN package_signer_evidence se ON se.artifact_id = pa.id
+                WHERE pa.id = $id;
+                """;
+            command.Parameters.AddWithValue("$id", artifactId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+                throw new InvalidOperationException("Approval is blocked because the package artifact no longer exists.");
+            storedRelativePath = reader.GetString(0);
+            sha256 = reader.GetString(1);
+            sizeBytes = reader.GetInt64(2);
+            packageExtension = reader.GetString(3);
+            signatureStatus = reader.GetString(4);
+            signerThumbprint = reader.GetString(5);
+            trustValid = reader.GetInt32(6) == 1;
+            bytesUnchanged = reader.GetInt32(7) == 1;
+            publisherAccepted = reader.GetInt32(8) == 1;
+            evidenceDigest = reader.IsDBNull(9) ? null : reader.GetString(9);
+            activePublisher = reader.GetInt32(10) == 1;
+        }
+
+        if (!string.Equals(signatureStatus, "Verified", StringComparison.Ordinal) ||
+            !trustValid || !bytesUnchanged || !publisherAccepted || !activePublisher ||
+            !string.Equals(sha256, evidence.ArtifactSha256, StringComparison.OrdinalIgnoreCase) ||
+            sizeBytes != evidence.ArtifactSizeBytes ||
+            !string.Equals(signerThumbprint, evidence.SignerThumbprintSha256, StringComparison.Ordinal) ||
+            !string.Equals(evidenceDigest, evidence.EvidenceDigestSha256, StringComparison.Ordinal))
+            throw new InvalidOperationException("Approval is blocked because package trust, publisher policy or signer evidence changed after revalidation.");
+
+        var packagePath = Path.GetFullPath(Path.Combine(_packageDirectory, storedRelativePath!));
+        var relative = Path.GetRelativePath(_packageDirectory, packagePath);
+        if (Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+            throw new InvalidOperationException("Approval is blocked because the package path escapes the repository.");
+        PackageStoragePathGuard.EnsureNoReparsePointInPath(packagePath);
+
+        var lease = new FileStream(packagePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+            1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        try
+        {
+            if (lease.Length != sizeBytes)
+                throw new InvalidOperationException("Approval is blocked because the package size changed after signer revalidation.");
+            var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(lease, cancellationToken));
+            if (!string.Equals(actualHash, sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Approval is blocked because the package bytes changed after signer revalidation.");
+            lease.Position = 0;
+            return lease;
+        }
+        catch
+        {
+            await lease.DisposeAsync();
+            throw;
+        }
     }
 
     private async Task<string?> GetPackageArtifactIdAsync(string id, CancellationToken cancellationToken)
