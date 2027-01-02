@@ -178,3 +178,45 @@ This is a material mitigation, but not yet the full combined integration proof. 
 - No PR was merged, `main` was not changed, and no endpoint execution or deployment was authorized by this audit.
 
 **Recommendation remains: do not merge or deploy.** Finish the outstanding trust and operational gates, execute the combined migration-order tests on a coherent integration candidate, and retain independent review and recovery evidence.
+
+
+## 10. Addendum — live revalidation after subsequent agent commits (2027-01-02)
+
+This section supersedes earlier head and CI snapshots above where they differ. It does not close any independent-review, operational, or production gate.
+
+### 10.1 Current workstream evidence
+
+| Workstream | PR | Observed head | Exact-head CI | Current assessment |
+|---|---:|---|---|---|
+| PB-ASG-002 applicability | #13 | `92610ef22e12a704f5d464d1be941261a5d95551` | Run #1147 (`53308366345`) passed | Code and CI evidence present; authoritative trust provisioning, key lifecycle, remaining profile-change coverage and independent review remain open. |
+| PB-ASG-003 manual job management | #14 | `051ab250517f40c987c4fbafc4b7a7eddb848710` | Run #1061 (`53306637592`) passed | 577 tests passed; independent review remains outstanding. |
+| PB-ASG-001 signer evidence | #18 | `fa703ac9a20ec211d58c427f014d832c69260f73` | Run #1161 (`53308871628`) passed | Production verifier still does not establish exact signer-to-signature binding; promotion remains fail-closed. |
+| PB-REL-001 backup/restore | #19 | `6c2e2ecd730ec80bc6a758ddc57f0f9fc61b1041` | Run #1169 (`53309620941`) was in progress at this observation; earlier runs #1166 and #1167 were cancelled | A no-follow Windows handle-based audit appender has been added and documentation now states the parent-directory ACL trust boundary. Do not claim the new head is CI-green until run #1169 completes successfully. No real Windows Server/IIS recovery drill is evidenced. |
+| PB-JOB-001 migration reconciliation | #20 | `b17a6f76045bc716e84b77c7830c5969c75dbfcc` | Run #1163 (`53309371163`) passed | Adds idempotent reconciliation for both evidence schemas and signer HMAC columns, with partial-v24/v23 evidence-state regression cases. Independent review and coherent combined-branch validation remain required. |
+| PB-ARCH-001 integration register | #17 | `a0448638ba5d0f2dca76083f1bc143bd965bc58d` | Run #1162 (`53309304928`) passed | This PR remains a register only; it is not a combined integration candidate. |
+
+### 10.2 PR #19 audit append hardening
+
+The latest observed PR #19 implementation replaces path-based `AppendAllText` with a Windows native handle-based appender. It opens the final component with `FILE_FLAG_OPEN_REPARSE_POINT`, inspects attributes through the opened handle, rejects reparse points/directories, and writes and flushes through that same handle. This addresses the final-component check/open redirection race identified in review.
+
+The code and documentation retain an important boundary: the audit directory and its ancestors must be protected by restrictive ACLs against untrusted concurrent writers. The audit file is not tamper-proof, and the manifest is not authenticated against an attacker able to replace both backup contents and manifest. Review the final implementation and Windows tests independently; do not infer race-proof protection for parent-directory replacement or general log authenticity.
+
+### 10.3 PR #20 migration reconciliation
+
+PR #20 introduces a shared transactional reconciliation path that creates both evidence schemas idempotently, ensures signer HMAC columns exist, preserves existing evidence rows, and records migration 26. Its CI run #1163 passed on the observed head.
+
+This is a material response to the PR #13/#18 migration collision, but the isolated PR #20 tests are not yet proof that the exact PR #13, #18 and #20 code combined in one candidate works in both application orders against representative populated databases. Keep the migration integration blocker open until that combined test is run and independently reviewed. Do not treat PR #20 as an accepted migration merely because its own CI passes.
+
+### 10.4 Delivery decision
+
+- PR #13, #14, #18 and #20 have successful exact-head CI evidence at their observed heads.
+- PR #19's latest observed head has a new CI run in progress; cancelled earlier runs do not validate that head.
+- PR #18 remains production fail-closed pending supported exact signer-to-signature association and controlled Windows validation.
+- PR #13 remains blocked on authoritative trust provisioning and independent review.
+- PR #14 remains blocked on independent review.
+- PR #19 remains blocked on final-head CI, independent review and a controlled Windows Server/IIS recovery drill.
+- PR #20 remains blocked on independent review and combined migration validation.
+- No integrated candidate combining the workstreams has been built or tested in this observation.
+- No PR is merged, `main` is unchanged by this register update, and no endpoint execution or deployment is authorized.
+
+**Recommendation: do not merge or deploy.** Continue isolated work, validate the latest PR #19 head, perform combined migration testing, and obtain independent review and operational evidence before changing the readiness decision.
