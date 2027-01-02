@@ -33,7 +33,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 signerSha1, signerSha256, DateTimeOffset.UtcNow, true,
                 "CN=Trusted Issuing CA", "01AB23CD",
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-                "CatalogAuthenticode", 0, null, "[]", "[]", true));
+                "CatalogAuthenticode", 0, null, ChainJson(signerSha256), "[]", true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
@@ -84,7 +84,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 new string('A', 40), signer, DateTimeOffset.UtcNow,
                 false, "CN=Trusted Issuing CA", "01AB23CD",
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-                "CatalogAuthenticode", 0, null, "[]", "[]", true));
+                "CatalogAuthenticode", 0, null, ChainJson(signer), "[]", true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
@@ -121,7 +121,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 new string('A', 40), signer, DateTimeOffset.UtcNow, true,
                 "CN=Trusted Issuing CA", "01AB23CD",
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-                "CatalogAuthenticode", 0, "CatalogTrusted", "[]", "[]", true));
+                "CatalogAuthenticode", 0, "CatalogTrusted", ChainJson(signer), "[]", true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, allowlist);
 
@@ -193,7 +193,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 new string('C', 40), new string('D', 64), DateTimeOffset.UtcNow, true,
                 "CN=Trusted Issuing CA", "01AB23CD",
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-                "CatalogAuthenticode", 0));
+                "CatalogAuthenticode", 0, null, ChainJson(new string('D', 64)), "[]", true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
@@ -237,6 +237,9 @@ public sealed class PackageSignatureVerificationServiceTests
             PackageSignatureVerificationRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(result);
     }
+
+    private static string ChainJson(string signerSha256) =>
+        System.Text.Json.JsonSerializer.Serialize(new[] { new { CertificateSha256 = signerSha256 } });
 
     private static void DeleteDirectory(string path)
     {
