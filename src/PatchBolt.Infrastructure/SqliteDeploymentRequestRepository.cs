@@ -71,6 +71,7 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         await connection.OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
 
+        FileStream? packageLease = null;
         await using (var package = connection.CreateCommand())
         {
             package.Transaction = transaction;
@@ -117,6 +118,27 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                 throw new ArgumentException("The selected package artifact does not exist in the central package library.", nameof(input));
             }
         }
+
+        if (signerEvidence.Accepted)
+        {
+            try
+            {
+                packageLease = await OpenVerifiedArtifactLeaseForApprovalAsync(
+                    connection, transaction, input.PackageArtifactId, signerEvidence, cancellationToken);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                signerEvidence = signerEvidence with
+                {
+                    Accepted = false,
+                    Code = "SignerEvidenceChangedBeforeRequestPersistence",
+                    Message = "The package bytes, signer evidence or active publisher policy changed after revalidation."
+                };
+                blockers.Add("AuthoritativePackageSignerBindingUnavailable");
+                blockers.Add("PackageSignerEvidenceUnavailable:" + signerEvidence.Code);
+            }
+        }
+        await using var heldPackageLease = packageLease;
 
         var endpointEvidence = new List<string>();
         foreach (var hostname in targets)
