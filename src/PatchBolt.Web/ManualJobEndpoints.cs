@@ -239,7 +239,7 @@ public static class ManualJobEndpoints
         // Authorization: Bearer value cannot leave the bearer token behind.
         safe = Regex.Replace(safe, @"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", "$1 [REDACTED]");
         safe = Regex.Replace(safe,
-            @"(?im)(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----)",
+            @"(?im)(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)",
             "$1[REDACTED]$2");
         safe = Regex.Replace(safe,
             @"(?i)([""']?(?:password|passwd|pwd|secret|token|access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|authorization|credential)[""']?\s*[:=]\s*)(?:""[^""]*""|'[^']*'|[^\s,;&}\]]+)",
