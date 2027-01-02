@@ -34,18 +34,40 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
     {
         if (!UpdateIdentityRules.IsValid(updateIdentity))
             return Block("UpdateIdentityMissing", "An exact UpdateID GUID and revision are required.");
-        var signed = await _provider.GetEvidenceAsync(
-            new PackageApplicabilityEvidenceRequest(packageSha256, UpdateIdentityRules.Normalize(updateIdentity)),
-            cancellationToken);
-        var validation = PackageApplicabilityEvidenceValidator.Validate(
-            signed, _trust, packageSha256, updateIdentity, nowUtc, _maximumAge);
-        if (!validation.Valid || validation.Document is null || validation.Evidence is null)
-            return Block(validation.Code, validation.Explanation);
-        await _store.AppendAsync(validation.Document, signed!, validation.PayloadSha256!, cancellationToken);
-        var assessment = PackageApplicabilityRules.Evaluate(
-            endpoint, packageSha256, updateIdentity, validation.Evidence, nowUtc, _maximumAge);
-        return new PackageApplicabilityEvaluation(
-            assessment, validation.Document.EvidenceId, validation.PayloadSha256);
+        try
+        {
+            var signed = await _provider.GetEvidenceAsync(
+                new PackageApplicabilityEvidenceRequest(packageSha256, UpdateIdentityRules.Normalize(updateIdentity)),
+                cancellationToken);
+            var validation = PackageApplicabilityEvidenceValidator.Validate(
+                signed, _trust, packageSha256, updateIdentity, nowUtc, _maximumAge);
+            if (!validation.Valid || validation.Document is null || validation.Evidence is null)
+                return Block(validation.Code, validation.Explanation);
+            await _store.AppendAsync(validation.Document, signed!, validation.PayloadSha256!, cancellationToken);
+            var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, cancellationToken);
+            if (persisted is null || !string.Equals(persisted.EvidenceId, validation.Document.EvidenceId, StringComparison.Ordinal))
+                return Block("PersistedApplicabilityEvidenceMissing", "The newly validated evidence was not retained as the current signed evidence.");
+            var assessment = PackageApplicabilityRules.Evaluate(
+                endpoint, packageSha256, updateIdentity, validation.Evidence, nowUtc, _maximumAge);
+            return new PackageApplicabilityEvaluation(
+                assessment, validation.Document.EvidenceId, validation.PayloadSha256);
+        }
+        catch (CryptographicException)
+        {
+            return Block("PersistedApplicabilityEvidenceTampered", "Applicability evidence failed its external-key integrity check.");
+        }
+        catch (InvalidDataException)
+        {
+            return Block("ApplicabilityEvidenceConflictOrMalformed", "Persisted or retrieved applicability evidence is conflicting or malformed.");
+        }
+        catch (HttpRequestException)
+        {
+            return Block("ApplicabilityEvidenceProviderUnavailable", "The configured signed evidence source could not be reached.");
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Block("ApplicabilityEvidenceProviderTimeout", "The configured evidence source timed out.");
+        }
     }
 
     public async Task<PackageApplicabilityEvaluation> RevalidateAsync(
