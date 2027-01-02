@@ -74,8 +74,10 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
     }
 
     public async Task<PersistedSignedApplicabilityEvidence?> GetLatestAsync(
-        string packageSha256, string updateIdentity, CancellationToken cancellationToken)
+        string packageSha256, string updateIdentity, EndpointApplicabilityProfile endpoint,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(endpoint);
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
@@ -120,6 +122,11 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
                     !string.Equals(document.RetrievedUtc.ToUniversalTime().ToString("O"), retrieved, StringComparison.Ordinal) ||
                     !string.Equals(document.ExpiresUtc.ToUniversalTime().ToString("O"), expires, StringComparison.Ordinal))
                     throw new CryptographicException("Persisted applicability evidence columns do not match the signed payload.");
+                if (!string.Equals(document.WindowsProduct, endpoint.WindowsProduct, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(document.Edition, endpoint.Edition, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(document.Architecture, endpoint.Architecture, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 if (baseline is null)
                 {
                     if (document.SupersedesEvidenceId is not null)
