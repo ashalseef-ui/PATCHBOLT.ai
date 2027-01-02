@@ -17,8 +17,9 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         var signatureSettings = GetNativeType("WinTrustSignatureSettings");
         var catalogInfo = GetNativeType("WinTrustCatalogInfo");
         var catalogFileInfo = GetNativeType("CatalogFileInfo");
-        var providerCert = GetNativeType("CryptProviderCertPrefix");
-        var certContext = GetNativeType("CertContext");
+        var certContext = typeof(WindowsPkcs7SignerReader).GetNestedType(
+            "CertificateContext", BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Native structure CertificateContext was not found.");
         var pointerSize = IntPtr.Size;
 
         Assert.Equal(pointerSize == 8 ? 32 : 16, Marshal.SizeOf(fileInfo));
@@ -29,7 +30,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifierTests
         Assert.Equal(pointerSize == 8 ? 24 : 20, Marshal.OffsetOf(signatureSettings, "CryptoPolicy").ToInt32());
         Assert.Equal(pointerSize == 8 ? 72 : 40, Marshal.SizeOf(catalogInfo));
         Assert.Equal(524, Marshal.SizeOf(catalogFileInfo));
-        Assert.Equal(pointerSize == 8 ? 16 : 8, Marshal.SizeOf(providerCert));
         Assert.Equal(pointerSize == 8 ? 40 : 20, Marshal.SizeOf(certContext));
         Assert.Equal(pointerSize == 8 ? 8 : 4, Marshal.OffsetOf(certContext, "EncodedCertificate").ToInt32());
     }
