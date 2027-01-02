@@ -39,7 +39,43 @@ builder.Services.AddSingleton<IPackageSignatureVerificationService>(sp =>
         sp.GetRequiredService<IPublisherAllowlistRepository>()));
 builder.Services.AddSingleton<IPackageRepositoryReconciler>(_ =>
     new SqlitePackageRepositoryReconciler(databasePath, packageDirectory));
-builder.Services.AddSingleton<IDeploymentRequestRepository>(_ => new SqliteDeploymentRequestRepository(databasePath));
+var applicabilityEndpoint = builder.Configuration["PatchBolt:Applicability:EvidenceEndpoint"];
+var applicabilitySourcePrefix = builder.Configuration["PatchBolt:Applicability:SourceUriPrefix"];
+var applicabilitySourceId = builder.Configuration["PatchBolt:Applicability:SourceId"];
+var applicabilityKeyId = builder.Configuration["PatchBolt:Applicability:KeyId"];
+var applicabilityPublicKey = builder.Configuration["PatchBolt:Applicability:PublicKeySpkiBase64"];
+var applicabilityIntegrityKey = builder.Configuration["PatchBolt:Applicability:IntegrityKeyBase64"];
+var applicabilityConfigured = !string.IsNullOrWhiteSpace(applicabilityEndpoint) &&
+    !string.IsNullOrWhiteSpace(applicabilitySourcePrefix) &&
+    !string.IsNullOrWhiteSpace(applicabilitySourceId) &&
+    !string.IsNullOrWhiteSpace(applicabilityKeyId) &&
+    !string.IsNullOrWhiteSpace(applicabilityPublicKey) &&
+    !string.IsNullOrWhiteSpace(applicabilityIntegrityKey);
+
+if (applicabilityConfigured)
+{
+    var trust = new PackageApplicabilitySourceTrust(
+        applicabilitySourceId!, applicabilitySourcePrefix!, applicabilityKeyId!, applicabilityPublicKey!);
+    var integrityKey = Convert.FromBase64String(applicabilityIntegrityKey!);
+    if (integrityKey.Length < 32)
+        throw new InvalidOperationException("PatchBolt applicability evidence integrity key must be at least 256 bits.");
+    builder.Services.AddSingleton(trust);
+    builder.Services.AddSingleton<IPackageApplicabilityEvidenceProvider>(sp =>
+        new SignedJsonPackageApplicabilityEvidenceProvider(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient("PatchBoltApplicabilityEvidence"),
+            applicabilityEndpoint!, applicabilitySourcePrefix!));
+    builder.Services.AddSingleton<IPackageApplicabilityEvidenceStore>(_ =>
+        new SqlitePackageApplicabilityEvidenceStore(databasePath, integrityKey));
+    builder.Services.AddSingleton<IPackageApplicabilityAssessmentService>(sp =>
+        new PackageApplicabilityAssessmentService(
+            sp.GetRequiredService<IPackageApplicabilityEvidenceProvider>(),
+            sp.GetRequiredService<IPackageApplicabilityEvidenceStore>(),
+            sp.GetRequiredService<PackageApplicabilitySourceTrust>()));
+}
+
+builder.Services.AddSingleton<IDeploymentRequestRepository>(sp =>
+    new SqliteDeploymentRequestRepository(databasePath,
+        sp.GetService<IPackageApplicabilityAssessmentService>()));
 builder.Services.AddSingleton(_ => new SqliteDeploymentRequestReviewRepository(databasePath));
 builder.Services.AddSingleton<IPackageRepositoryLifecycleService>(sp =>
     new SqlitePackageRepositoryLifecycleService(databasePath, packageDirectory,
