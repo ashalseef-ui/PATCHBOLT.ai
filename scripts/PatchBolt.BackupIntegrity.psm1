@@ -20,6 +20,25 @@ function Assert-PBRelativePath([string]$Path) {
     }
 }
 
+function Set-PBAppPoolState {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][ValidateSet('Started','Stopped')][string]$DesiredState,
+        [ValidateRange(1,600)][int]$TimeoutSeconds = 120,
+        [ValidateRange(1,30)][int]$PollIntervalSeconds = 2
+    )
+    if ($DesiredState -eq 'Stopped') { Stop-WebAppPool -Name $Name -ErrorAction Stop }
+    else { Start-WebAppPool -Name $Name -ErrorAction Stop }
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        Start-Sleep -Seconds $PollIntervalSeconds
+        $state = (Get-WebAppPoolState -Name $Name -ErrorAction Stop).Value
+    } while ($state -ne $DesiredState -and (Get-Date) -lt $deadline)
+    if ($state -ne $DesiredState) {
+        throw "IIS application pool '$Name' did not reach state '$DesiredState'."
+    }
+}
 function Write-PBAtomicJson([object]$Value, [string]$Path) {
     $parent = Split-Path -Parent $Path
     if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'Manifest parent directory is missing.' }
@@ -251,4 +270,4 @@ function Set-PBSecurityDescriptors {
         }
     }
 }
-Export-ModuleMember -Function Get-PBTreeInventory,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors,Assert-PBTreeInventoriesEqual,Test-PBSecurityDescriptorEquivalent,Assert-PBRelativePath
+Export-ModuleMember -Function Get-PBTreeInventory,Set-PBAppPoolState,Write-PBAtomicJson,Write-PBAuditEvent,Assert-PBManifestMatchesTree,Set-PBSecurityDescriptors,Assert-PBTreeInventoriesEqual,Test-PBSecurityDescriptorEquivalent,Assert-PBRelativePath
