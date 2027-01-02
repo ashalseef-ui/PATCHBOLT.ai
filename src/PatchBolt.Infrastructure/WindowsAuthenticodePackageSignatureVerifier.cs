@@ -133,7 +133,8 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
                 signerIdentity?.NotBeforeUtc,
                 signerIdentity?.NotAfterUtc,
                 isCatalogPackage ? "CatalogAuthenticode" : "EmbeddedAuthenticode",
-                0);
+                0,
+                isCatalogPackage ? "CatalogTrusted" : "AuthenticodeTrusted");
             return Task.FromResult(result);
         }
         catch (OperationCanceledException) { throw; }
