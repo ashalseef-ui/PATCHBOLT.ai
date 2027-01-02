@@ -70,7 +70,7 @@ Both scripts append JSON Lines records to .patchbolt-recovery-audit.jsonl in the
 - Cross-domain SID translation, inaccessible accounts, EFS private keys, certificate stores, registry state, IIS configuration, database transaction consistency, external service state and application-level readiness are not included in this file-tree backup. Back up and validate those components using their supported procedures.
 - The JSON manifest is not digitally signed or keyed. SHA-256 detects data alteration relative to the manifest, but an attacker with write access to both backup files and manifest could replace both. Protect backup storage with restricted write access and immutable/offline copies; do not treat this format alone as cryptographic authenticity.
 - Audit records are append-only by script convention, not tamper-proof. Forward them to a protected central audit service.
-- Automated process-kill/power-loss integration tests have not yet been performed. No production restore or disaster-recovery drill is implied by using these scripts. A real Windows recovery drill requires an isolated authorized environment and separately recorded evidence.
+- CI includes a child-process termination test at a defined pre-mutation restore boundary: the simulated app pool is marked stopped, the restore process is force-terminated before the live-data mirror, and the test verifies that the pool remains stopped and live data is unchanged. Power-loss simulation and process termination during/after the destructive mirror have not been tested. No production restore or disaster-recovery drill is implied by using these scripts. A real Windows recovery drill requires an isolated authorized environment and separately recorded evidence.
 
 ## Recovery verification
 
