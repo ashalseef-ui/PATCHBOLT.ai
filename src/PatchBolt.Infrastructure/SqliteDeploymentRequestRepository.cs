@@ -8,10 +8,19 @@ namespace PatchBolt.Infrastructure;
 public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestRepository
 {
     private readonly string _connectionString;
+    private readonly IPackageSignerEvidenceValidator? _signerEvidenceValidator;
 
     public SqliteDeploymentRequestRepository(string databasePath)
+        : this(databasePath, null)
+    {
+    }
+
+    public SqliteDeploymentRequestRepository(
+        string databasePath,
+        IPackageSignerEvidenceValidator? signerEvidenceValidator)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        _signerEvidenceValidator = signerEvidenceValidator;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
@@ -31,6 +40,10 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         var targets = input.Targets.Select(x => x.Trim().ToUpperInvariant()).ToArray();
         var updates = input.Updates.Select(x => x.Trim()).ToArray();
         var blockers = new List<string>();
+        var signerEvidence = _signerEvidenceValidator is null
+            ? new PackageSignerEvidenceValidationResult(false, "ValidatorUnavailable",
+                "Fresh package signer evidence validation is not configured.", null, now)
+            : await _signerEvidenceValidator.ValidateAsync(input.PackageArtifactId, cancellationToken);
         string signatureStatus = "Missing";
         string? packageSha256 = null;
         long? packageSizeBytes = null;
@@ -85,8 +98,8 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                          now - signatureChecked > TimeSpan.FromHours(24) ||
                          signatureChecked > now.AddMinutes(2))
                     blockers.Add("PackageSignatureEvidenceStale");
-                // Existing signature evidence does not yet establish production-grade exact signer-to-artifact binding.
-                blockers.Add("AuthoritativePackageSignerBindingUnavailable");
+                if (!signerEvidence.Accepted)
+                    blockers.Add("PackageSignerEvidenceUnavailable:" + signerEvidence.Code);
             }
             else
             {
@@ -224,7 +237,9 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                 publisherPolicyAccepted,
                 signatureCheckedUtc,
                 signerThumbprint,
-                signerBindingAuthoritative = false
+                signerBindingAuthoritative = signerEvidence.Accepted,
+                signerBindingValidationCode = signerEvidence.Code,
+                signerBindingCheckedUtc = signerEvidence.CheckedUtc
             },
             endpointEvidence,
             endpointScanFreshnessLimitMinutes = 30,
@@ -285,6 +300,14 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
     public async Task<DeploymentRequestRecord?> ApproveAsync(string id, string actor, CancellationToken cancellationToken)
     {
         ValidateReview(id, actor);
+        var packageArtifactId = await GetPackageArtifactIdAsync(id, cancellationToken);
+        if (packageArtifactId is null) return null;
+        if (_signerEvidenceValidator is null)
+            throw new InvalidOperationException("Approval is blocked because fresh package signer evidence validation is not configured.");
+        var signerEvidence = await _signerEvidenceValidator.ValidateAsync(packageArtifactId, cancellationToken);
+        if (!signerEvidence.Accepted)
+            throw new InvalidOperationException("Approval is blocked because package signer evidence could not be revalidated: " + signerEvidence.Code + ".");
+
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction(deferred: false);
@@ -344,6 +367,16 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
             "Deployment request rejected", $"Request {id}; reason: {reason.Trim()}.", now, cancellationToken, $"deployment-request:{id}");
         await transaction.CommitAsync(cancellationToken);
         return current with { State = "Rejected", ReviewedBy = actor.Trim(), ReviewedUtc = now, ReviewReason = reason.Trim() };
+    }
+
+    private async Task<string?> GetPackageArtifactIdAsync(string id, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT package_artifact_id FROM deployment_requests WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return await command.ExecuteScalarAsync(cancellationToken) as string;
     }
 
     private static async Task<DeploymentRequestRecord?> ReadOneAsync(
