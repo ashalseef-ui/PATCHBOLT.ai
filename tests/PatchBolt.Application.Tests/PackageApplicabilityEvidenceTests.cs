@@ -182,6 +182,67 @@ public sealed class PackageApplicabilityEvidenceTests
     }
 
     [Fact]
+    public async Task Hmac_key_rotation_keeps_old_evidence_verifiable_and_uses_new_active_key()
+    {
+        var path = NewDatabasePath();
+        using var sourceKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var oldKey = Enumerable.Repeat((byte)0x41, 32).ToArray();
+        var newKey = Enumerable.Repeat((byte)0x52, 32).ToArray();
+        try
+        {
+            var first = Sign(sourceKey, evidenceId: Guid.NewGuid().ToString("N"),
+                retrieved: Now.AddHours(-1), expires: Now.AddHours(12));
+            var firstValidation = PackageApplicabilityEvidenceValidator.Validate(
+                first.Signed, first.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
+            var oldStore = new SqlitePackageApplicabilityEvidenceStore(path, oldKey);
+            await oldStore.AppendAsync(first.Document, first.Signed, firstValidation.PayloadSha256!, CancellationToken.None);
+
+            // During rotation retain the previous legacy key for reads and select
+            // the new key for every new append.
+            var rotatedProtector = new EnvironmentPackageApplicabilityEvidenceIntegrityProtector(
+                "legacy=" + Convert.ToBase64String(oldKey) + ";rotated-v2=" + Convert.ToBase64String(newKey),
+                "rotated-v2");
+            var rotatedStore = new SqlitePackageApplicabilityEvidenceStore(path, rotatedProtector);
+            Assert.Equal(first.Document.EvidenceId,
+                (await rotatedStore.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None))!.EvidenceId);
+
+            var second = Sign(sourceKey, evidenceId: Guid.NewGuid().ToString("N"),
+                retrieved: Now.AddMinutes(-20), expires: Now.AddHours(12));
+            var secondValidation = PackageApplicabilityEvidenceValidator.Validate(
+                second.Signed, second.Trust, Hash, Update, Now, TimeSpan.FromHours(24));
+            await rotatedStore.AppendAsync(second.Document, second.Signed, secondValidation.PayloadSha256!, CancellationToken.None);
+            Assert.Equal(second.Document.EvidenceId,
+                (await rotatedStore.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None))!.EvidenceId);
+
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT record_hmac FROM package_applicability_evidence WHERE evidence_id = $id;";
+            command.Parameters.AddWithValue("$id", second.Document.EvidenceId);
+            Assert.StartsWith("rotated-v2:", (string)(await command.ExecuteScalarAsync())!);
+
+            var missingOldKeyProtector = new EnvironmentPackageApplicabilityEvidenceIntegrityProtector(
+                "rotated-v2=" + Convert.ToBase64String(newKey), "rotated-v2");
+            var missingOldKeyStore = new SqlitePackageApplicabilityEvidenceStore(path, missingOldKeyProtector);
+            await Assert.ThrowsAsync<CryptographicException>(() =>
+                missingOldKeyStore.GetLatestAsync(Hash, Update, Endpoint, CancellationToken.None));
+        }
+        finally { DeleteDatabase(path); }
+    }
+
+    [Fact]
+    public void Hmac_key_ring_rejects_invalid_or_ambiguous_configuration()
+    {
+        var key = Convert.ToBase64String(Enumerable.Repeat((byte)0x63, 32).ToArray());
+        Assert.Throws<InvalidOperationException>(() =>
+            new EnvironmentPackageApplicabilityEvidenceIntegrityProtector("old=" + key, "missing"));
+        Assert.Throws<InvalidOperationException>(() =>
+            new EnvironmentPackageApplicabilityEvidenceIntegrityProtector("same=" + key + ";same=" + key, "same"));
+        Assert.Throws<InvalidOperationException>(() =>
+            new EnvironmentPackageApplicabilityEvidenceIntegrityProtector("short=" + Convert.ToBase64String(new byte[16]), "short"));
+    }
+
+    [Fact]
     public async Task Conflicting_signed_history_is_blocked_instead_of_silently_replaced()
     {
         var path = NewDatabasePath();
