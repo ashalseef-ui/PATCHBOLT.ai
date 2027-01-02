@@ -10,7 +10,7 @@
 
 **Release candidate: NOT READY. Integration acceptance: BLOCKED.**
 
-The four workstreams are not yet complete and independently accepted. The backup/restore branch's latest Windows CI run now succeeds on the corrected ACL comparison and regression tests. The signer-to-artifact binding workstream has no implementation commits on its assigned branch. Applicability and job-management changes have successful CI evidence on their current PR heads, but they still require independent security review and integration verification. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
+The four workstreams are not yet complete and independently accepted. PB-ASG-001 now has an active draft implementation in PR #18, but its production verifier deliberately leaves exact signer binding false and CI is pending on the current head. PB-ASG-002 and PB-ASG-003 have successful CI evidence on their current heads but still require independent review and trust/operational prerequisites. PB-ASG-004 CI is green, but a controlled Windows restore drill and independent review remain. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
 
 This branch contains this integration register only. It does not silently combine or accept the workstream branches.
 
@@ -32,12 +32,12 @@ SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-002 
 
 | Workstream | Branch / PR | Current observed head | CI evidence | Integration status |
 |---|---|---|---|---|
-| PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; issue #15 | Same SHA as main: `2b853ef329e9782ec6e6fc7612148d41fc828484` | No implementation run identified | **BLOCKED — no implementation** |
+| PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; draft PR #18 | `f898e1125de268b0535d4d79a4c77902efe771b4` | Run [53305880372](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305880372) in progress | **PARTIAL — fail-closed draft; signer association and evidence integrity incomplete** |
 | PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311` | Run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150) succeeded | **Review and trust configuration required** |
 | PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `60b2c6ebc4d2a8b285a703659fe115d614071f2b` | Run [53304186476](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304186476) succeeded | **Review findings remain open** |
 | PB-ASG-004 backup/recovery | `reliability/enterprise-backup-restore-integrity`; issue #16 | `2744f81331edcfc59ddb04987666e094ea27cca2` | Run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) succeeded | **CI passed on corrected ACL comparison; operational restore drill and independent review remain** |
 
-Branch comparisons against the baseline show PB-ASG-002 is 74 commits ahead/0 behind, PB-ASG-003 is 18 ahead/0 behind, and PB-ASG-004 is 17 ahead/0 behind (after the ACL comparison and regression-test commits). PB-ASG-001 is not ahead of main.
+Branch comparisons against the baseline show PB-ASG-001 is 44 commits ahead/0 behind, PB-ASG-002 is 74 ahead/0 behind, PB-ASG-003 is 18 ahead/0 behind, and PB-ASG-004 is 17 ahead/0 behind. These are isolated branches; the integration register does not combine their code.
 
 ## 3. Cross-workstream compatibility review
 
@@ -63,18 +63,18 @@ Before integration, the following must remain true:
 
 ## 4. Review findings and blockers
 
-### PB-ASG-001 — critical missing module
+### PB-ASG-001 — draft implementation exists; critical trust gaps remain
 
-Issue #15 specifies exact-byte SHA-256 binding to verified Authenticode signer identity, persisted evidence integrity, request/approval revalidation, legacy-record handling and TOCTOU protection. The assigned branch currently resolves to the exact main SHA. Existing package signature fields and publisher allowlisting do not satisfy this requirement. Deployment remains blocked until this module is implemented and independently reviewed.
+Issue #15 specifies exact-byte SHA-256 binding to verified Authenticode signer identity, persisted evidence integrity, request/approval revalidation, legacy-record handling and TOCTOU protection. Draft PR #18 now adds an evidence validator, revalidation calls and regression tests. However, the production Windows verifier still returns `SignerIdentityBoundToVerifiedSignature=false`; therefore the new validator rejects production verification and deployment remains fail-closed. The PR is not complete or independently accepted.
 
-A focused read of the main-branch implementation confirms the following integration hazards for PB-ASG-001:
+Review of the current PB-ASG-001 branch and PR description confirms the following remaining hazards:
 - `SqlitePackageSignatureVerificationService.VerifyAsync` returns early for any artifact already marked `Verified`, fabricating successful boolean fields in the response while returning no signer identity and persisting no fresh evidence. The deployment-request repository currently adds an unconditional `AuthoritativePackageSignerBindingUnavailable` blocker, so this response is not sufficient to pass deployment, but the API result is misleading and must not be treated as proof.
 - Persisted package trust currently consists of mutable artifact-row fields (`signature_status`, signer subject/thumbprint, timestamp and three booleans); the inspected path does not persist a separately integrity-protected evidence record containing exact artifact hash plus certificate identity/chain/trust details.
 - Signature verification hashes the file before and after the Windows trust operation, but the verifier's file handle is closed before the service persists the decision. A replacement after verification and before persistence/request consumption is therefore not covered by that verifier session.
 - `SqliteDeploymentRequestRepository.CreateAsync` reads the artifact's database metadata and trust booleans but does not re-open and hash the stored artifact at request creation; it intentionally blocks all requests with `AuthoritativePackageSignerBindingUnavailable`. Approval-time exact-byte revalidation must be added to the actual approval transition, not inferred from the stored `Verified` flag.
 - Existing administrator review notes are explicitly append-only and cannot clear blockers or change request state. This is a useful boundary that the signer-binding implementation must preserve.
 
-These are source-review findings, not proof of an exploitable deployed system: the current request path remains fail-closed on the unconditional signer-binding blocker.
+The current PR description explicitly retains fail-closed behavior. Remaining blockers include: (1) supported exact signer-to-signature association for embedded EXE/MSI/MSP and catalog CAB/MSU, including multi-signature cases; (2) independently protected evidence authenticity rather than an unkeyed SHA-256 digest/SQLite triggers; (3) eliminating the request-creation TOCTOU window with a verified artifact lease or equivalent race-safe recheck through persistence; (4) fresh trust/revocation policy verification; and (5) controlled Windows fixtures for trusted, untrusted, expired, revoked, malformed, dual-signed and catalog-signed artifacts. Current CI run #1021 is in progress on head `f898e1125de268b0535d4d79a4c77902efe771b4`; earlier CI success on a different SHA does not validate this head.
 
 ### PB-ASG-002 — code present, production trust not provisioned
 
@@ -117,6 +117,7 @@ The .NET build and tests were skipped because this earlier step failed. The bran
 ## 6. Verification record
 
 Observed evidence:
+- PB-ASG-001 latest PR head CI run [53305880372](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305880372): in progress on exact head `f898e1125de268b0535d4d79a4c77902efe771b4`; earlier head runs are not current-head evidence.
 - PB-ASG-002 latest PR head CI run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150): completed successfully on exact head `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311`.
 - PB-ASG-003 latest PR head CI run [53304186476](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304186476): completed successfully.
 - PB-ASG-004 prior CI run [53302770029](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53302770029): failed at PowerShell backup-integrity test; build and .NET tests were skipped. Follow-up run [53304340000](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53304340000) on SHA `2744f81331edcfc59ddb04987666e094ea27cca2` completed successfully, including the backup-integrity tests, build and .NET tests.
