@@ -203,6 +203,49 @@ public sealed class PackageSignerEvidenceValidatorTests
         finally { DeleteDirectory(fixture.Root); }
     }
 
+
+    [Fact]
+    public async Task Signer_evidence_hmac_detects_certificate_chain_tampering()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                {
+                    DataSource = fixture.Database,
+                    Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite
+                }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var tamper = connection.CreateCommand();
+                tamper.CommandText = """
+                    DROP TRIGGER trg_package_signer_evidence_no_update;
+                    UPDATE package_signer_evidence
+                    SET signer_certificate_chain_json = $chain
+                    WHERE artifact_id = $artifact;
+                    """;
+                tamper.Parameters.AddWithValue("$artifact", fixture.Artifact.Id);
+                tamper.Parameters.AddWithValue("$chain", System.Text.Json.JsonSerializer.Serialize(new[]
+                {
+                    new { CertificateSha256 = fixture.SignerSha256 },
+                    new { CertificateSha256 = new string('C', 64) }
+                }));
+                await tamper.ExecuteNonQueryAsync();
+            }
+
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
+            var result = await validator.ValidateAsync(
+                fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
+
+            Assert.False(result.Accepted);
+            Assert.Equal("PersistedSignerEvidenceHmacInvalid", result.Code);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
     private static async Task<VerifiedFixture> CreateVerifiedFixtureAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), "patchbolt-signer-evidence-" + Guid.NewGuid().ToString("N"));
