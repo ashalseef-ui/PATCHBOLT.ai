@@ -990,7 +990,7 @@ let selectedDeploymentRequestId = null;
 async function submitDeploymentRequest(event) {
   event.preventDefault();
   if (!currentSession?.canOperate) return;
-  const parseList = id => byId(id).value.split(/[\\r\\n,;]+/).map(value => value.trim()).filter(Boolean);
+  const parseList = id => byId(id).value.split(/[\r\n,;]+/).map(value => value.trim()).filter(Boolean);
   const targets = parseList('deployment-targets');
   const updates = parseList('deployment-updates');
   if (!targets.length || !updates.length) {
