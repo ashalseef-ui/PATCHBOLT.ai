@@ -87,9 +87,8 @@ public sealed class WindowsCatalogSignatureIntegrationTests
             var info = new FileInfo(packagePath);
             var expectedHash = await ComputeSha256Async(packagePath);
             var verifier = new WindowsAuthenticodePackageSignatureVerifier();
-            var result = await verifier.VerifyAsync(
-                new PackageSignatureVerificationRequest(packagePath, ".cab", expectedHash, info.Length),
-                CancellationToken.None);
+            var result = await VerifyWithTimeoutAsync(verifier,
+                new PackageSignatureVerificationRequest(packagePath, ".cab", expectedHash, info.Length));
 
             Assert.True(result.OperatingSystemTrustValid, result.Message);
             Assert.True(result.ArtifactBytesUnchanged, result.Message);
@@ -103,9 +102,8 @@ public sealed class WindowsCatalogSignatureIntegrationTests
             await File.AppendAllTextAsync(packagePath, "tampered");
             var tamperedInfo = new FileInfo(packagePath);
             var tamperedHash = await ComputeSha256Async(packagePath);
-            var tampered = await verifier.VerifyAsync(
-                new PackageSignatureVerificationRequest(packagePath, ".cab", tamperedHash, tamperedInfo.Length),
-                CancellationToken.None);
+            var tampered = await VerifyWithTimeoutAsync(verifier,
+                new PackageSignatureVerificationRequest(packagePath, ".cab", tamperedHash, tamperedInfo.Length));
             Assert.False(tampered.OperatingSystemTrustValid, tampered.Message);
             Assert.Null(tampered.SignerThumbprintSha1);
             Assert.Null(tampered.SignerThumbprintSha256);
@@ -192,12 +190,21 @@ public sealed class WindowsCatalogSignatureIntegrationTests
         string executable, params string[] arguments) =>
         await RunToolAsync(executable, arguments, workingDirectory: null);
 
+    private static async Task<PackageSignatureVerificationResult> VerifyWithTimeoutAsync(
+        WindowsAuthenticodePackageSignatureVerifier verifier,
+        PackageSignatureVerificationRequest request)
+    {
+        return await Task.Run(() => verifier.VerifyAsync(request, CancellationToken.None))
+            .WaitAsync(TimeSpan.FromSeconds(45));
+    }
+
     private static async Task RunToolAsync(
         string executable, string[] arguments, string? workingDirectory)
     {
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true
@@ -209,9 +216,19 @@ public sealed class WindowsCatalogSignatureIntegrationTests
 
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException($"Could not start Windows SDK tool: {executable}");
+        process.StandardInput.Close();
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw new TimeoutException($"Windows SDK tool timed out after 45 seconds: {executable}");
+        }
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
         if (process.ExitCode != 0)
