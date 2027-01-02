@@ -43,6 +43,10 @@ jobs:
           }
           if ($errors.Count -gt 0) { $errors | Write-Error; exit 1 }
           Write-Host "PowerShell runbook syntax is valid."
+      - name: Build
+        run: dotnet build .\PatchBolt.ai.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test .\PatchBolt.ai.sln --configuration Release --no-build --verbosity normal
       - name: Test Windows PowerShell 5.1 compatibility
         shell: powershell
         run: |
@@ -59,7 +63,3 @@ jobs:
       - name: Test backup/restore Windows integration
         shell: pwsh
         run: ./tests/PowerShell/Test-BackupRestoreIntegration.ps1
-      - name: Build
-        run: dotnet build .\PatchBolt.ai.sln --configuration Release --no-restore
-      - name: Test
-        run: dotnet test .\PatchBolt.ai.sln --configuration Release --no-build --verbosity normal
