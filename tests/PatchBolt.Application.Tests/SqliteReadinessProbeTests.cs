@@ -85,6 +85,7 @@ public sealed class SqliteReadinessProbeTests
     [InlineData("endpoint_identity_baselines")]
     [InlineData("endpoint_scan_results")]
     [InlineData("publisher_allowlist")]
+    [InlineData("package_signer_evidence")]
     [InlineData("package_repository_operations")]
     [InlineData("package_repository_cleanup_previews")]
     [InlineData("deployment_requests")]
