@@ -815,6 +815,24 @@ public static class SqliteSchemaInitializer
                 signerEvidence.ExecuteNonQuery();
             }
 
+            if (currentVersion < 25)
+            {
+                using var signerEvidenceMac = connection.CreateCommand();
+                signerEvidenceMac.Transaction = transaction;
+                signerEvidenceMac.CommandText = """
+                    ALTER TABLE package_signer_evidence
+                    ADD COLUMN evidence_hmac_key_id TEXT NOT NULL DEFAULT '';
+
+                    ALTER TABLE package_signer_evidence
+                    ADD COLUMN evidence_hmac_sha256 TEXT NOT NULL DEFAULT '';
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (25, $applied);
+                    """;
+                signerEvidenceMac.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                signerEvidenceMac.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
