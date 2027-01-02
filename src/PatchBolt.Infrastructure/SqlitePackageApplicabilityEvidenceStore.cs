@@ -42,7 +42,8 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
         if (!string.Equals(actualDigest, payloadSha256, StringComparison.Ordinal) ||
             !string.Equals(document.EvidenceId, document.EvidenceId.Trim(), StringComparison.Ordinal))
             throw new CryptographicException("Evidence payload digest is inconsistent.");
-        var hmac = ComputeHmac(document.EvidenceId, document.PackageSha256, document.UpdateIdentity,
+        var hmac = ComputeHmac(document.EvidenceId, document.PackageSha256.ToLowerInvariant(),
+            UpdateIdentityRules.Normalize(document.UpdateIdentity),
             signedEvidence.KeyId, signedEvidence.PayloadBase64, signedEvidence.SignatureBase64,
             signedEvidence.RetrievedFrom, payloadSha256,
             document.RetrievedUtc.ToUniversalTime().ToString("O"),
