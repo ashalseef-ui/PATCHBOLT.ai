@@ -83,7 +83,7 @@ public sealed class PackageSignerEvidenceValidatorTests
             var result = await validator.ValidateAsync(fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
             Assert.False(result.Accepted);
-            Assert.Equal("PublisherNotAllowed", result.Code);
+            Assert.Equal("PublisherAllowlistEmpty", result.Code);
         }
         finally { DeleteDirectory(fixture.Root); }
     }
