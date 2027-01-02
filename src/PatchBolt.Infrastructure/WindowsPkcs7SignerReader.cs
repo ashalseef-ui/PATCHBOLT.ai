@@ -1,12 +1,26 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 
 namespace PatchBolt.Infrastructure;
 
+internal sealed class WindowsPkcs7SignerInfo(X509Certificate2 signerCertificate,
+    string certificateChainJson, string chainStatusJson, bool certificateChainTrusted) : IDisposable
+{
+    public X509Certificate2 SignerCertificate { get; } = signerCertificate;
+    public string CertificateChainJson { get; } = certificateChainJson;
+    public string ChainStatusJson { get; } = chainStatusJson;
+    public bool CertificateChainTrusted { get; } = certificateChainTrusted;
+
+    public void Dispose() => SignerCertificate.Dispose();
+}
+
 /// <summary>
-/// Reads the signer certificate from the PKCS#7 message contained in the exact
-/// file passed to WinVerifyTrust. This deliberately avoids the undocumented
-/// WTHelper provider-state extraction APIs.
+/// Reads the signer certificate and certificate chain from the PKCS#7 message
+/// contained in the exact file passed to WinVerifyTrust. The chain is built from
+/// the signer plus certificates carried in that message using the documented
+/// X509Chain API. WinVerifyTrust remains authoritative for revocation policy.
 /// </summary>
 internal static class WindowsPkcs7SignerReader
 {
@@ -21,8 +35,9 @@ internal static class WindowsPkcs7SignerReader
     private const uint CertificateFindSubject = 0x000B0000;
     private const uint X509AsnEncoding = 0x00000001;
     private const uint Pkcs7AsnEncoding = 0x00010000;
+    private const int MaxCertificateBytes = 1024 * 1024;
 
-    public static X509Certificate2? TryReadSingleSigner(string path, bool embeddedSignature)
+    public static WindowsPkcs7SignerInfo? TryReadSingleSigner(string path, bool embeddedSignature)
     {
         if (string.IsNullOrWhiteSpace(path) || !OperatingSystem.IsWindows())
             return null;
@@ -31,6 +46,8 @@ internal static class WindowsPkcs7SignerReader
         IntPtr message = IntPtr.Zero;
         IntPtr signerInfo = IntPtr.Zero;
         IntPtr signerCertificateContext = IntPtr.Zero;
+        X509Certificate2? signerCertificate = null;
+        var additionalCertificates = new X509Certificate2Collection();
 
         try
         {
@@ -91,15 +108,17 @@ internal static class WindowsPkcs7SignerReader
             if (signerCertificateContext == IntPtr.Zero)
                 return null;
 
-            var certificateContext = Marshal.PtrToStructure<CertificateContext>(signerCertificateContext);
-            if (certificateContext.EncodedCertificate == IntPtr.Zero ||
-                certificateContext.EncodedCertificateLength == 0 ||
-                certificateContext.EncodedCertificateLength > 1024 * 1024)
+            var signerContext = Marshal.PtrToStructure<CertificateContext>(signerCertificateContext);
+            signerCertificate = LoadCertificate(signerContext);
+            if (signerCertificate is null)
                 return null;
 
-            var encodedCertificate = new byte[checked((int)certificateContext.EncodedCertificateLength)];
-            Marshal.Copy(certificateContext.EncodedCertificate, encodedCertificate, 0, encodedCertificate.Length);
-            return X509CertificateLoader.LoadCertificate(encodedCertificate);
+            ReadMessageCertificates(certificateStore, additionalCertificates);
+            var chain = BuildSignerCertificateChain(signerCertificate, additionalCertificates);
+            var result = new WindowsPkcs7SignerInfo(
+                signerCertificate, chain.CertificateChainJson, chain.ChainStatusJson, chain.Trusted);
+            signerCertificate = null; // ownership transferred to the returned record
+            return result;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
         {
@@ -107,6 +126,9 @@ internal static class WindowsPkcs7SignerReader
         }
         finally
         {
+            signerCertificate?.Dispose();
+            foreach (var certificate in additionalCertificates)
+                certificate.Dispose();
             if (signerCertificateContext != IntPtr.Zero)
                 CertFreeCertificateContext(signerCertificateContext);
             if (signerInfo != IntPtr.Zero)
@@ -116,6 +138,74 @@ internal static class WindowsPkcs7SignerReader
             if (certificateStore != IntPtr.Zero)
                 CertCloseStore(certificateStore, 0);
         }
+    }
+
+    private static X509Certificate2? LoadCertificate(CertificateContext context)
+    {
+        if (context.EncodedCertificate == IntPtr.Zero ||
+            context.EncodedCertificateLength == 0 ||
+            context.EncodedCertificateLength > MaxCertificateBytes)
+            return null;
+
+        var encoded = new byte[checked((int)context.EncodedCertificateLength)];
+        Marshal.Copy(context.EncodedCertificate, encoded, 0, encoded.Length);
+        return X509CertificateLoader.LoadCertificate(encoded);
+    }
+
+    private static void ReadMessageCertificates(
+        IntPtr certificateStore, X509Certificate2Collection certificates)
+    {
+        var previousContext = IntPtr.Zero;
+        while (true)
+        {
+            // CertEnumCertificatesInStore frees the previous context as it advances.
+            var currentContext = CertEnumCertificatesInStore(certificateStore, previousContext);
+            if (currentContext == IntPtr.Zero)
+                break;
+
+            previousContext = currentContext;
+            var context = Marshal.PtrToStructure<CertificateContext>(currentContext);
+            var certificate = LoadCertificate(context);
+            if (certificate is not null)
+                certificates.Add(certificate);
+        }
+    }
+
+    private static (string CertificateChainJson, string ChainStatusJson, bool Trusted)
+        BuildSignerCertificateChain(
+            X509Certificate2 signerCertificate,
+            X509Certificate2Collection messageCertificates)
+    {
+        using var chain = new X509Chain();
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot;
+        chain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
+        chain.ChainPolicy.VerificationTime = DateTime.UtcNow;
+        chain.ChainPolicy.UrlRetrievalTimeout = TimeSpan.FromSeconds(5);
+        chain.ChainPolicy.DisableCertificateDownloads = true;
+        chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.3"));
+        chain.ChainPolicy.ExtraStore.AddRange(messageCertificates);
+
+        var trusted = chain.Build(signerCertificate);
+        var elements = chain.ChainElements.Cast<X509ChainElement>().Select(element =>
+        {
+            var certificate = element.Certificate;
+            return new
+            {
+                CertificateSha256 = Convert.ToHexString(SHA256.HashData(certificate.RawData)),
+                Subject = certificate.Subject,
+                Issuer = certificate.Issuer,
+                SerialNumber = certificate.SerialNumber,
+                NotBeforeUtc = new DateTimeOffset(certificate.NotBefore.ToUniversalTime()),
+                NotAfterUtc = new DateTimeOffset(certificate.NotAfter.ToUniversalTime())
+            };
+        }).ToArray();
+        var statuses = chain.ChainStatus
+            .Select(status => status.Status.ToString())
+            .OrderBy(status => status, StringComparer.Ordinal)
+            .ToArray();
+
+        return (JsonSerializer.Serialize(elements), JsonSerializer.Serialize(statuses), trusted);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -160,6 +250,10 @@ internal static class WindowsPkcs7SignerReader
         uint findType,
         IntPtr findParameter,
         IntPtr previousCertificateContext);
+
+    [DllImport("crypt32.dll", SetLastError = true)]
+    private static extern IntPtr CertEnumCertificatesInStore(
+        IntPtr certificateStore, IntPtr previousCertificateContext);
 
     [DllImport("crypt32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
