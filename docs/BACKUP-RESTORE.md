@@ -48,6 +48,8 @@ Before opening the manifest, the restore script rejects reparse points anywhere 
 
 ## Required restore drill
 
+The automated Windows CI suite invokes the real backup/restore scripts with real Robocopy and NTFS ACL operations but a simulated WebAdministration/IIS adapter. It also force-terminates a child restore process after the simulated pool stops and before live-data modification. These checks are not a substitute for a real IIS-hosted restore drill or a power-loss test.
+
 Before production use, perform a controlled restore to a non-production host or isolated data directory. Verify:
 - The database opens and schema migrations remain valid.
 - Device inventory, identity history, audit history and manual job history are present.
