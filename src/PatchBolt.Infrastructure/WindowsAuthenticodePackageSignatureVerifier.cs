@@ -431,8 +431,11 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         // signer through the provider helper rather than interpreting unstable
         // provider-data structure offsets.
         var providerSigner = helpers.GetSignerFromChain(providerData, 0, false, 0);
-        if (providerSigner == IntPtr.Zero ||
-            helpers.GetSignerFromChain(providerData, 1, false, 0) != IntPtr.Zero)
+        if (providerSigner == IntPtr.Zero)
+            return null;
+
+        var secondSigner = helpers.GetSignerFromChain(providerData, 1, false, 0);
+        if (secondSigner != IntPtr.Zero && secondSigner != providerSigner)
             return null;
 
         var providerCertificate = helpers.GetCertFromChain(providerSigner, 0);
