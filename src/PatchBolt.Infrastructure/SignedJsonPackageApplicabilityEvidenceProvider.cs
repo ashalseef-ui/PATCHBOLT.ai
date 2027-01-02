@@ -89,5 +89,13 @@ public sealed class SignedJsonPackageApplicabilityEvidenceProvider : IPackageApp
             candidatePath.StartsWith(normalizedPrefix + "/", StringComparison.Ordinal);
     }
 
+    private static bool IsPathWithinPrefix(string candidatePath, string prefixPath)
+    {
+        var normalizedPrefix = prefixPath.TrimEnd('/');
+        return normalizedPrefix.Length == 0 ||
+            string.Equals(candidatePath, normalizedPrefix, StringComparison.Ordinal) ||
+            candidatePath.StartsWith(normalizedPrefix + "/", StringComparison.Ordinal);
+    }
+
     private sealed record SignedEnvelope(string KeyId, string Payload, string Signature);
 }
