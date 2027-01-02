@@ -234,3 +234,27 @@ The agent queue introduced on the PR #20 branch assigns PB-JOB-001 exclusive own
 PR #19 advanced after the preceding snapshot to head `929c065b76b2b0a2b9fdcaafe0d585162e128655`. The new commit adds a Windows race test that repeatedly swaps the audit destination between a symbolic link and a regular file while audit writes use the native no-follow handle appender. The test asserts that the external symlink target remains unchanged.
 
 No workflow run was returned for this exact head at the time of this update. Run #1169 (`53309620941`) targets the prior head `6c2e2ecd730ec80bc6a758ddc57f0f9fc61b1041` and must not be counted as validation of the new race test. The PR remains draft. Require exact-head CI and inspect that the race test demonstrates both safe rejection and successful ordinary-file appends; an unchanged external target alone could pass if the test never reaches a successful append. Do not claim the race is fully proven until the test is reliable on both supported PowerShell engines.
+
+
+### 10.7 Live status refresh — 2027-01-02
+
+The following is the latest observed state after the previous addenda. Exact-head CI status is listed separately from older successful runs.
+
+| PR | Latest observed head | Exact-head CI observation | Notes |
+|---|---|---|---|
+| #13 | `0707321ad3df89203c90f1728188dbc50d961a8d` | Run #1204 (`53310783113`) passed | Latest commit clarifies external HMAC key-ring rotation while preserving the fixed-width 64-character database MAC format. Trust provisioning and independent review remain open. |
+| #14 | `051ab250517f40c987c4fbafc4b7a7eddb848710` | Run #1061 (`53306637592`) passed | No new code head observed; independent review remains outstanding. |
+| #17 | `b2acc736d4ef855bbdbf2c7b1204ae1325687ec5` | Run #1176 (`53309823798`) passed | Register update itself is CI-validated. This remains a documentation register, not a combined candidate. |
+| #18 | `f6a0596e5c31d41f8ac6139ff14ad0b739494887` | Run #1220 (`53312055202`) queued at observation | Previous run #1215 targets older head `ae50f45...`; do not use it as validation of the latest head. The latest code still needs proof of production exact signer-to-signature association. |
+| #19 | `d6f5b9c18a42f5665065e06f0a0fbaa724cfec26` | Run #1218 (`53311948291`) in progress | Includes positive ordinary-file append and negative reparse-point rejection controls in the race harness. Await exact-head CI completion. |
+| #20 | `611da57e09b80196c48ff1c032d3bb3a5a295853` | Run #1219 (`53311966970`) in progress | Previous run #1217 failed: 508/509 Application tests passed; migration reconciliation test failed at line 469 (expected 1, actual 0). A fixture-control-flow defect was identified: the v25 branches are shadowed by earlier pattern branches, so the v25 fixtures execute the v24 setup. This was reported in PR conversation comment #8309282507. Require corrected v24/v25 fixtures and a clean exact-head rerun. |
+
+### 10.8 Current delivery gates
+
+1. PR #20's migration test must genuinely model v24 and v25 independently, preserve populated rows in both migration orders, and pass on the latest head. The earlier failing run must remain visible in the evidence history.
+2. PR #19 must finish run #1218 successfully on its latest head. A green result does not replace independent review or the controlled Windows Server/IIS recovery drill.
+3. PR #18 must finish run #1220 on its latest head and still demonstrate exact signer-to-exact-signature binding in the production verifier; catalog fixture success alone is not that proof.
+4. PR #13 and PR #14 still need independent review; PR #13 additionally needs external trust-source/key provisioning evidence.
+5. A coherent isolated integration candidate combining the current feature work and migration reconciliation has not yet been built and validated. Do not treat PR #20's isolated CI as combined-branch proof.
+
+No merge or deployment is authorized by this register update. No endpoint execution or production recovery exercise is claimed.
