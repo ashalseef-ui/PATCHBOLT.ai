@@ -45,7 +45,13 @@ public static class DeploymentRequestEndpoints
                 var result = await requests.ApproveAsync(id, context.User.Identity?.Name ?? "", ct);
                 return result is null ? Results.NotFound() : Results.Ok(result);
             }
-            catch (ArgumentException exception) { return Results.BadRequest(new { error = exception.Message }); }
+            catch (ArgumentException exception)
+            {
+                await audit.WriteAsync(context.User.Identity?.Name ?? "Unknown",
+                    "Deployment approval denied", $"Request {id}; {exception.Message}",
+                    CancellationToken.None, $"deployment-request:{id}");
+                return Results.BadRequest(new { error = exception.Message });
+            }
             catch (InvalidOperationException exception)
             {
                 await audit.WriteAsync(context.User.Identity?.Name ?? "Unknown",
