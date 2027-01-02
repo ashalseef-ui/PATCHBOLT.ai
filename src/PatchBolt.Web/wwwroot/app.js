@@ -735,7 +735,7 @@ async function loadAdminJobDetails(jobId) {
     const job = await json('/api/admin/manual-jobs/' + encodeURIComponent(jobId));
     const summary = [
       ['Job ID', job.id], ['Type', job.type], ['Current state', job.state],
-      ['Requesting administrator', job.requestedBy], ['Created (UTC)', formatJobTime(job.createdUtc)],
+      ['Requesting user', job.requestedBy], ['Created (UTC)', formatJobTime(job.createdUtc)],
       ['Started (UTC)', formatJobTime(job.startedUtc)], ['Finished (UTC)', formatJobTime(job.finishedUtc)],
       ['Correlation ID', job.correlationId], ['Recorded outcome', job.outcome || 'No outcome recorded'],
       ['Execution evidence', job.evidenceStatus]
