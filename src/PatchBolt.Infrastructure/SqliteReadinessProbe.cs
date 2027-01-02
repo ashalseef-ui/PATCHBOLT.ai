@@ -6,8 +6,11 @@ public sealed class SqliteReadinessProbe
 {
     private readonly string _connectionString;
     private readonly string _packageDirectory;
+    private readonly IPackageSignerEvidenceIntegrityProtector? _integrityProtector;
 
-    public SqliteReadinessProbe(string databasePath, string packageDirectory)
+    public SqliteReadinessProbe(
+        string databasePath, string packageDirectory,
+        IPackageSignerEvidenceIntegrityProtector? integrityProtector = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
@@ -19,11 +22,13 @@ public sealed class SqliteReadinessProbe
             DefaultTimeout = 3
         }.ToString();
         _packageDirectory = Path.GetFullPath(packageDirectory);
+        _integrityProtector = integrityProtector;
     }
 
     public async Task<bool> IsReadyAsync(CancellationToken cancellationToken)
     {
-        if (!Directory.Exists(_packageDirectory))
+        if (!Directory.Exists(_packageDirectory) ||
+            _integrityProtector is null || !_integrityProtector.IsReady)
             return false;
 
         try
@@ -39,7 +44,7 @@ public sealed class SqliteReadinessProbe
             await using var schema = connection.CreateCommand();
             schema.CommandText = """
                 SELECT CASE
-                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 24
+                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 25
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'devices')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_events')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'device_identity_history')
