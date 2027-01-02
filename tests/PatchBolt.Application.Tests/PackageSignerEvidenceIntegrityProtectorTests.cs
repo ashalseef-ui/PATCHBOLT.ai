@@ -22,6 +22,9 @@ public sealed class PackageSignerEvidenceIntegrityProtectorTests
         var rotated = new EnvironmentPackageSignerEvidenceIntegrityProtector(
             $"old-v1={oldKey};new-v2={newKey}", "new-v2");
         Assert.True(rotated.IsReady);
+        Assert.True(rotated.CanVerify("old-v1"));
+        Assert.True(rotated.CanVerify("new-v2"));
+        Assert.False(rotated.CanVerify("missing-v3"));
         Assert.True(rotated.Verify(mac.KeyId, payload, mac.HmacSha256));
 
         var newMac = rotated.Protect(payload);
