@@ -386,7 +386,7 @@ public sealed class SqliteSchemaInitializerTests
             // both applicability-first and signer-first migration orders against
             // retained, populated evidence rather than only empty schemas.
             SqliteSchemaInitializer.Initialize(path);
-            if (legacyState == "applicability-only")
+            if (legacyState is "applicability-only" or "applicability-only-v25")
             {
                 using var secondConnection = new SqliteConnection(new SqliteConnectionStringBuilder
                 {
@@ -416,7 +416,7 @@ public sealed class SqliteSchemaInitializerTests
                     """;
                 second.ExecuteNonQuery();
             }
-            else if (legacyState == "signer-only")
+            else if (legacyState is "signer-only" or "signer-only-v25")
             {
                 using var secondConnection = new SqliteConnection(new SqliteConnectionStringBuilder
                 {
