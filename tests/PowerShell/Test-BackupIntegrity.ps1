@@ -25,6 +25,11 @@ function global:Start-WebAppPool([string]$Name) {
     if (-not $global:PatchBoltFakeStartNoOp) { $global:PatchBoltFakePoolState = 'Started' }
 }
 function global:Start-Sleep([int]$Seconds) { }
+$global:PatchBoltFakeSetAclFailure = $false
+function global:Set-Acl {
+    param([string]$LiteralPath,[object]$AclObject)
+    if ($global:PatchBoltFakeSetAclFailure) { throw 'Access is denied (simulated missing ACL privilege).' }
+}
 
 $global:PatchBoltFakePoolState = 'Started'
 Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1
@@ -78,6 +83,9 @@ try {
     $badAclManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
     $badAclManifest.SecurityDescriptors[0].Sddl = 'not-a-security-descriptor'
     Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $badAclManifest -VerifyHashes } 'Malformed ACL SDDL must be rejected during preflight before restore changes the live tree.'
+    $tamperedManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $tamperedManifest.Files[0].Sha256 = ('0' * 64)
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $tamperedManifest -VerifyHashes } 'Tampered manifest hashes must be rejected.'
 
     $reservedNameTree = Join-Path $temp 'reserved-name'
     New-Item -ItemType Directory -Path $reservedNameTree | Out-Null
@@ -111,6 +119,9 @@ try {
     $corrupt = '{ invalid manifest'
     Assert-Throws { $corrupt | ConvertFrom-Json -ErrorAction Stop } 'Corrupt manifest JSON must be rejected.'
     $aclBefore = Get-PBTreeInventory -Root $backup -CaptureSecurity -AllowManifest
+    $global:PatchBoltFakeSetAclFailure = $true
+    Assert-Throws { Set-PBSecurityDescriptors -Root $backup -Descriptors @($aclBefore.SecurityDescriptors) } 'Insufficient ACL privileges must fail closed and surface the Set-Acl error.'
+    $global:PatchBoltFakeSetAclFailure = $false
     Set-PBSecurityDescriptors -Root $backup -Descriptors @($aclBefore.SecurityDescriptors)
     $aclAfter = Get-PBTreeInventory -Root $backup -CaptureSecurity -AllowManifest
     Assert-True ($aclAfter.SecurityDescriptors.Count -eq $aclBefore.SecurityDescriptors.Count) 'ACL restore must leave a complete descriptor inventory.'
