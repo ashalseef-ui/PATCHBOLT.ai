@@ -70,6 +70,18 @@ public sealed class SqliteReadinessProbe
             if (Convert.ToInt32(await schema.ExecuteScalarAsync(cancellationToken)) != 1)
                 return false;
 
+            // Every persisted evidence row must remain verifiable after key rotation.
+            await using (var evidenceKeys = connection.CreateCommand())
+            {
+                evidenceKeys.CommandText = "SELECT DISTINCT evidence_hmac_key_id FROM package_signer_evidence;";
+                await using var keyReader = await evidenceKeys.ExecuteReaderAsync(cancellationToken);
+                while (await keyReader.ReadAsync(cancellationToken))
+                {
+                    if (!_integrityProtector.CanVerify(keyReader.GetString(0)))
+                        return false;
+                }
+            }
+
             // Existence alone does not prove the IIS identity can persist package bytes.
             var probePath = Path.Combine(_packageDirectory, ".patchbolt-readiness-" + Guid.NewGuid().ToString("N"));
             try
