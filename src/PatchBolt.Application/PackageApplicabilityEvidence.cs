@@ -53,6 +53,15 @@ public sealed record PersistedSignedApplicabilityEvidence(
     string PayloadSha256,
     string RecordHmac);
 
+public sealed record PackageApplicabilityEvidenceMac(string KeyId, string HmacSha256);
+
+public interface IPackageApplicabilityEvidenceIntegrityProtector
+{
+    bool IsReady { get; }
+    PackageApplicabilityEvidenceMac? Protect(string canonicalPayload);
+    bool Verify(string keyId, string canonicalPayload, string hmacSha256);
+}
+
 public interface IPackageApplicabilityEvidenceProvider
 {
     Task<SignedPackageApplicabilityEvidence?> GetEvidenceAsync(
