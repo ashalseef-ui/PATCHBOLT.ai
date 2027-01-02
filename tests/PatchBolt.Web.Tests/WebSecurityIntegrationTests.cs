@@ -431,6 +431,13 @@ public sealed class WebSecurityIntegrationTests
         Assert.Contains(deniedEvents, entry =>
             entry.Outcome.Contains(created.Id, StringComparison.Ordinal) &&
             entry.Outcome.Contains("requester ownership mismatch", StringComparison.Ordinal));
+
+        using var administrator = factory.CreateAdministratorClient();
+        using var detail = await administrator.GetAsync($"/api/admin/manual-jobs/{created.Id}");
+        Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        using var detailJson = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+        Assert.Contains(detailJson.RootElement.GetProperty("history").EnumerateArray(), entry =>
+            entry.GetProperty("action").GetString() == "Manual job access denied");
     }
     [Fact]
     public async Task Administrator_job_console_filters_persisted_jobs_and_returns_details_without_ad_guid()
