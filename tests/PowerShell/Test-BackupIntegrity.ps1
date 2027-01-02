@@ -32,6 +32,20 @@ function global:Set-Acl {
     Microsoft.PowerShell.Security\Set-Acl -LiteralPath $LiteralPath -AclObject $AclObject -ErrorAction Stop
 }
 
+$global:PatchBoltFakeSaclFailure = $false
+function global:Get-Acl {
+    [CmdletBinding()]
+    param([string]$LiteralPath,[switch]$Audit)
+    if ($Audit -and $global:PatchBoltFakeSaclFailure) {
+        throw 'Access is denied (simulated missing SeSecurityPrivilege for SACL read).'
+    }
+    if ($Audit) {
+        Microsoft.PowerShell.Security\Get-Acl -LiteralPath $LiteralPath -Audit -ErrorAction Stop
+    } else {
+        Microsoft.PowerShell.Security\Get-Acl -LiteralPath $LiteralPath -ErrorAction Stop
+    }
+}
+
 $global:PatchBoltFakePoolState = 'Started'
 Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1
 Assert-True ($global:PatchBoltFakePoolState -eq 'Stopped') 'IIS stop transition must wait for and confirm Stopped state.'
@@ -61,6 +75,9 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $source 'nested\empty-subdirectory') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'PatchBolt recovery evidence' -NoNewline
     New-Item -ItemType Directory -Path $backup -Force | Out-Null
+    $global:PatchBoltFakeSaclFailure = $true
+    Assert-Throws { Get-PBTreeInventory -Root $source -CaptureSecurity } 'SACL capture must fail closed when the operator lacks SeSecurityPrivilege.'
+    $global:PatchBoltFakeSaclFailure = $false
     $sourceInventory = Get-PBTreeInventory -Root $source -CaptureSecurity
     Assert-True ($sourceInventory.Files.Count -eq 1) 'Valid source inventory should contain one file.'
     Assert-True ($sourceInventory.Directories.Count -eq 2) 'Directory inventory should include nested and empty directories.'
