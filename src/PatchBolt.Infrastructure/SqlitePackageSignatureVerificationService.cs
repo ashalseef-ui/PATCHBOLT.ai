@@ -101,9 +101,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             string.IsNullOrWhiteSpace(result.SignerSerialNumber) ||
             result.SignerNotBeforeUtc is null ||
             result.SignerNotAfterUtc is null ||
-            result.SignerCertificateChainTrusted is not true ||
-            string.IsNullOrWhiteSpace(result.SignerCertificateChainJson) ||
-            string.IsNullOrWhiteSpace(result.SignerChainStatusJson) ||
+            !HasTrustedSignerCertificateChain(result) ||
             result.SignerNotBeforeUtc!.Value > result.SignerNotAfterUtc!.Value ||
             now < result.SignerNotBeforeUtc!.Value || now > result.SignerNotAfterUtc!.Value ||
             result.SignatureKind is not ("EmbeddedAuthenticode" or "CatalogAuthenticode") ||
@@ -174,9 +172,7 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
             !string.IsNullOrWhiteSpace(result.SignerSerialNumber) &&
             result.SignerNotBeforeUtc is not null &&
             result.SignerNotAfterUtc is not null &&
-            result.SignerCertificateChainTrusted is true &&
-            !string.IsNullOrWhiteSpace(result.SignerCertificateChainJson) &&
-            !string.IsNullOrWhiteSpace(result.SignerChainStatusJson) &&
+            HasTrustedSignerCertificateChain(result) &&
             result.SignerNotBeforeUtc!.Value <= result.SignerNotAfterUtc!.Value &&
             (result.SignatureKind is "EmbeddedAuthenticode" or "CatalogAuthenticode") &&
             result.VerifiedSignatureIndex is >= 0;
@@ -306,6 +302,46 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         return new PackageSignatureVerificationOutcome(artifactId, status, result.Code, result.Message,
             result.OperatingSystemTrustValid, result.ArtifactBytesUnchanged, publisherAccepted,
             result.SignerSubject, acceptedThumbprint, checkedUtc);
+    }
+
+    private static bool HasTrustedSignerCertificateChain(PackageSignatureVerificationResult result)
+    {
+        if (result.SignerCertificateChainTrusted is not true ||
+            string.IsNullOrWhiteSpace(result.SignerThumbprintSha256) ||
+            string.IsNullOrWhiteSpace(result.SignerCertificateChainJson) ||
+            string.IsNullOrWhiteSpace(result.SignerChainStatusJson))
+            return false;
+
+        try
+        {
+            using var chain = JsonDocument.Parse(result.SignerCertificateChainJson);
+            if (chain.RootElement.ValueKind != JsonValueKind.Array || chain.RootElement.GetArrayLength() == 0)
+                return false;
+
+            var expectedLeaf = PackagePublisherPolicyRules.NormalizeThumbprint(result.SignerThumbprintSha256);
+            var first = chain.RootElement[0];
+            if (!first.TryGetProperty("CertificateSha256", out var leafHash) ||
+                leafHash.ValueKind != JsonValueKind.String ||
+                !string.Equals(leafHash.GetString(), expectedLeaf, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            foreach (var element in chain.RootElement.EnumerateArray())
+            {
+                if (!element.TryGetProperty("CertificateSha256", out var certificateHash) ||
+                    certificateHash.ValueKind != JsonValueKind.String ||
+                    certificateHash.GetString() is not { Length: 64 } value ||
+                    !value.All(Uri.IsHexDigit))
+                    return false;
+            }
+
+            using var statuses = JsonDocument.Parse(result.SignerChainStatusJson);
+            return statuses.RootElement.ValueKind == JsonValueKind.Array &&
+                   statuses.RootElement.GetArrayLength() == 0;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static PackageSignatureVerificationResult Reject(string code, string message, bool bytesUnchanged) =>
