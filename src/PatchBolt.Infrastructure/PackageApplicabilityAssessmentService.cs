@@ -47,9 +47,18 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
 
         try
         {
-            var signed = await _provider.GetEvidenceAsync(
-                new PackageApplicabilityEvidenceRequest(packageSha256, UpdateIdentityRules.Normalize(updateIdentity), endpoint),
-                cancellationToken);
+            SignedPackageApplicabilityEvidence? signed;
+            try
+            {
+                signed = await _provider.GetEvidenceAsync(
+                    new PackageApplicabilityEvidenceRequest(packageSha256, UpdateIdentityRules.Normalize(updateIdentity), endpoint),
+                    cancellationToken);
+            }
+            catch (InvalidDataException)
+            {
+                return Block("ApplicabilityEvidenceProviderMalformed",
+                    "The configured source returned an invalid or out-of-bound evidence response.");
+            }
             var validation = PackageApplicabilityEvidenceValidator.Validate(
                 signed, _trust, packageSha256, updateIdentity, nowUtc, _maximumAge);
             if (!validation.Valid || validation.Document is null || validation.Evidence is null)
