@@ -95,7 +95,10 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                 // A fresh cryptographic revalidation above supersedes the age of the original
                 // persisted verification timestamp. If revalidation fails, its explicit blocker is recorded.
                 if (!signerEvidence.Accepted)
+                {
+                    blockers.Add("AuthoritativePackageSignerBindingUnavailable");
                     blockers.Add("PackageSignerEvidenceUnavailable:" + signerEvidence.Code);
+                }
             }
             else
             {
