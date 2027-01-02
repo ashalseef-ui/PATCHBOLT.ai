@@ -51,11 +51,7 @@ try {
     $pool = Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop
     $poolStarted = $pool.Value -eq 'Started'
     if ($poolStarted) {
-        Stop-WebAppPool -Name $AppPoolName -ErrorAction Stop
-        $deadline = (Get-Date).AddMinutes(2)
-        do { Start-Sleep -Seconds 2; $state = (Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop).Value }
-        while ($state -ne 'Stopped' -and (Get-Date) -lt $deadline)
-        if ($state -ne 'Stopped') { throw "IIS application pool '$AppPoolName' did not stop." }
+        Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped
     }
     if (Test-Path -LiteralPath $data -PathType Container) {
         & robocopy.exe $data $rollback /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP
@@ -102,11 +98,7 @@ finally {
         # If no destructive mirror began, recover the original running state even
         # when stopping IIS or creating the rollback copy failed.
         try {
-            Start-WebAppPool -Name $AppPoolName -ErrorAction Stop
-            $deadline = (Get-Date).AddMinutes(2)
-            do { Start-Sleep -Seconds 2; $state = (Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop).Value }
-            while ($state -ne 'Started' -and (Get-Date) -lt $deadline)
-            if ($state -ne 'Started') { throw "IIS application pool '$AppPoolName' did not restart." }
+            Set-PBAppPoolState -Name $AppPoolName -DesiredState Started
         } catch { $outcome = 'Failed'; $failureReason = if ($failureReason) { "$failureReason; IIS restart: $($_.Exception.Message)" } else { "IIS restart: $($_.Exception.Message)" } }
     } elseif ($poolStarted) {
         Write-Warning "Restore failed after live-data modification began. IIS application pool '$AppPoolName' is intentionally left stopped. Preserve rollback copy: $rollback"
@@ -117,11 +109,7 @@ finally {
         $failureReason = "Mandatory audit write failed: $($_.Exception.Message)"
         if ($poolStarted -and $restoreSucceeded) {
             try {
-                Stop-WebAppPool -Name $AppPoolName -ErrorAction Stop
-                $deadline = (Get-Date).AddMinutes(2)
-                do { Start-Sleep -Seconds 2; $state = (Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop).Value }
-                while ($state -ne 'Stopped' -and (Get-Date) -lt $deadline)
-                if ($state -ne 'Stopped') { throw "IIS application pool '$AppPoolName' did not stop after mandatory audit failure." }
+                Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped
             } catch { $failureReason += "; failed to stop IIS after audit failure: $($_.Exception.Message)" }
         }
     }
