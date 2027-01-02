@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using PatchBolt.Application;
 using PatchBolt.Infrastructure;
 using Xunit;
@@ -67,6 +68,16 @@ public sealed class WindowsCatalogSignatureIntegrationTests
                         "Catalog promotion must remain fail-closed until a controlled CAB/MSU fixture proves the full catalog binding contract.");
                     Assert.Equal("CatalogAuthenticode", result.SignatureKind);
                     Assert.Equal(0, result.VerifiedSignatureIndex);
+                    Assert.True(result.SignerCertificateChainTrusted);
+                    Assert.NotNull(result.SignerCertificateChainJson);
+                    Assert.NotNull(result.SignerChainStatusJson);
+                    using (var chainDocument = JsonDocument.Parse(result.SignerCertificateChainJson!))
+                    {
+                        var chainElements = chainDocument.RootElement.EnumerateArray().ToArray();
+                        Assert.NotEmpty(chainElements);
+                        Assert.Equal(result.SignerThumbprintSha256,
+                            chainElements[0].GetProperty("CertificateSha256").GetString());
+                    }
 
                     await File.AppendAllTextAsync(packagePath, "tampered");
                     var tamperedInfo = new FileInfo(packagePath);
