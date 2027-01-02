@@ -70,10 +70,10 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal(1, reader.GetInt32(1));
             Assert.Equal(1, reader.GetInt32(2));
-            Assert.Equal(23, reader.GetInt32(3));
+            Assert.Equal(26, reader.GetInt32(3));
             Assert.Equal(1, reader.GetInt32(4));
             Assert.Equal(1, reader.GetInt32(5));
-            Assert.Equal(23, reader.GetInt32(6));
+            Assert.Equal(26, reader.GetInt32(6));
             Assert.Equal(1, reader.GetInt32(7));
             Assert.Equal(1, reader.GetInt32(8));
             Assert.Equal(1, reader.GetInt32(9));
@@ -82,7 +82,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.Equal(1, reader.GetInt32(12));
             Assert.Equal(1, reader.GetInt32(13));
             Assert.Equal(1, reader.GetInt32(14));
-            Assert.Equal(23, reader.GetInt32(15));
+            Assert.Equal(26, reader.GetInt32(15));
             Assert.Equal(1, reader.GetInt32(16));
             Assert.Equal(1, reader.GetInt32(17));
             Assert.Equal(1, reader.GetInt32(18));
@@ -212,7 +212,7 @@ public sealed class SqliteSchemaInitializerTests
             Assert.True(reader.Read());
             Assert.Equal(1, reader.GetInt32(0));
             Assert.Equal("recorded", reader.GetString(1));
-            Assert.Equal(23, reader.GetInt32(2));
+            Assert.Equal(26, reader.GetInt32(2));
         }
         finally
         {
@@ -228,5 +228,253 @@ public sealed class SqliteSchemaInitializerTests
                 try { if (File.Exists(path + suffix)) File.Delete(path + suffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
+
+
+    [Fact]
+    public void Evidence_schema_reconciliation_preserves_populated_data_in_both_v24_and_v25_migration_orders_and_v23()
+    {
+        AssertEvidenceSchemaReconciles("applicability-only");
+        AssertEvidenceSchemaReconciles("signer-only");
+        AssertEvidenceSchemaReconciles("applicability-only-v25");
+        AssertEvidenceSchemaReconciles("signer-only-v25");
+        AssertEvidenceSchemaReconciles("both");
+        AssertEvidenceSchemaReconciles("v23");
+    }
+
+    private static void AssertEvidenceSchemaReconciles(string legacyState)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"patchbolt-evidence-migration-{Guid.NewGuid():N}.db");
+        try
+        {
+            SqliteSchemaInitializer.Initialize(path);
+            using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+            }.ToString()))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                if (legacyState == "applicability-only")
+                {
+                    command.CommandText = """
+                        INSERT INTO package_applicability_evidence
+                            (evidence_id, package_sha256, update_identity, key_id, payload_base64,
+                             signature_base64, retrieved_from, payload_sha256, record_hmac, retrieved_utc, expires_utc)
+                        VALUES ('app-evidence', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                                'KB9999999:1', 'test-key', 'cGF5bG9hZA==', 'c2lnbmF0dXJl',
+                                'https://updates.example.test', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                                'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+                                '2027-01-01T00:00:00Z', '2027-01-02T00:00:00Z');
+                        DROP TABLE package_signer_evidence;
+                        DELETE FROM schema_migrations WHERE version > 24;
+                        """;
+                }
+                else if (legacyState == "signer-only")
+                {
+                    command.CommandText = """
+                        INSERT INTO package_artifacts
+                            (id, file_name, sha256, size_bytes, package_extension, stored_relative_path,
+                             imported_by, imported_utc, signature_status)
+                        VALUES ('artifact-1', 'fixture.msi',
+                                'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+                                1, '.msi', 'fixture.msi', 'test-admin', '2027-01-01T00:00:00Z', 'Pending');
+                        INSERT INTO package_signer_evidence
+                            (id, artifact_id, artifact_sha256, signer_certificate_sha256, signer_subject,
+                             signer_issuer, signer_serial_number, signer_not_before_utc, signer_not_after_utc,
+                             signature_kind, verified_signature_index, windows_trust_result, revocation_policy,
+                             captured_by, captured_utc, evidence_digest_sha256)
+                        VALUES ('signer-evidence', 'artifact-1',
+                                'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                                'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                                'CN=Patch Publisher', 'CN=Test CA', '01', '2026-01-01T00:00:00Z',
+                                '2028-01-01T00:00:00Z', 'EmbeddedAuthenticode', 0, 'Trusted',
+                                'Online', 'test-admin', '2027-01-01T00:00:00Z',
+                                'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc');
+                        DROP TABLE package_applicability_evidence;
+                        DROP TRIGGER trg_package_signer_evidence_no_update;
+                        DROP TRIGGER trg_package_signer_evidence_no_delete;
+                        ALTER TABLE package_signer_evidence DROP COLUMN evidence_hmac_key_id;
+                        ALTER TABLE package_signer_evidence DROP COLUMN evidence_hmac_sha256;
+                        DELETE FROM schema_migrations WHERE version > 24;
+                        """;
+                }
+                else if (legacyState == "applicability-only-v25")
+                {
+                    command.CommandText = """
+                        INSERT INTO package_applicability_evidence
+                            (evidence_id, package_sha256, update_identity, key_id, payload_base64,
+                             signature_base64, retrieved_from, payload_sha256, record_hmac, retrieved_utc, expires_utc)
+                        VALUES ('app-evidence', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                                'KB9999999:1', 'test-key', 'cGF5bG9hZA==', 'c2lnbmF0dXJl',
+                                'https://updates.example.test', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                                'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+                                '2027-01-01T00:00:00Z', '2027-01-02T00:00:00Z');
+                        DROP TABLE package_signer_evidence;
+                        DELETE FROM schema_migrations WHERE version > 25;
+                        """;
+                }
+                else if (legacyState == "signer-only-v25")
+                {
+                    command.CommandText = """
+                        INSERT INTO package_artifacts
+                            (id, file_name, sha256, size_bytes, package_extension, stored_relative_path,
+                             imported_by, imported_utc, signature_status)
+                        VALUES ('artifact-1', 'fixture.msi',
+                                'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+                                1, '.msi', 'fixture.msi', 'test-admin', '2027-01-01T00:00:00Z', 'Pending');
+                        INSERT INTO package_signer_evidence
+                            (id, artifact_id, artifact_sha256, signer_certificate_sha256, signer_subject,
+                             signer_issuer, signer_serial_number, signer_not_before_utc, signer_not_after_utc,
+                             signature_kind, verified_signature_index, windows_trust_result, revocation_policy,
+                             captured_by, captured_utc, evidence_digest_sha256)
+                        VALUES ('signer-evidence', 'artifact-1',
+                                'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                                'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                                'CN=Patch Publisher', 'CN=Test CA', '01', '2026-01-01T00:00:00Z',
+                                '2028-01-01T00:00:00Z', 'EmbeddedAuthenticode', 0, 'Trusted',
+                                'Online', 'test-admin', '2027-01-01T00:00:00Z',
+                                'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc');
+                        DROP TABLE package_applicability_evidence;
+                        DELETE FROM schema_migrations WHERE version > 25;
+                        """;
+                }
+                else if (legacyState == "both")
+                {
+                    command.CommandText = """
+                        INSERT INTO package_artifacts
+                            (id, file_name, sha256, size_bytes, package_extension, stored_relative_path,
+                             imported_by, imported_utc, signature_status)
+                        VALUES ('artifact-1', 'fixture.msi',
+                                'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+                                1, '.msi', 'fixture.msi', 'test-admin', '2027-01-01T00:00:00Z', 'Pending');
+                        INSERT INTO package_applicability_evidence
+                            (evidence_id, package_sha256, update_identity, key_id, payload_base64,
+                             signature_base64, retrieved_from, payload_sha256, record_hmac, retrieved_utc, expires_utc)
+                        VALUES ('app-evidence', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                                'KB9999999:1', 'test-key', 'cGF5bG9hZA==', 'c2lnbmF0dXJl',
+                                'https://updates.example.test', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                                'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+                                '2027-01-01T00:00:00Z', '2027-01-02T00:00:00Z');
+                        INSERT INTO package_signer_evidence
+                            (id, artifact_id, artifact_sha256, signer_certificate_sha256, signer_subject,
+                             signer_issuer, signer_serial_number, signer_not_before_utc, signer_not_after_utc,
+                             signature_kind, verified_signature_index, windows_trust_result, revocation_policy,
+                             captured_by, captured_utc, evidence_digest_sha256)
+                        VALUES ('signer-evidence', 'artifact-1',
+                                'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                                'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                                'CN=Patch Publisher', 'CN=Test CA', '01', '2026-01-01T00:00:00Z',
+                                '2028-01-01T00:00:00Z', 'EmbeddedAuthenticode', 0, 'Trusted',
+                                'Online', 'test-admin', '2027-01-01T00:00:00Z',
+                                'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc');
+                        DELETE FROM schema_migrations WHERE version >= 24;
+                        """;
+                }
+                else
+                {
+                    command.CommandText = """
+                        DROP TABLE package_applicability_evidence;
+                        DROP TABLE package_signer_evidence;
+                        DELETE FROM schema_migrations WHERE version >= 24;
+                        """;
+                }
+                command.ExecuteNonQuery();
+            }
+
+            // First initialization repairs the legacy one-table state. Then
+            // populate the other evidence table and initialize again. This exercises
+            // both applicability-first and signer-first migration orders against
+            // retained, populated evidence rather than only empty schemas.
+            SqliteSchemaInitializer.Initialize(path);
+            if (legacyState is "applicability-only" or "applicability-only-v25")
+            {
+                using var secondConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+                {
+                    DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+                }.ToString());
+                secondConnection.Open();
+                using var second = secondConnection.CreateCommand();
+                second.CommandText = """
+                    INSERT INTO package_artifacts
+                        (id, file_name, sha256, size_bytes, package_extension, stored_relative_path,
+                         imported_by, imported_utc, signature_status)
+                    VALUES ('artifact-1', 'fixture.msi',
+                            'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+                            1, '.msi', 'fixture.msi', 'test-admin', '2027-01-01T00:00:00Z', 'Pending');
+                    INSERT INTO package_signer_evidence
+                        (id, artifact_id, artifact_sha256, signer_certificate_sha256, signer_subject,
+                         signer_issuer, signer_serial_number, signer_not_before_utc, signer_not_after_utc,
+                         signature_kind, verified_signature_index, windows_trust_result, revocation_policy,
+                         captured_by, captured_utc, evidence_digest_sha256)
+                    VALUES ('signer-evidence', 'artifact-1',
+                            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                            'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                            'CN=Patch Publisher', 'CN=Test CA', '01', '2026-01-01T00:00:00Z',
+                            '2028-01-01T00:00:00Z', 'EmbeddedAuthenticode', 0, 'Trusted',
+                            'Online', 'test-admin', '2027-01-01T00:00:00Z',
+                            'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc');
+                    """;
+                second.ExecuteNonQuery();
+            }
+            else if (legacyState is "signer-only" or "signer-only-v25")
+            {
+                using var secondConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+                {
+                    DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+                }.ToString());
+                secondConnection.Open();
+                using var second = secondConnection.CreateCommand();
+                second.CommandText = """
+                    INSERT INTO package_applicability_evidence
+                        (evidence_id, package_sha256, update_identity, key_id, payload_base64,
+                         signature_base64, retrieved_from, payload_sha256, record_hmac, retrieved_utc, expires_utc)
+                    VALUES ('app-evidence', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                            'KB9999999:1', 'test-key', 'cGF5bG9hZA==', 'c2lnbmF0dXJl',
+                            'https://updates.example.test', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                            'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+                            '2027-01-01T00:00:00Z', '2027-01-02T00:00:00Z');
+                    """;
+                second.ExecuteNonQuery();
+            }
+            SqliteSchemaInitializer.Initialize(path);
+
+            using var verifyConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared, DefaultTimeout = 10
+            }.ToString());
+            verifyConnection.Open();
+            using var verify = verifyConnection.CreateCommand();
+            verify.CommandText = """
+                SELECT
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='package_applicability_evidence'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='package_signer_evidence'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_package_applicability_lookup'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_package_signer_evidence_artifact'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_package_applicability_evidence_no_update'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_package_applicability_evidence_no_delete'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_package_signer_evidence_no_update'),
+                    (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_package_signer_evidence_no_delete'),
+                    (SELECT COUNT(*) FROM pragma_table_info('package_signer_evidence') WHERE name='evidence_hmac_key_id'),
+                    (SELECT COUNT(*) FROM pragma_table_info('package_signer_evidence') WHERE name='evidence_hmac_sha256'),
+                    (SELECT MAX(version) FROM schema_migrations),
+                    (SELECT COUNT(*) FROM package_applicability_evidence WHERE evidence_id='app-evidence'),
+                    (SELECT COUNT(*) FROM package_signer_evidence WHERE id='signer-evidence');
+                """;
+            using var reader = verify.ExecuteReader();
+            Assert.True(reader.Read());
+            for (var i = 0; i < 10; i++)
+                Assert.Equal(1, reader.GetInt32(i));
+            Assert.Equal(26, reader.GetInt32(10));
+            Assert.Equal(legacyState is "applicability-only" or "signer-only" or "applicability-only-v25" or "signer-only-v25" or "both" ? 1 : 0, reader.GetInt32(11));
+            Assert.Equal(legacyState is "applicability-only" or "signer-only" or "applicability-only-v25" or "signer-only-v25" or "both" ? 1 : 0, reader.GetInt32(12));
+        }
+        finally
+        {
+            ClearDatabasePool(path);
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+                try { if (File.Exists(path + suffix)) File.Delete(path + suffix); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
 
 }

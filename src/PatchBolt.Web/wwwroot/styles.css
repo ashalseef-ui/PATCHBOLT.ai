@@ -124,3 +124,17 @@ footer{display:flex;justify-content:space-between;color:#9aa5b6;font-size:9px;le
 #deployment td{white-space:normal;overflow-wrap:anywhere;max-width:240px}
 #deployment td:nth-child(2),#deployment td:nth-child(3){font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px}
 @media(max-width:760px){#deployment .package-upload{grid-template-columns:1fr}}
+
+
+/* Manual job console: distinguish persisted lifecycle states without implying execution. */
+.job-state {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.job-state-queued { color: #8a5a00; }
+.job-state-running { color: #1557a0; }
+.job-state-stoprequested { color: #8a4b00; }
+.job-state-done { color: #176b3a; }
+.job-state-incomplete { color: #805500; }
+.job-state-failed { color: #a12622; }
+.job-state-cancelled { color: #5c6470; }
