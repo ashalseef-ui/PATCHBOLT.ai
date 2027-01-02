@@ -41,6 +41,34 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
 
     public async Task<PackageSignerEvidenceValidationResult> ValidateAsync(
         string artifactId,
+        string actor,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(actor) || actor.Trim().Length > 256 || actor.Any(char.IsControl))
+            throw new ArgumentException("A valid authenticated actor identity is required.", nameof(actor));
+
+        var result = await ValidateCoreAsync(artifactId, cancellationToken);
+        await using var auditConnection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = new SqliteConnectionStringBuilder(_connectionString).DataSource,
+            Mode = SqliteOpenMode.ReadWrite,
+            Cache = SqliteCacheMode.Shared,
+            ForeignKeys = true,
+            DefaultTimeout = 10
+        }.ToString());
+        await auditConnection.OpenAsync(cancellationToken);
+        await using var auditTransaction = auditConnection.BeginTransaction(deferred: false);
+        await SqliteAuditTransactionWriter.InsertAsync(
+            auditConnection, auditTransaction, actor.Trim(),
+            result.Accepted ? "Package signer evidence revalidated" : "Package signer evidence revalidation rejected",
+            $"Artifact {artifactId}; accepted {result.Accepted}; code {result.Code}; signer SHA-256 {result.SignerThumbprintSha256 ?? "unavailable"}.",
+            result.CheckedUtc, cancellationToken, $"package-artifact:{artifactId}");
+        await auditTransaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    private async Task<PackageSignerEvidenceValidationResult> ValidateCoreAsync(
+        string artifactId,
         CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
