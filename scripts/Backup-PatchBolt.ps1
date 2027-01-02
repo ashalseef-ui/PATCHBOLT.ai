@@ -30,11 +30,7 @@ try {
     $pool = Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop
     $poolStarted = $pool.Value -eq 'Started'
     if ($poolStarted) {
-        Stop-WebAppPool -Name $AppPoolName -ErrorAction Stop
-        $deadline = (Get-Date).AddMinutes(2)
-        do { Start-Sleep -Seconds 2; $state = (Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop).Value }
-        while ($state -ne 'Stopped' -and (Get-Date) -lt $deadline)
-        if ($state -ne 'Stopped') { throw "IIS application pool '$AppPoolName' did not stop." }
+        Set-PBAppPoolState -Name $AppPoolName -DesiredState Stopped
     }
     $sourceInventory = Get-PBTreeInventory -Root $data -CaptureSecurity
     if ($sourceInventory.Files.Count -eq 0) { throw 'Source data contains no files; refusing to create an empty backup.' }
@@ -77,11 +73,7 @@ finally {
     $restartFailure = $null
     if ($poolStarted) {
         try {
-            Start-WebAppPool -Name $AppPoolName -ErrorAction Stop
-            $deadline = (Get-Date).AddMinutes(2)
-            do { Start-Sleep -Seconds 2; $state = (Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop).Value }
-            while ($state -ne 'Started' -and (Get-Date) -lt $deadline)
-            if ($state -ne 'Started') { throw "IIS application pool '$AppPoolName' did not restart." }
+            Set-PBAppPoolState -Name $AppPoolName -DesiredState Started
         } catch { $restartFailure = $_.Exception.Message; $outcome = 'Failed'; $failureReason = if ($failureReason) { "$failureReason; IIS restart: $restartFailure" } else { "IIS restart: $restartFailure" } }
     }
     try { Write-PBAuditEvent -AuditPath $auditPath -Operation 'Backup' -BackupId $backupId -Source $data -Destination $destination -ManifestResult $manifestResult -PermissionResult $permissionResult -Outcome $outcome -FailureReason $failureReason }
