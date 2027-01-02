@@ -35,6 +35,28 @@ public sealed class DeploymentRequestRepositoryTests
                 await insert.ExecuteNonQueryAsync();
             }
 
+            var activeJobId = Guid.NewGuid().ToString("N");
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var job = connection.CreateCommand();
+                job.CommandText = """
+                    INSERT INTO manual_jobs
+                        (id, job_type, state, requested_by, created_utc, correlation_id, outcome)
+                    VALUES ($id, 'OnlineScan', 'Queued', 'DOMAIN\\operator', $now, $correlation, '');
+                    INSERT INTO manual_job_targets
+                        (job_id, hostname, ad_object_guid, state, created_utc)
+                    VALUES ($id, 'PC-001', '11111111-1111-1111-1111-111111111111', 'Queued', $now);
+                    """;
+                job.Parameters.AddWithValue("$id", activeJobId);
+                job.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                job.Parameters.AddWithValue("$correlation", Guid.NewGuid().ToString("D"));
+                await job.ExecuteNonQueryAsync();
+            }
+
             var repository = new SqliteDeploymentRequestRepository(path);
             var request = await repository.CreateAsync(
                 new DeploymentRequestInput(packageId, ["PC-001"], ["KB5070001"]),
@@ -46,6 +68,9 @@ public sealed class DeploymentRequestRepositoryTests
             Assert.Contains("TrustedPackageOsBuildApplicabilityUnavailable", request.Blockers);
             Assert.Contains("PersistedSuccessfulPilotEvidenceUnavailable", request.Blockers);
             Assert.Contains("FreshVerifiedScanMissing:PC-001", request.Blockers);
+            Assert.Contains("EndpointIdentityUnverified:PC-001", request.Blockers);
+            Assert.Contains("CurrentEndpointCapacityPowerAndServicingEvidenceUnavailable:PC-001", request.Blockers);
+            Assert.Contains("ActiveJobConflict:PC-001", request.Blockers);
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None));
