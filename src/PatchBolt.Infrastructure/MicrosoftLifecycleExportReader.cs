@@ -237,6 +237,7 @@ internal static class XlsxArchiveSafetyValidator
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var hasContentTypes = false;
             var hasWorkbook = false;
+            var buffer = new byte[81920];
 
             foreach (var entry in archive.Entries)
             {
@@ -251,7 +252,27 @@ internal static class XlsxArchiveSafetyValidator
                 if (entry.Length > 0 && entry.CompressedLength == 0)
                     throw new InvalidDataException("The XLSX archive contains an invalid compressed entry.");
 
-                expandedBytes += entry.Length;
+                long entryBytes = 0;
+                using (var entryStream = entry.Open())
+                {
+                    while (true)
+                    {
+                        var read = entryStream.Read(buffer, 0, buffer.Length);
+                        if (read == 0)
+                            break;
+
+                        if (read > MaximumEntryBytes - entryBytes ||
+                            read > MaximumExpandedBytes - expandedBytes)
+                            throw new InvalidDataException("The XLSX archive exceeds the expanded-size safety limits.");
+
+                        entryBytes += read;
+                        expandedBytes += read;
+                    }
+                }
+
+                if (entryBytes != entry.Length)
+                    throw new InvalidDataException("The XLSX archive contains an entry with an inconsistent expanded size.");
+
                 hasContentTypes |= string.Equals(entry.FullName, "[Content_Types].xml", StringComparison.Ordinal);
                 hasWorkbook |= string.Equals(entry.FullName, "xl/workbook.xml", StringComparison.Ordinal);
             }
