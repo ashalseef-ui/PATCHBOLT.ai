@@ -186,6 +186,7 @@ try {
 
     # Verify the bounded IIS state helper fails when stop never reaches Stopped.
     Import-Module (Join-Path $PSScriptRoot '..\..\scripts\PatchBolt.BackupIntegrity.psm1') -Force -ErrorAction Stop
+    $global:PBIntegrationPoolState = 'Started'
     $env:PBIntegrationNeverStop = '1'
     Assert-Throws {
         Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1
