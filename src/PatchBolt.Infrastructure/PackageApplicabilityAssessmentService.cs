@@ -34,6 +34,13 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
     {
         if (!UpdateIdentityRules.IsValid(updateIdentity))
             return Block("UpdateIdentityMissing", "An exact UpdateID GUID and revision are required.");
+        var existing = await RevalidateAsync(packageSha256, updateIdentity, endpoint, nowUtc, cancellationToken);
+        if (existing.EvidenceId is not null)
+            return existing;
+        if (existing.Assessment.Code is not ("ApplicabilityEvidenceMissing" or "ApplicabilityEvidenceStale" or
+            "ApplicabilityEvidenceTimestampInvalid"))
+            return existing;
+
         try
         {
             var signed = await _provider.GetEvidenceAsync(
@@ -59,6 +66,14 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
         catch (InvalidDataException)
         {
             return Block("ApplicabilityEvidenceConflictOrMalformed", "Persisted or retrieved applicability evidence is conflicting or malformed.");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return Block("ApplicabilityEvidenceProviderMalformed", "The configured source returned malformed signed evidence JSON.");
+        }
+        catch (FormatException)
+        {
+            return Block("ApplicabilityEvidenceProviderMalformed", "The configured source returned invalid evidence encoding.");
         }
         catch (HttpRequestException)
         {
