@@ -87,6 +87,23 @@ public sealed class DeploymentRequestRepositoryTests
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None));
 
+            await using (var deniedAudit = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path, Mode = SqliteOpenMode.ReadOnly
+            }.ToString()))
+            {
+                await deniedAudit.OpenAsync();
+                await using var deniedQuery = deniedAudit.CreateCommand();
+                deniedQuery.CommandText = """
+                    SELECT COUNT(*) FROM audit_events
+                    WHERE actor = $actor AND action = 'Deployment request approval denied'
+                      AND resource = $resource;
+                    """;
+                deniedQuery.Parameters.AddWithValue("$actor", @"DOMAIN\approver");
+                deniedQuery.Parameters.AddWithValue("$resource", $"deployment-request:{request.Id}");
+                Assert.Equal(2L, (long)(await deniedQuery.ExecuteScalarAsync())!);
+            }
+
             var rejected = await repository.RejectAsync(
                 request.Id, @"DOMAIN\administrator", "Evidence is incomplete.", CancellationToken.None);
             Assert.NotNull(rejected);
