@@ -80,6 +80,10 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             path, artifact.PackageExtension, artifact.Sha256, artifact.SizeBytes), cancellationToken);
         if (!fresh.OperatingSystemTrustValid || !fresh.ArtifactBytesUnchanged)
             return Reject(fresh.Code, fresh.Message, fresh.CheckedUtc);
+        if (!fresh.SignerIdentityBoundToVerifiedSignature)
+            return Reject("SignerBindingNotAuthoritative",
+                "The current Windows verifier has not established a supported, exact binding between the signer certificate and the signature accepted for this artifact.",
+                fresh.CheckedUtc);
 
         var freshThumbprint = PackagePublisherPolicyRules.NormalizeThumbprint(fresh.SignerThumbprintSha256);
         if (freshThumbprint is null || freshThumbprint.Length != 64 ||
