@@ -155,8 +155,8 @@ This addendum supersedes the head-SHA and CI-status snapshots above where they d
 | PB-ASG-001 signer binding | #18 | `e73a04d9e790758251d14703f26a6add7b72ef82` | Draft / open | Run #1154 (`53308590982`) in progress on this exact head |
 | PB-ASG-002 applicability | #13 | `92610ef22e12a704f5d464d1be941261a5d95551` | Ready for review / open | Run #1150 (`53308366345`) completed successfully on this exact head |
 | PB-ASG-003 manual job management | #14 | `051ab250517f40c987c4fbafc4b7a7eddb848710` | Draft / open | Run #1061 (`53306637592`) completed successfully on this exact head |
-| PB-REL-001 backup/restore | #19 | `49da462e736224278d8c539240de75fc07b544bf` | Draft / open | Run #1152 (`53308395113`) in progress on this exact head |
-| PB-ARCH-001 integration register | #17 | `cb54f62c7d7e89f197586ee15cbf92235d884236` | Draft / open | Run #1148 (`53308170780`) completed successfully on this exact head |
+| PB-REL-001 backup/restore | #19 | `49da462e736224278d8c539240de75fc07b544bf` | Draft / open | Run #1152 (`53308395113`) completed successfully on this exact head |
+| PB-ARCH-001 integration register | #17 | `cb54f62c7d7e89f197586ee15cbf92235d884236` | Draft / open | Run #1148 (`53308170780`) passed on the prior head; no run returned yet for the current register update |
 
 ### 9.2 Shared SQLite migration — initial collision mitigated; combined proof remains
 
@@ -173,8 +173,8 @@ This is a material mitigation, but not yet the full combined integration proof. 
 - **PR #13:** exact-head CI run #1150 is green. Its migration-order regression now covers the signer-first version-25 case. Authoritative source/key provisioning, full profile-change and source lifecycle coverage, and independent security review remain release blockers.
 - **PR #18:** draft remains fail-closed. The prior run #1151 exposed a Windows CI compile error in the Authenticode test; the certificate assertion was corrected to use `GetCertHashString()`. Further hardening now checks that authenticated persisted Windows trust-result and revocation-policy values match the fresh verifier result and configured policy. A regression test covers a changed fresh trust result. Request creation also holds a read-only artifact lease and rehashes exact bytes through commit; its race test now performs a same-size replacement immediately after the validator returns. Latest exact-head run #1154 is in progress; no green result is claimed yet. Supported signer-to-exact-signature association remains deliberately unimplemented in the production verifier, so package promotion stays blocked.
 - **PR #14:** exact-head CI run #1061 is green; independent review remains outstanding. Its console reports persisted manual job state only and does not execute endpoint work.
-- **PR #19:** exact-head run #1152 is still in progress. Controlled Windows Server/IIS recovery evidence and independent review remain outstanding.
-- **PR #17:** remains a draft integration register, not an integrated candidate. Its current-head CI run #1148 is green, but no combined branch has been built or tested.
+- **PR #19:** exact-head run #1152 completed successfully, including Windows PowerShell 5.1 compatibility, path-safety, backup-integrity, Windows integration, build and .NET test steps. A successful CI run is not a substitute for a controlled Windows Server/IIS recovery drill and independent review.
+- **PR #17:** remains a draft integration register, not an integrated candidate. Run #1148 passed on the previous register head; no CI run has yet been returned for the latest documentation-only register update. No combined branch has been built or tested.
 - No PR was merged, `main` was not changed, and no endpoint execution or deployment was authorized by this audit.
 
 **Recommendation remains: do not merge or deploy.** Finish exact-head CI on PR #18 and PR #19, execute the combined migration-order tests on a coherent integration candidate, and retain independent review and operational recovery gates.
