@@ -27,6 +27,8 @@ function Set-PBAppPoolState {
         [ValidateRange(1,600)][int]$TimeoutSeconds = 120,
         [ValidateRange(1,30)][int]$PollIntervalSeconds = 2
     )
+    $currentState = (Get-WebAppPoolState -Name $Name -ErrorAction Stop).Value
+    if ($currentState -eq $DesiredState) { return }
     if ($DesiredState -eq 'Stopped') { Stop-WebAppPool -Name $Name -ErrorAction Stop }
     else { Start-WebAppPool -Name $Name -ErrorAction Stop }
 
