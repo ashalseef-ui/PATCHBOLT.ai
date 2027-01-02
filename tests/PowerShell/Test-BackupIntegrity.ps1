@@ -181,6 +181,44 @@ try {
     Assert-Throws {
         Write-PBAuditEvent -AuditPath $auditLink -Operation 'Restore' -BackupId 'test-backup' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
     } 'Audit writes must reject a reparse-point audit file.'
+    # Race a final-component symlink replacement against the native no-follow
+    # handle open. The outside target must never receive an audit append.
+    $raceAudit = Join-Path $temp 'audit-race.jsonl'
+    $raceTarget = Join-Path $temp 'audit-race-target.jsonl'
+    $raceReady = Join-Path $temp 'audit-race-ready.txt'
+    Set-Content -LiteralPath $raceTarget -Value 'outside-target-must-remain-unchanged' -NoNewline
+    $raceJob = Start-Job -ArgumentList $raceAudit,$raceTarget,$raceReady -ScriptBlock {
+        param($auditPath,$targetPath,$readyPath)
+        while ($true) {
+            try {
+                if (Test-Path -LiteralPath $auditPath) { Remove-Item -LiteralPath $auditPath -Force -ErrorAction SilentlyContinue }
+                New-Item -ItemType SymbolicLink -Path $auditPath -Target $targetPath -Force -ErrorAction Stop | Out-Null
+                Set-Content -LiteralPath $readyPath -Value 'ready' -NoNewline
+                Start-Sleep -Milliseconds 2
+                Remove-Item -LiteralPath $auditPath -Force -ErrorAction SilentlyContinue
+                [IO.File]::WriteAllText($auditPath, 'ordinary-file')
+                Start-Sleep -Milliseconds 2
+            } catch { Start-Sleep -Milliseconds 1 }
+        }
+    }
+    try {
+        $raceDeadline = (Get-Date).AddSeconds(10)
+        while (-not (Test-Path -LiteralPath $raceReady) -and (Get-Date) -lt $raceDeadline) { Start-Sleep -Milliseconds 50 }
+        Assert-True (Test-Path -LiteralPath $raceReady) 'Concurrent audit path replacer must start before the race test.'
+        for ($raceAttempt = 0; $raceAttempt -lt 100; $raceAttempt++) {
+            try {
+                Write-PBAuditEvent -AuditPath $raceAudit -Operation 'Restore' -BackupId 'race-test' -Source $backup -Destination $source -ManifestResult 'Verified' -PermissionResult 'Restored' -Outcome 'Succeeded' -FailureReason ''
+            } catch {
+                # A rejected open while the symlink is present is an expected safe outcome.
+            }
+        }
+    } finally {
+        if ($null -ne $raceJob) { Stop-Job -Job $raceJob -ErrorAction SilentlyContinue; Remove-Job -Job $raceJob -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $raceAudit) { Remove-Item -LiteralPath $raceAudit -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $raceReady) { Remove-Item -LiteralPath $raceReady -Force -ErrorAction SilentlyContinue }
+    }
+    Assert-True ((Get-Content -LiteralPath $raceTarget -Raw) -eq 'outside-target-must-remain-unchanged') 'Concurrent reparse-point replacement must never redirect audit bytes to the external target.'
+
     $events = @(Get-Content -LiteralPath $audit)
     Assert-True ($events.Count -eq 1) 'Audit event must be persisted.'
     $event = $events[0] | ConvertFrom-Json
