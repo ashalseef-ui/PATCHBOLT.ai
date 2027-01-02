@@ -22,13 +22,14 @@ Example:
 ```
 
 The script:
-1. Validates that the live data and backup paths do not contain one another, and rejects reparse-point roots, existing ancestors and descendants in both the source and completed backup tree so junctions or symbolic links at the configured directory or below it cannot redirect the copy outside the intended data tree.
+1. Validates that the live data and backup paths do not contain one another, and rejects reparse-point roots, existing ancestors and descendants in both the source and backup tree.
 2. Stops the named application pool if it was running and waits for it to stop.
-3. Copies the data directory with Robocopy.
-4. Creates `.patchbolt-backup-manifest.json` with each relative file path, byte length and SHA-256.
-5. Restarts the application pool if it was running before the backup.
+3. Captures a source inventory containing every relative file path, byte length and SHA-256, every directory (including empty directories), and the root/file/directory NTFS security descriptors.
+4. Copies the data directory with Robocopy, then independently compares the copied file and directory inventory and verifies every copied file hash against the stopped source.
+5. Writes `.patchbolt-backup-manifest.json` atomically with the verified file/directory inventory and captured owner/group/DACL/SACL descriptors.
+6. Restarts the application pool if it was running before the backup and records the operation outcome in the recovery audit log.
 
-A Robocopy exit code of 8 or higher is treated as failure. Keep multiple dated backups and copy them to a separate protected location. Do not treat a successful copy as proof of recoverability until a restore drill passes. The backup manifest records each file's relative path, size and SHA-256; restore rejects missing, duplicate, unmanifested or reparse-point files and verifies the restored file inventory again. These hashes detect accidental corruption and file/manifest inconsistency, but they do not prove authenticity if an attacker can replace both the backup and its manifest. Protect the backup destination with restrictive ACLs and encryption, and keep an independently protected/off-host copy.
+A Robocopy exit code of 8 or higher is treated as failure. Keep multiple dated backups and copy them to a separate protected location. Do not treat a successful copy as proof of recoverability until a restore drill passes. The backup manifest records each file's relative path, size and SHA-256, every directory including empty directories, and the captured security descriptors; restore rejects missing, duplicate, unmanifested or reparse-point files and verifies the restored file inventory again. These hashes detect accidental corruption and file/manifest inconsistency, but they do not prove authenticity if an attacker can replace both the backup and its manifest. Protect the backup destination with restrictive ACLs and encryption, and keep an independently protected/off-host copy.
 
 ## Restore a backup
 
