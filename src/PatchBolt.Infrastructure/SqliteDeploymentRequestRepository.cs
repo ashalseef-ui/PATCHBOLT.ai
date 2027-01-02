@@ -68,11 +68,15 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         var endpointEvidence = new List<string>();
         foreach (var hostname in targets)
         {
-            await using var endpoint = connection.CreateCommand();
-            endpoint.Transaction = transaction;
-            endpoint.CommandText = """
-                SELECT EXISTS (
-                    SELECT 1
+            string? collectedText = null;
+            string? lifecycleStatus = null;
+            string? resultJson = null;
+            string? endpointRole = null;
+            await using (var endpoint = connection.CreateCommand())
+            {
+                endpoint.Transaction = transaction;
+                endpoint.CommandText = """
+                    SELECT scan.collected_utc, scan.lifecycle_status, scan.result_json, device.role
                     FROM endpoint_scan_results scan
                     JOIN endpoint_identity_baselines baseline
                       ON baseline.id = scan.identity_baseline_id
@@ -86,18 +90,90 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                     WHERE scan.hostname = $hostname COLLATE NOCASE
                       AND scan.collected_utc >= $minimum
                       AND scan.collected_utc <= $maximum
-                );
+                    ORDER BY scan.collected_utc DESC
+                    LIMIT 1;
+                    """;
+                endpoint.Parameters.AddWithValue("$hostname", hostname);
+                endpoint.Parameters.AddWithValue("$minimum", now.AddMinutes(-30).ToString("O"));
+                endpoint.Parameters.AddWithValue("$maximum", now.AddMinutes(2).ToString("O"));
+                await using var reader = await endpoint.ExecuteReaderAsync(cancellationToken);
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    collectedText = reader.GetString(0);
+                    lifecycleStatus = reader.GetString(1);
+                    resultJson = reader.GetString(2);
+                    endpointRole = reader.GetString(3);
+                }
+            }
+
+            if (resultJson is null)
+            {
+                endpointEvidence.Add(hostname + "=MissingFreshVerifiedScan");
+                blockers.Add("FreshVerifiedScanMissing:" + hostname);
+                blockers.Add("EndpointIdentityUnverified:" + hostname);
+                blockers.Add("CurrentEndpointCapacityPowerAndServicingEvidenceUnavailable:" + hostname);
+            }
+            else
+            {
+                try
+                {
+                    var scan = EndpointScanResultParser.Parse(resultJson);
+                    var collected = DateTimeOffset.Parse(collectedText!, System.Globalization.CultureInfo.InvariantCulture);
+                    if (!string.Equals(scan.ComputerName, hostname, StringComparison.OrdinalIgnoreCase) ||
+                        now - collected > TimeSpan.FromMinutes(30) || collected > now.AddMinutes(2))
+                        blockers.Add("EndpointScanStaleOrMismatched:" + hostname);
+
+                    var isWorkstation = string.Equals(endpointRole, "Workstation", StringComparison.OrdinalIgnoreCase);
+                    if (!isWorkstation) blockers.Add("ProtectedEndpointRole:" + hostname);
+                    var os = scan.OperatingSystem;
+                    if (!os.Contains("Windows 10", StringComparison.OrdinalIgnoreCase) &&
+                        !os.Contains("Windows 11", StringComparison.OrdinalIgnoreCase))
+                        blockers.Add("ProtectedEndpointOsType:" + hostname);
+                    if (!string.Equals(lifecycleStatus, "Supported", StringComparison.Ordinal))
+                        blockers.Add("EndpointLifecycleUnsupportedOrUnknown:" + hostname);
+                    if (scan.PendingReboot) blockers.Add("PendingReboot:" + hostname);
+
+                    var selectedUpdatesPresent = updates.All(selected =>
+                        scan.Updates.Any(observed =>
+                            string.Equals(observed.KnowledgeBase, selected, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(observed.UpdateId, selected, StringComparison.OrdinalIgnoreCase)));
+                    if (!selectedUpdatesPresent)
+                        blockers.Add("SelectedUpdateEvidenceMissing:" + hostname);
+
+                    // Inventory/scan evidence is not a live identity probe. No remote transport is
+                    // permitted in this workflow, so identity remains explicitly unverified.
+                    blockers.Add("LiveEndpointIdentityVerificationUnavailable:" + hostname);
+                    // The scan contract does not include live free-space, power or servicing-process facts.
+                    blockers.Add("CurrentEndpointCapacityPowerAndServicingEvidenceUnavailable:" + hostname);
+                    endpointEvidence.Add(hostname + "=ScanParsed;Role=" + endpointRole +
+                        ";Lifecycle=" + lifecycleStatus + ";PendingReboot=" + scan.PendingReboot);
+                }
+                catch (Exception exception) when (exception is FormatException or InvalidOperationException)
+                {
+                    blockers.Add("EndpointScanEvidenceInvalid:" + hostname);
+                    endpointEvidence.Add(hostname + "=InvalidScanEvidence");
+                }
+            }
+
+            await using var activeJob = connection.CreateCommand();
+            activeJob.Transaction = transaction;
+            activeJob.CommandText = """
+                SELECT COUNT(*)
+                FROM manual_job_targets target
+                JOIN manual_jobs job ON job.id = target.job_id
+                WHERE target.hostname = $hostname COLLATE NOCASE
+                  AND target.state IN ('Queued', 'Running', 'StopRequested')
+                  AND job.state IN ('Queued', 'Running', 'StopRequested');
                 """;
-            endpoint.Parameters.AddWithValue("$hostname", hostname);
-            endpoint.Parameters.AddWithValue("$minimum", now.AddMinutes(-30).ToString("O"));
-            endpoint.Parameters.AddWithValue("$maximum", now.AddMinutes(2).ToString("O"));
-            var present = Convert.ToInt32(await endpoint.ExecuteScalarAsync(cancellationToken),
-                System.Globalization.CultureInfo.InvariantCulture) == 1;
-            endpointEvidence.Add(hostname + "=" + (present ? "Verified" : "Missing"));
-            if (!present) blockers.Add("FreshVerifiedScanMissing:" + hostname);
+            activeJob.Parameters.AddWithValue("$hostname", hostname);
+            var activeCount = Convert.ToInt32(await activeJob.ExecuteScalarAsync(cancellationToken),
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (activeCount > 0) blockers.Add("ActiveJobConflict:" + hostname);
         }
 
-        // No trusted package OS/build applicability record or persisted successful pilot workflow exists yet.
+        // These are hard blockers until independently verifiable, persisted evidence sources exist.
+        // Catalogue observations are never promoted into package trust or applicability evidence.
+        blockers.Add("AuthoritativePackageSignerBindingUnavailable");
         blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable");
         blockers.Add("PersistedSuccessfulPilotEvidenceUnavailable");
 
