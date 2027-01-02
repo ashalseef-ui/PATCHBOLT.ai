@@ -95,7 +95,7 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
             return Block("UpdateIdentityMissing", "An exact UpdateID GUID and revision are required.");
         try
         {
-            var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, cancellationToken);
+            var persisted = await _store.GetLatestAsync(packageSha256, updateIdentity, endpoint, cancellationToken);
             if (persisted is null)
                 return Block("ApplicabilityEvidenceMissing", "No persisted signed applicability evidence exists for this exact package/update pair.");
             var signed = new SignedPackageApplicabilityEvidence(
