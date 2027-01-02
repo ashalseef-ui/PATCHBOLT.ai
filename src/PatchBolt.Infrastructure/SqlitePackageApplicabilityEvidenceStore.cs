@@ -13,20 +13,36 @@ namespace PatchBolt.Infrastructure;
 public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabilityEvidenceStore
 {
     private readonly string _connectionString;
-    private readonly byte[] _integrityKey;
+    private readonly IPackageApplicabilityEvidenceIntegrityProtector _integrityProtector;
 
     public SqlitePackageApplicabilityEvidenceStore(string databasePath, byte[] integrityKey)
+        : this(databasePath, CreateLegacyProtector(integrityKey))
+    {
+    }
+
+    public SqlitePackageApplicabilityEvidenceStore(
+        string databasePath,
+        IPackageApplicabilityEvidenceIntegrityProtector integrityProtector)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
-        if (integrityKey is null || integrityKey.Length < 32)
-            throw new ArgumentException("A separately provisioned evidence integrity key of at least 256 bits is required.", nameof(integrityKey));
-        _integrityKey = integrityKey.ToArray();
+        ArgumentNullException.ThrowIfNull(integrityProtector);
+        if (!integrityProtector.IsReady)
+            throw new ArgumentException("A separately provisioned applicability evidence HMAC key ring with an active 256-bit key is required.", nameof(integrityProtector));
+        _integrityProtector = integrityProtector;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = databasePath, Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared, ForeignKeys = true, DefaultTimeout = 10
         }.ToString();
         SqliteSchemaInitializer.Initialize(databasePath);
+    }
+
+    private static IPackageApplicabilityEvidenceIntegrityProtector CreateLegacyProtector(byte[] integrityKey)
+    {
+        if (integrityKey is null || integrityKey.Length < 32)
+            throw new ArgumentException("A separately provisioned evidence integrity key of at least 256 bits is required.", nameof(integrityKey));
+        return new EnvironmentPackageApplicabilityEvidenceIntegrityProtector(
+            "legacy=" + Convert.ToBase64String(integrityKey), "legacy");
     }
 
     public async Task AppendAsync(
@@ -42,12 +58,15 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
         if (!string.Equals(actualDigest, payloadSha256, StringComparison.Ordinal) ||
             !string.Equals(document.EvidenceId, document.EvidenceId.Trim(), StringComparison.Ordinal))
             throw new CryptographicException("Evidence payload digest is inconsistent.");
-        var hmac = ComputeHmac(document.EvidenceId, document.PackageSha256.ToLowerInvariant(),
+        var canonicalPayload = Canonicalize(document.EvidenceId, document.PackageSha256.ToLowerInvariant(),
             UpdateIdentityRules.Normalize(document.UpdateIdentity),
             signedEvidence.KeyId, signedEvidence.PayloadBase64, signedEvidence.SignatureBase64,
             signedEvidence.RetrievedFrom, payloadSha256,
             document.RetrievedUtc.ToUniversalTime().ToString("O"),
             document.ExpiresUtc.ToUniversalTime().ToString("O"));
+        var mac = _integrityProtector.Protect(canonicalPayload)
+            ?? throw new CryptographicException("Applicability evidence HMAC key ring is not ready.");
+        var hmac = mac.HmacSha256;
 
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -104,11 +123,10 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
             string expected;
             try
             {
-                expected = ComputeHmac(item.EvidenceId, item.PackageSha256, item.UpdateIdentity,
+                var canonicalPayload = Canonicalize(item.EvidenceId, item.PackageSha256, item.UpdateIdentity,
                     item.KeyId, item.PayloadBase64, item.SignatureBase64, item.RetrievedFrom,
                     item.PayloadSha256, retrieved, expires);
-                if (!CryptographicOperations.FixedTimeEquals(
-                        Convert.FromHexString(expected), Convert.FromHexString(item.RecordHmac)))
+                if (!_integrityProtector.Verify(canonicalPayload, item.RecordHmac))
                     throw new CryptographicException("Persisted applicability evidence integrity verification failed.");
                 var payload = Convert.FromBase64String(item.PayloadBase64);
                 var digest = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
@@ -159,9 +177,6 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
         return latest;
     }
 
-    private string ComputeHmac(params string[] fields)
-    {
-        var bytes = Encoding.UTF8.GetBytes(string.Join("\n", fields));
-        return Convert.ToHexString(HMACSHA256.HashData(_integrityKey, bytes)).ToLowerInvariant();
-    }
+    private static string Canonicalize(params string[] fields) =>
+        string.Join("\n", fields);
 }
