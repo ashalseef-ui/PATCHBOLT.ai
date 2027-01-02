@@ -119,6 +119,7 @@ if (applicabilityConfigured)
         new SignedJsonPackageApplicabilityEvidenceProvider(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient("PatchBoltApplicabilityEvidence"),
             applicabilityEndpoint!, applicabilitySourcePrefix!));
+    builder.Services.AddSingleton<IPackageApplicabilityEvidenceIntegrityProtector>(integrityProtector);
     builder.Services.AddSingleton<IPackageApplicabilityEvidenceStore>(_ =>
         new SqlitePackageApplicabilityEvidenceStore(databasePath, integrityProtector));
     builder.Services.AddSingleton<IPackageApplicabilityAssessmentService>(sp =>
