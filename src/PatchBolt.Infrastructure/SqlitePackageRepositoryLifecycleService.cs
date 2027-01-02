@@ -323,8 +323,9 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
             }
 
             // Reacquire SQLite's write reservation before the final reference/lease check.
-            // This serializes deletion against upload lease creation and metadata insertion.
-            // The previously committed intent makes a crash at any point here recoverable.
+            // Keep this short transaction across File.Delete so lease creation and metadata
+            // insertion cannot race the final check. The durable Deleting intent was committed
+            // earlier, so a crash/rollback here leaves a retryable journal state.
             await using (var connection = new SqliteConnection(_connectionString))
             {
                 await connection.OpenAsync(cancellationToken);
