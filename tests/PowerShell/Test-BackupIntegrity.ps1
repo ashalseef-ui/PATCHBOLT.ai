@@ -8,6 +8,44 @@ function Assert-Throws([scriptblock]$Action,[string]$Message) {
     try { & $Action | Out-Null } catch { $threw = $true }
     if (-not $threw) { throw $Message }
 }
+
+# Mock IIS cmdlets to exercise state transitions and failure paths without IIS.
+$global:PatchBoltFakePoolState = 'Started'
+$global:PatchBoltFakeStopFailure = $false
+$global:PatchBoltFakeStartFailure = $false
+$global:PatchBoltFakeStopNoOp = $false
+$global:PatchBoltFakeStartNoOp = $false
+function global:Get-WebAppPoolState([string]$Name) { [pscustomobject]@{ Value = $global:PatchBoltFakePoolState } }
+function global:Stop-WebAppPool([string]$Name) {
+    if ($global:PatchBoltFakeStopFailure) { throw 'Simulated IIS stop failure.' }
+    if (-not $global:PatchBoltFakeStopNoOp) { $global:PatchBoltFakePoolState = 'Stopped' }
+}
+function global:Start-WebAppPool([string]$Name) {
+    if ($global:PatchBoltFakeStartFailure) { throw 'Simulated IIS start failure.' }
+    if (-not $global:PatchBoltFakeStartNoOp) { $global:PatchBoltFakePoolState = 'Started' }
+}
+function global:Start-Sleep([int]$Seconds) { }
+
+$global:PatchBoltFakePoolState = 'Started'
+Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1
+Assert-True ($global:PatchBoltFakePoolState -eq 'Stopped') 'IIS stop transition must wait for and confirm Stopped state.'
+$global:PatchBoltFakeStopFailure = $true
+Assert-Throws { Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1 } 'IIS stop command failure must be surfaced.'
+$global:PatchBoltFakeStopFailure = $false
+$global:PatchBoltFakeStopNoOp = $true
+$global:PatchBoltFakePoolState = 'Started'
+Assert-Throws { Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1 } 'IIS stop timeout must be surfaced when the pool remains Started.'
+$global:PatchBoltFakeStopNoOp = $false
+$global:PatchBoltFakePoolState = 'Stopped'
+Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Started -TimeoutSeconds 1 -PollIntervalSeconds 1
+Assert-True ($global:PatchBoltFakePoolState -eq 'Started') 'IIS start transition must wait for and confirm Started state.'
+$global:PatchBoltFakeStartFailure = $true
+Assert-Throws { Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Started -TimeoutSeconds 1 -PollIntervalSeconds 1 } 'IIS start command failure must be surfaced.'
+$global:PatchBoltFakeStartFailure = $false
+$global:PatchBoltFakeStartNoOp = $true
+$global:PatchBoltFakePoolState = 'Stopped'
+Assert-Throws { Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Started -TimeoutSeconds 1 -PollIntervalSeconds 1 } 'IIS start timeout must be surfaced when the pool remains Stopped.'
+$global:PatchBoltFakeStartNoOp = $false
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('PatchBolt-BackupIntegrity-' + [Guid]::NewGuid().ToString('N'))
 $source = Join-Path $temp 'source'; $backup = Join-Path $temp 'backup'; $audit = Join-Path $temp '.patchbolt-recovery-audit.jsonl'
 try {
