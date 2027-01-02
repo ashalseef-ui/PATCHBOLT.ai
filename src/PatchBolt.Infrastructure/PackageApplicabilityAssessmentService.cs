@@ -76,6 +76,10 @@ public sealed class PackageApplicabilityAssessmentService : IPackageApplicabilit
         {
             return Block("PersistedApplicabilityEvidenceTampered", "Persisted applicability evidence failed its external-key integrity check.");
         }
+        catch (InvalidDataException)
+        {
+            return Block("PersistedApplicabilityEvidenceConflict", "Conflicting signed applicability records exist for this exact package/update pair.");
+        }
     }
 
     private static PackageApplicabilityEvaluation Block(string code, string explanation) =>
