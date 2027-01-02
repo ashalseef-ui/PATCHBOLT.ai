@@ -538,6 +538,33 @@ public sealed class WebSecurityIntegrationTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Administrator_job_details_include_append_only_audit_history_for_creation_and_cancellation()
+    {
+        using var factory = new PatchBoltWebApplicationFactory();
+        using var client = factory.CreateAdministratorClient();
+        var jobs = factory.Services.GetRequiredService<IManualJobRepository>();
+        var created = await jobs.CreateAsync(ManualJobType.OnlineScan, "another-operator",
+            [("PC-ADMIN-HISTORY", Guid.NewGuid().ToString("D"))], CancellationToken.None);
+
+        using var tokenResponse = await client.GetAsync("/api/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var requestToken = tokenJson.RootElement.GetProperty("requestToken").GetString();
+        using var cancelRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/jobs/{created.Id}/cancel");
+        cancelRequest.Headers.Add("RequestVerificationToken", requestToken);
+        using var cancelled = await client.SendAsync(cancelRequest);
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+
+        using var detail = await client.GetAsync($"/api/admin/manual-jobs/{created.Id}");
+        Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        using var detailJson = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+        var history = detailJson.RootElement.GetProperty("history").EnumerateArray().ToArray();
+        Assert.Contains(history, entry => entry.GetProperty("action").GetString() == "Manual scan job queued");
+        Assert.Contains(history, entry => entry.GetProperty("action").GetString() == "Manual job cancelled");
+        Assert.All(history, entry => Assert.True(entry.GetProperty("id").GetInt64() > 0));
+    }
+
 }
 
 internal sealed class PatchBoltWebApplicationFactory(bool failLifecycleRefresh = false) : WebApplicationFactory<Program>
