@@ -112,7 +112,7 @@ public sealed class PackageSignerEvidenceValidatorTests
     }
 
     [Fact]
-    public async Task Signer_evidence_digest_detects_database_row_tampering()
+    public async Task Signer_evidence_hmac_detects_database_row_tampering()
     {
         var fixture = await CreateVerifiedFixtureAsync();
         try
