@@ -180,7 +180,7 @@ try {
     } 'A rollback copy with a hash mismatch must abort before destructive restore.'
     $global:PBIntegrationRobocopyMode = ''
     Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Rollback inventory mismatch must restore the original running pool state.'
-    Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'rollback-copy-failure-sentinel') 'Rollback mismatch must not alter live data.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'must-survive-reparse-insertion') 'Rollback mismatch must not alter live data.'
 
     # A restore Robocopy error occurs after the destructive boundary; leave IIS stopped.
     $global:PBIntegrationRobocopyMode = 'RestoreCopyFailure'
