@@ -46,7 +46,7 @@ if (-not (Test-Path -LiteralPath $rollbackRoot -PathType Container)) { New-Item 
 Assert-NoReparsePointPath -Path $rollbackRoot
 $rollback = Join-Path $rollbackRoot ("PatchBolt-before-restore-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $rollback -ErrorAction Stop | Out-Null
-$poolStarted = $false; $restoreSucceeded = $false
+$poolStarted = $false; $restoreSucceeded = $false; $restoreMutationStarted = $false
 try {
     $pool = Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop
     $poolStarted = $pool.Value -eq 'Started'
@@ -65,6 +65,7 @@ try {
         $rollbackInventory = Get-PBTreeInventory -Root $rollback
         Assert-PBTreeInventoriesEqual -Expected $liveInventory -Actual $rollbackInventory -Context 'Pre-restore rollback copy' | Out-Null
     }
+    $restoreMutationStarted = $true
     New-Item -ItemType Directory -Path $data -Force -ErrorAction Stop | Out-Null
     Assert-NoReparsePointPath -Path $data
     & robocopy.exe $backup $data /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:5 /XJ /NP /XF '.patchbolt-backup-manifest.json'
@@ -97,7 +98,9 @@ catch {
     throw
 }
 finally {
-    if ($poolStarted -and $restoreSucceeded) {
+    if ($poolStarted -and ($restoreSucceeded -or -not $restoreMutationStarted)) {
+        # If no destructive mirror began, recover the original running state even
+        # when stopping IIS or creating the rollback copy failed.
         try {
             Start-WebAppPool -Name $AppPoolName -ErrorAction Stop
             $deadline = (Get-Date).AddMinutes(2)
@@ -106,10 +109,22 @@ finally {
             if ($state -ne 'Started') { throw "IIS application pool '$AppPoolName' did not restart." }
         } catch { $outcome = 'Failed'; $failureReason = if ($failureReason) { "$failureReason; IIS restart: $($_.Exception.Message)" } else { "IIS restart: $($_.Exception.Message)" } }
     } elseif ($poolStarted) {
-        Write-Warning "Restore failed. IIS application pool '$AppPoolName' is intentionally left stopped. Preserve rollback copy: $rollback"
+        Write-Warning "Restore failed after live-data modification began. IIS application pool '$AppPoolName' is intentionally left stopped. Preserve rollback copy: $rollback"
     }
     try { Write-PBAuditEvent -AuditPath $auditPath -Operation 'Restore' -BackupId $backupId -Source $backup -Destination $data -ManifestResult $manifestResult -PermissionResult $permissionResult -Outcome $outcome -FailureReason $failureReason }
-    catch { $outcome = 'Failed'; $failureReason = "Mandatory audit write failed: $($_.Exception.Message)" }
+    catch {
+        $outcome = 'Failed'
+        $failureReason = "Mandatory audit write failed: $($_.Exception.Message)"
+        if ($poolStarted -and $restoreSucceeded) {
+            try {
+                Stop-WebAppPool -Name $AppPoolName -ErrorAction Stop
+                $deadline = (Get-Date).AddMinutes(2)
+                do { Start-Sleep -Seconds 2; $state = (Get-WebAppPoolState -Name $AppPoolName -ErrorAction Stop).Value }
+                while ($state -ne 'Stopped' -and (Get-Date) -lt $deadline)
+                if ($state -ne 'Stopped') { throw "IIS application pool '$AppPoolName' did not stop after mandatory audit failure." }
+            } catch { $failureReason += "; failed to stop IIS after audit failure: $($_.Exception.Message)" }
+        }
+    }
 }
 if ($outcome -ne 'Succeeded') { throw "Restore did not complete successfully. $failureReason. Pre-restore copy: $rollback" }
 Write-Output "Restore, SHA-256 inventory and ACL restoration completed. Pre-restore copy: $rollback"
