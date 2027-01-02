@@ -26,11 +26,14 @@ function Get-WebAppPoolState {
 function Stop-WebAppPool {
     param([string]$Name)
     if ($env:PBIntegrationStateFile) {
-        Set-Content -LiteralPath $env:PBIntegrationStateFile -Value 'Stopped' -NoNewline
+        if ($env:PBIntegrationNeverStop -ne '1') {
+            Set-Content -LiteralPath $env:PBIntegrationStateFile -Value 'Stopped' -NoNewline
+        }
         if ($env:PBIntegrationStopMarker) { Set-Content -LiteralPath $env:PBIntegrationStopMarker -Value 'Stopped' -NoNewline }
         if ($env:PBIntegrationHoldAfterStop -eq '1') { Start-Sleep -Seconds 60 }
         return
     }
+    if ($env:PBIntegrationNeverStop -eq '1') { return }
     if ($global:PBIntegrationStopFailure) { throw 'Simulated IIS stop failure.' }
     $global:PBIntegrationPoolState = 'Stopped'
 }
@@ -53,6 +56,44 @@ $global:PBIntegrationPoolState = 'Started'
 $global:PBIntegrationGetStateFailure = $false
 $global:PBIntegrationStopFailure = $false
 $global:PBIntegrationStartFailure = $false
+$global:PBIntegrationAclFailure = $false
+$global:PBIntegrationRobocopyMode = ''
+$global:PBIntegrationRobocopyCallCount = 0
+$global:PBRealRobocopyPath = (Get-Command robocopy.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+
+# A function with the native command's name provides deterministic fault
+# injection while delegating all normal operations to the real Windows tool.
+function global:robocopy.exe {
+    $copyArgs = @($args)
+    $isMirror = $copyArgs -contains '/MIR'
+    $global:PBIntegrationRobocopyCallCount++
+    if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'RollbackCopyFailure') {
+        $global:LASTEXITCODE = 8
+        return
+    }
+    & $global:PBRealRobocopyPath @copyArgs
+    $nativeExit = $global:LASTEXITCODE
+    if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'RollbackCopyMismatch') {
+        $rollbackFile = Join-Path $copyArgs[1] 'nested\data.txt'
+        Set-Content -LiteralPath $rollbackFile -Value 'corrupt-rollback-copy' -NoNewline
+    }
+    if ($isMirror -and $global:PBIntegrationRobocopyMode -eq 'RestoreCopyFailure') {
+        $global:LASTEXITCODE = 8
+        return
+    }
+    if ($isMirror -and $global:PBIntegrationRobocopyMode -eq 'RestoreHashMismatch') {
+        $restoredFile = Join-Path $copyArgs[1] 'nested\data.txt'
+        Set-Content -LiteralPath $restoredFile -Value 'post-copy-tampering' -NoNewline
+        $global:LASTEXITCODE = 1
+        return
+    }
+    $global:LASTEXITCODE = $nativeExit
+}
+function global:Set-Acl {
+    param([string]$LiteralPath,[object]$AclObject)
+    if ($global:PBIntegrationAclFailure) { throw 'Simulated ACL restore privilege failure.' }
+    Microsoft.PowerShell.Security\Set-Acl -LiteralPath $LiteralPath -AclObject $AclObject -ErrorAction Stop
+}
 
 $source = Join-Path $temp 'live-data'
 $backupRoot = Join-Path $temp 'backups'
@@ -95,6 +136,62 @@ try {
     $global:PBIntegrationStopFailure = $false
     Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'A pre-mutation stop failure must preserve the original running pool state.'
     Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'must-survive-stop-failure') 'A pre-mutation stop failure must not modify live data.'
+
+    # Rollback copy exit failure must prevent the destructive mirror.
+    Set-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Value 'rollback-copy-failure-sentinel' -NoNewline
+    $global:PBIntegrationRobocopyMode = 'RollbackCopyFailure'
+    $global:PBIntegrationRobocopyCallCount = 0
+    Assert-Throws {
+        & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
+    } 'A failed rollback copy must abort before destructive restore.'
+    $global:PBIntegrationRobocopyMode = ''
+    Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Rollback copy failure before mutation must restore the original running pool state.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'rollback-copy-failure-sentinel') 'Rollback copy failure must leave live data unchanged.'
+
+    # A successful Robocopy exit is insufficient: independently detect rollback hash mismatch.
+    $global:PBIntegrationRobocopyMode = 'RollbackCopyMismatch'
+    $global:PBIntegrationRobocopyCallCount = 0
+    Assert-Throws {
+        & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
+    } 'A rollback copy with a hash mismatch must abort before destructive restore.'
+    $global:PBIntegrationRobocopyMode = ''
+    Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Rollback inventory mismatch must restore the original running pool state.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'rollback-copy-failure-sentinel') 'Rollback mismatch must not alter live data.'
+
+    # A restore Robocopy error occurs after the destructive boundary; leave IIS stopped.
+    $global:PBIntegrationRobocopyMode = 'RestoreCopyFailure'
+    $global:PBIntegrationRobocopyCallCount = 0
+    Assert-Throws {
+        & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
+    } 'A restore Robocopy error must never report success.'
+    $global:PBIntegrationRobocopyMode = ''
+    Assert-True ($global:PBIntegrationPoolState -eq 'Stopped') 'A restore copy failure after mutation begins must leave IIS stopped.'
+
+    # Detect a post-copy content change even when Robocopy reports a non-error exit.
+    $global:PBIntegrationRobocopyMode = 'RestoreHashMismatch'
+    $global:PBIntegrationRobocopyCallCount = 0
+    Assert-Throws {
+        & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
+    } 'A post-copy SHA-256 mismatch must never report restore success.'
+    $global:PBIntegrationRobocopyMode = ''
+    Assert-True ($global:PBIntegrationPoolState -eq 'Stopped') 'A post-copy integrity failure must leave IIS stopped.'
+
+    # ACL restoration failure after the destructive boundary must fail closed.
+    $global:PBIntegrationAclFailure = $true
+    Assert-Throws {
+        & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
+    } 'An ACL restore failure must never report success.'
+    $global:PBIntegrationAclFailure = $false
+    Assert-True ($global:PBIntegrationPoolState -eq 'Stopped') 'An ACL restore failure after mutation begins must leave IIS stopped.'
+
+    # Verify the bounded IIS state helper fails when stop never reaches Stopped.
+    Import-Module (Join-Path $PSScriptRoot '..\..\scripts\PatchBolt.BackupIntegrity.psm1') -Force -ErrorAction Stop
+    $env:PBIntegrationNeverStop = '1'
+    Assert-Throws {
+        Set-PBAppPoolState -Name 'PatchBolt-Test' -DesiredState Stopped -TimeoutSeconds 1 -PollIntervalSeconds 1
+    } 'The IIS state helper must time out if the pool never reaches the requested state.'
+    Remove-Item Env:PBIntegrationNeverStop -ErrorAction SilentlyContinue
+    $global:PBIntegrationPoolState = 'Started'
 
     # A start failure after restore must report failure and leave the pool stopped.
     $global:PBIntegrationStartFailure = $true
