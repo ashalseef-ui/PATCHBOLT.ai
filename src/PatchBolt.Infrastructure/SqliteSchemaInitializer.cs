@@ -768,10 +768,15 @@ public static class SqliteSchemaInitializer
                 cleanupJournal.ExecuteNonQuery();
             }
 
+
+            // PR #13 and PR #18 both historically claimed migration 24. Do not gate
+            // either evidence schema on the recorded version: existing databases may
+            // have version 24 (or 25) with only one table. Reconcile both schemas
+            // transactionally on every startup; all DDL below is idempotent.
+            using (var evidenceSchema = connection.CreateCommand())
             {
-                using var applicabilityEvidence = connection.CreateCommand();
-                applicabilityEvidence.Transaction = transaction;
-                applicabilityEvidence.CommandText = """
+                evidenceSchema.Transaction = transaction;
+                evidenceSchema.CommandText = """
                     CREATE TABLE IF NOT EXISTS package_applicability_evidence (
                         evidence_id TEXT PRIMARY KEY,
                         package_sha256 TEXT NOT NULL CHECK (length(package_sha256) = 64),
@@ -802,15 +807,92 @@ public static class SqliteSchemaInitializer
                         SELECT RAISE(ABORT, 'package applicability evidence is append-only');
                     END;
 
+                    CREATE TABLE IF NOT EXISTS package_signer_evidence (
+                        id TEXT PRIMARY KEY,
+                        artifact_id TEXT NOT NULL REFERENCES package_artifacts(id),
+                        artifact_sha256 TEXT NOT NULL CHECK (length(artifact_sha256) = 64),
+                        signer_certificate_sha256 TEXT NOT NULL CHECK (length(signer_certificate_sha256) = 64),
+                        signer_subject TEXT NOT NULL,
+                        signer_issuer TEXT NOT NULL,
+                        signer_serial_number TEXT NOT NULL,
+                        signer_not_before_utc TEXT NOT NULL,
+                        signer_not_after_utc TEXT NOT NULL,
+                        signature_kind TEXT NOT NULL CHECK (signature_kind IN ('EmbeddedAuthenticode', 'CatalogAuthenticode')),
+                        verified_signature_index INTEGER NOT NULL CHECK (verified_signature_index >= 0),
+                        windows_trust_result TEXT NOT NULL,
+                        revocation_policy TEXT NOT NULL,
+                        captured_by TEXT NOT NULL,
+                        captured_utc TEXT NOT NULL,
+                        evidence_digest_sha256 TEXT NOT NULL CHECK (length(evidence_digest_sha256) = 64),
+                        evidence_hmac_key_id TEXT NOT NULL DEFAULT '',
+                        evidence_hmac_sha256 TEXT NOT NULL DEFAULT '',
+                        UNIQUE(artifact_id)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_package_signer_evidence_artifact
+                    ON package_signer_evidence(artifact_id, captured_utc DESC);
+
+                    CREATE TRIGGER IF NOT EXISTS trg_package_signer_evidence_no_update
+                    BEFORE UPDATE ON package_signer_evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'package signer evidence is append-only');
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_package_signer_evidence_no_delete
+                    BEFORE DELETE ON package_signer_evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'package signer evidence is append-only');
+                    END;
+                    """;
+                evidenceSchema.ExecuteNonQuery();
+            }
+
+            // Older signer-only v24 databases predate the HMAC columns. Add them
+            // independently so an existing evidence table is upgraded in place.
+            EnsureTableColumn(connection, transaction, "package_signer_evidence",
+                "evidence_hmac_key_id", "TEXT NOT NULL DEFAULT ''");
+            EnsureTableColumn(connection, transaction, "package_signer_evidence",
+                "evidence_hmac_sha256", "TEXT NOT NULL DEFAULT ''");
+
+            using (var evidenceVersion = connection.CreateCommand())
+            {
+                evidenceVersion.Transaction = transaction;
+                evidenceVersion.CommandText = """
                     INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
                     VALUES (24, $applied);
+                    INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
+                    VALUES (25, $applied);
+                    INSERT OR IGNORE INTO schema_migrations(version, applied_utc)
+                    VALUES (26, $applied);
                     """;
-                applicabilityEvidence.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
-                applicabilityEvidence.ExecuteNonQuery();
+                evidenceVersion.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                evidenceVersion.ExecuteNonQuery();
             }
 
             transaction.Commit();
         }
+    }
+
+
+    private static void EnsureTableColumn(
+        SqliteConnection connection, SqliteTransaction transaction, string table, string name, string definition)
+    {
+        // Table and column identifiers are private call-site constants, never user input.
+        using var check = connection.CreateCommand();
+        check.Transaction = transaction;
+        check.CommandText = $"PRAGMA table_info({table});";
+        using var reader = check.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), name, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+
+        using var alter = connection.CreateCommand();
+        alter.Transaction = transaction;
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {name} {definition};";
+        alter.ExecuteNonQuery();
     }
 
     private static void EnsureDeviceColumn(
