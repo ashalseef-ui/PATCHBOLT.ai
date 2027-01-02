@@ -15,19 +15,22 @@ function Get-UpdatePolicySnapshot {
     $wu = Get-ItemProperty -LiteralPath $wuPath -ErrorAction SilentlyContinue
     $au = Get-ItemProperty -LiteralPath $auPath -ErrorAction SilentlyContinue
     $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='wuauserv'" -ErrorAction Stop
-    $startValue = $null
-    try {
-        $startValue = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\wuauserv' -ErrorAction Stop).Start
-    } catch { }
+    # This is a required read-only policy indicator. If the service registry
+    # cannot be inspected, fail the scan instead of reporting an unknown state as safe.
+    $startValue = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\wuauserv' -ErrorAction Stop).Start
 
-    $identityName = 'unknown'
-    $elevated = $false
-    try {
-        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-        $identityName = $identity.Name
-        $principal = New-Object Security.Principal.WindowsPrincipal($identity)
-        $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    } catch { }
+    # Execution identity is part of the scan evidence. Do not emit a successful
+    # policy snapshot with a guessed identity or elevation state.
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    if ($null -eq $identity -or [string]::IsNullOrWhiteSpace($identity.Name)) {
+        throw 'Windows execution identity could not be established.'
+    }
+    $identityName = $identity.Name
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $elevated) {
+        throw 'Endpoint scan is not running with an elevated Windows token.'
+    }
 
     $useWsus = ($null -ne $au -and $null -ne $au.UseWUServer -and [int]$au.UseWUServer -eq 1)
     $accessDisabled = ($null -ne $wu -and $null -ne $wu.DisableWindowsUpdateAccess -and [int]$wu.DisableWindowsUpdateAccess -eq 1)
@@ -110,10 +113,12 @@ function Get-MissingUpdates {
 try {
     $computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
     $operatingSystem = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
-    $edition = 'Unknown'
-    try {
-        $edition = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).EditionID
-    } catch { }
+    # Edition is a required applicability input. Missing or unreadable edition
+    # evidence must fail the scan instead of being downgraded to a guessed value.
+    $edition = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop).EditionID
+    if ([string]::IsNullOrWhiteSpace($edition) -or $edition.Length -gt 64) {
+        throw 'Windows returned missing or invalid edition evidence.'
+    }
 
     if ([string]$operatingSystem.BuildNumber -notmatch '^\d+$') {
         throw 'Windows returned an invalid operating-system build number.'
@@ -183,19 +188,22 @@ try {
         updatePolicy = $policy
     }
 
-    try {
-        $pendingReboot = $false
-        $rebootPaths = @(
-            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
-            'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
-        )
-        foreach ($path in $rebootPaths) {
-            if (Test-Path -LiteralPath $path) { $pendingReboot = $true }
-        }
-        $sessionManager = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue
-        if ($null -ne $sessionManager.PendingFileRenameOperations) { $pendingReboot = $true }
-        $payload.pending = $pendingReboot
-    } catch { }
+    # Pending-reboot state is a required deployment-safety input. Do not
+    # convert access/inspection errors into a false (safe) result.
+    $pendingReboot = $false
+    $rebootPaths = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
+    )
+    foreach ($path in $rebootPaths) {
+        if (Test-Path -LiteralPath $path -ErrorAction Stop) { $pendingReboot = $true }
+    }
+    $sessionManager = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction Stop
+    if ($sessionManager.PSObject.Properties.Name -contains 'PendingFileRenameOperations' -and
+        $null -ne $sessionManager.PendingFileRenameOperations) {
+        $pendingReboot = $true
+    }
+    $payload.pending = $pendingReboot
 
     $json = ConvertTo-Json -InputObject $payload -Depth 6 -Compress
     [Console]::Out.WriteLine($json)
