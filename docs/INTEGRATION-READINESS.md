@@ -10,7 +10,7 @@
 
 **Release candidate: NOT READY. Integration acceptance: BLOCKED.**
 
-The four workstreams are not yet complete and independently accepted. PB-ASG-001 now has an active draft implementation in PR #18, but its production verifier deliberately leaves exact signer binding false. CI run #1029 has passed on the current head; critical signer-association, evidence-authenticity, request-creation race and shared migration blockers remain. PB-ASG-002 and PB-ASG-003 have successful CI evidence on their current heads but still require independent review and trust/operational prerequisites. PB-ASG-004 CI is green, but a controlled Windows restore drill and independent review remain. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
+The four workstreams are not yet complete and independently accepted. PB-ASG-001 now has an active draft implementation in PR #18, but its production verifier deliberately leaves exact signer binding false. CI run #1031 has passed on the current head; critical signer-association, evidence-authenticity, request-creation race and shared migration blockers remain. PB-ASG-002 and PB-ASG-003 have successful CI evidence on their current heads but still require independent review and trust/operational prerequisites. PB-ASG-004 CI is green, but a controlled Windows restore drill and independent review remain. No changes have been made to `main`; no PR has been merged and no deployment has been attempted.
 
 This branch contains this integration register only. It does not silently combine or accept the workstream branches.
 
@@ -32,7 +32,7 @@ SQLite migrations are initialized through `SqliteSchemaInitializer`. PB-ASG-001 
 
 | Workstream | Branch / PR | Current observed head | CI evidence | Integration status |
 |---|---|---|---|---|
-| PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; draft PR #18 | `7e43b3a173faade4629153c6ea18340fa19c0670` | Run #1029 is in progress on current head | **PARTIAL — fail-closed draft; signer association and evidence integrity incomplete** |
+| PB-ASG-001 signer-to-artifact binding | `security/authoritative-package-signer-binding`; draft PR #18 | `a92a18920e3bbfba77ac6c65ceb435f9760ffc46` | Run #1031 is in progress on current head | **PARTIAL — fail-closed draft; signer association and evidence integrity incomplete** |
 | PB-ASG-002 applicability evidence | `security/authoritative-os-build-applicability`; PR #13 | `a43f1d6b1da0cbac95c4df9fb063eb8da14e3311` | Run [53305279150](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305279150) succeeded | **Review and trust configuration required** |
 | PB-ASG-003 job management | `feature/manual-job-management-console-clean`; draft PR #14 | `c7521fb387d88b5a5822348a8b1feab676830700` | Run [53305672928](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305672928) succeeded (509 Application + 68 Web tests) | **Review findings remain open** |
 | PB-REL-001 backup/recovery | `reliability/enterprise-backup-restore-integrity`; draft PR #19 | `659a6b6808804c29fe71206177efb62e4f04ca77` | Run [53305949575](https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53305949575) succeeded on latest head | **ACL and failure-path follow-up present; current-head CI and operational restore drill pending** |
