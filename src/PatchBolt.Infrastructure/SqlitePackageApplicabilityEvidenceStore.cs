@@ -66,7 +66,7 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
             document.ExpiresUtc.ToUniversalTime().ToString("O"));
         var mac = _integrityProtector.Protect(canonicalPayload)
             ?? throw new CryptographicException("Applicability evidence HMAC key ring is not ready.");
-        var hmac = mac.KeyId + ":" + mac.HmacSha256;
+        var hmac = mac.HmacSha256;
 
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -126,10 +126,7 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
                 var canonicalPayload = Canonicalize(item.EvidenceId, item.PackageSha256, item.UpdateIdentity,
                     item.KeyId, item.PayloadBase64, item.SignatureBase64, item.RetrievedFrom,
                     item.PayloadSha256, retrieved, expires);
-                var separator = item.RecordHmac.IndexOf(':');
-                var integrityKeyId = separator > 0 ? item.RecordHmac[..separator] : "legacy";
-                var suppliedMac = separator > 0 ? item.RecordHmac[(separator + 1)..] : item.RecordHmac;
-                if (!_integrityProtector.Verify(integrityKeyId, canonicalPayload, suppliedMac))
+                if (!_integrityProtector.Verify(canonicalPayload, item.RecordHmac))
                     throw new CryptographicException("Persisted applicability evidence integrity verification failed.");
                 var payload = Convert.FromBase64String(item.PayloadBase64);
                 var digest = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
