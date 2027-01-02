@@ -74,7 +74,14 @@ function Get-MissingUpdates {
             $result = $searcher.Search("IsInstalled=0 and Type='Software'")
         } finally {
             if ($null -ne $service) {
-                try { $manager.RemoveService($service.ServiceID) } catch { }
+                # Offline scan services are temporary. Cleanup failure must fail the
+                # scan rather than silently leave an endpoint-side service registered.
+                $serviceId = [string]$service.ServiceID
+                $manager.RemoveService($serviceId)
+                $remaining = @($manager.Services | Where-Object { [string]$_.ServiceID -eq $serviceId })
+                if ($remaining.Count -ne 0) {
+                    throw 'PatchBolt offline scan service could not be verified as removed.'
+                }
             }
         }
     } else {
@@ -104,6 +111,9 @@ function Get-MissingUpdates {
             }
         }
     )
+    if ($updates.Count -gt 5000) {
+        throw 'Windows Update returned more than the supported 5,000 update records.'
+    }
     return ,$updates
 }
 
