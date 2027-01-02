@@ -368,7 +368,7 @@ function Set-PBSecurityDescriptors {
             if ((Get-PBNormalizedAclSignature -Acl $expectedDescriptor.DiscretionaryAcl -Discretionary) -cne (Get-PBNormalizedAclSignature -Acl $actualDescriptor.DiscretionaryAcl -Discretionary)) { $differences += 'DACL' }
             if ((Get-PBNormalizedAclSignature -Acl $expectedDescriptor.SystemAcl) -cne (Get-PBNormalizedAclSignature -Acl $actualDescriptor.SystemAcl)) { $differences += 'SACL' }
             if ([int]$expectedDescriptor.ResourceManagerControl -ne [int]$actualDescriptor.ResourceManagerControl) { $differences += 'ResourceManagerControl' }
-            throw "Directory security descriptor semantic verification failed: $($entry.Path) [$($differences -join ', ')]"
+            throw "Directory security descriptor semantic verification failed: $($entry.Path) [$($differences -join ', ')]. Expected SDDL: $($entry.Sddl). Actual SDDL: $verified"
         }
     }
     foreach ($entry in @($Descriptors | Where-Object { $_.Kind -eq 'File' })) {
@@ -379,7 +379,7 @@ function Set-PBSecurityDescriptors {
         Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
         $verified = (Get-Acl -LiteralPath $target -Audit -ErrorAction Stop).Sddl
         if (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $entry.Sddl -ActualSddl $verified)) {
-            throw "File security descriptor semantic verification failed: $($entry.Path)"
+            throw "File security descriptor semantic verification failed: $($entry.Path). Expected SDDL: $($entry.Sddl). Actual SDDL: $verified"
         }
     }
 }
