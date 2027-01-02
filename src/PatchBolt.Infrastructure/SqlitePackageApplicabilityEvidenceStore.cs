@@ -87,7 +87,7 @@ public sealed class SqlitePackageApplicabilityEvidenceStore : IPackageApplicabil
                    retrieved_utc, expires_utc
             FROM package_applicability_evidence
             WHERE package_sha256 = $package COLLATE NOCASE AND update_identity = $update
-            ORDER BY retrieved_utc ASC, evidence_id ASC;
+            ORDER BY retrieved_utc ASC, rowid ASC;
             """;
         command.Parameters.AddWithValue("$package", packageSha256);
         command.Parameters.AddWithValue("$update", UpdateIdentityRules.Normalize(updateIdentity));
