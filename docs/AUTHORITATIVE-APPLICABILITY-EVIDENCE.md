@@ -10,7 +10,7 @@ The Microsoft Product Lifecycle export remains lifecycle evidence only. It descr
 
 The provider contract is vendor-extensible:
 
-- `IPackageApplicabilityEvidenceProvider` retrieves a detached signed evidence envelope for an exact package SHA-256 and exact Windows Update identity.
+- `IPackageApplicabilityEvidenceProvider` retrieves a detached signed evidence envelope for an exact package SHA-256, exact Windows Update identity and exact endpoint product/edition/architecture/build profile.
 - `SignedJsonPackageApplicabilityEvidenceProvider` is the HTTPS adapter for a configured signed JSON source.
 - `PackageApplicabilityEvidenceValidator` validates the ECDSA-SHA256 signature, pinned key ID, source ID, HTTPS origin/path prefix, schema version, unique JSON properties, payload size, evidence ID, package hash, UpdateID/revision, Windows product, edition, architecture, build range, retrieval timestamp and expiry.
 - `PackageApplicabilityAssessmentService` persists the signed evidence and calls the existing `PackageApplicabilityRules.Evaluate` method.
@@ -29,7 +29,7 @@ There is deliberately no built-in trusted source and no built-in signing key. Th
 - `PatchBolt:Applicability:PublicKeySpkiBase64`
 - `PatchBolt:Applicability:IntegrityKeyBase64`
 
-The source must return JSON with `KeyId`, `Payload` and `Signature`. `Payload` is base64 of the exact UTF-8 JSON document signed using ECDSA with SHA-256; `Signature` is base64 of the corresponding ECDSA signature. The signed document has schema version 1 and contains:
+The provider requests `packageSha256`, `updateIdentity`, `windowsProduct`, `edition`, `architecture` and `build` as exact query values. The source must return JSON with `KeyId`, `Payload` and `Signature`. `Payload` is base64 of the exact UTF-8 JSON document signed using ECDSA with SHA-256; `Signature` is base64 of the corresponding ECDSA signature. The signed document has schema version 1 and contains:
 
 - `EvidenceId`, `SourceId`, `SourceReference`
 - `PackageSha256`, `UpdateIdentity`
@@ -45,7 +45,7 @@ The public key must be provisioned out-of-band only after an administrator indep
 
 Migration 24 creates `package_applicability_evidence`. Evidence rows are append-only (SQLite update/delete triggers), retain the signed payload and signature, and are authenticated with an HMAC key stored outside the database. Reads verify the HMAC, payload digest and consistency between signed payload and indexed columns.
 
-The store inspects the full history for the exact package/update pair. Different source identities, signing keys, product/edition/architecture or build ranges are conflicting evidence and block applicability rather than silently selecting/replacing a row. A changed applicability claim can supersede the immediately prior record only when the new source-signed document explicitly names that prior EvidenceId; the full chain remains stored and checked. Malformed, stale, future-dated, missing, tampered or mismatched evidence returns a stable blocked/not-applicable reason code.
+The store inspects the full history for the exact package/update and endpoint product/edition/architecture profile. Different endpoint profiles have separate signed evidence records; contradictory records for the same exact profile block applicability rather than silently selecting/replacing a row. A changed applicability claim can supersede the immediately prior record only when the new source-signed document explicitly names that prior EvidenceId; the full chain remains stored and checked. Malformed, stale, future-dated, missing, tampered or mismatched evidence returns a stable blocked/not-applicable reason code.
 
 Administrator review notes use the existing append-only deployment review repository. They can record the ambiguity, rationale and suggested next action; they cannot change evidence, clear a blocker, promote package trust or authorize deployment.
 
