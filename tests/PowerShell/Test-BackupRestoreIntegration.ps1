@@ -72,7 +72,7 @@ function global:robocopy.exe {
         return
     }
     & $global:PBRealRobocopyPath @copyArgs
-    $nativeExit = $global:LASTEXITCODE
+    $nativeExit = $LASTEXITCODE
     if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'RollbackCopyMismatch') {
         $rollbackFile = Join-Path $copyArgs[1] 'nested\data.txt'
         Set-Content -LiteralPath $rollbackFile -Value 'corrupt-rollback-copy' -NoNewline
