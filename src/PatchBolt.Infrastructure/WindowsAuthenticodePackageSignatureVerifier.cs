@@ -27,8 +27,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
     private const uint VerifySpecificSignature = 0x1;
     private const uint GetSecondarySignatureCount = 0x2;
     private const uint MaxEmbeddedSignatures = 32;
-    private static readonly Lazy<WinTrustHelperApi?> WinTrustHelpers =
-        new(LoadWinTrustHelpers, LazyThreadSafetyMode.ExecutionAndPublication);
 
     public Task<PackageSignatureVerificationResult> VerifyAsync(
         PackageSignatureVerificationRequest request,
@@ -236,6 +234,14 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         IntPtr memberPathPointer = IntPtr.Zero;
         try
         {
+            // Hold the catalog file against replacement while WinVerifyTrust and
+            // PKCS#7 signer extraction inspect the same catalog bytes.
+            using var catalogLease = new FileStream(
+                catalogPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                64 * 1024, FileOptions.SequentialScan);
+            var catalogHashBefore = SHA256.HashData(catalogLease);
+            catalogLease.Position = 0;
+
             catalogPathPointer = Marshal.StringToHGlobalUni(catalogPath);
             memberTagPointer = Marshal.StringToHGlobalUni(memberTag);
             memberPathPointer = Marshal.StringToHGlobalUni(memberPath);
@@ -271,6 +277,10 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
             var trustStatus = WinVerifyTrust(new IntPtr(-1), ref action, dataPointer);
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
             var signer = trustStatus == 0 ? TryReadVerifiedSigner(catalogPath, embeddedSignature: false) : null;
+            catalogLease.Position = 0;
+            var catalogHashAfter = SHA256.HashData(catalogLease);
+            if (!CryptographicOperations.FixedTimeEquals(catalogHashBefore, catalogHashAfter))
+                signer = null;
 
             data = Marshal.PtrToStructure<WinTrustData>(dataPointer);
             data.StateAction = StateActionClose;
@@ -431,169 +441,6 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
         {
             return null;
         }
-    }
-
-    private static SignerIdentity? ReadVerifiedSigner(IntPtr stateData)
-    {
-        if (stateData == IntPtr.Zero)
-            return null;
-
-        var providerData = GetProviderDataFromState(stateData);
-        if (providerData == IntPtr.Zero)
-            return null;
-
-        // Publisher policy is only implemented for one signer. Probe the next
-        // signer through the provider helper rather than interpreting unstable
-        // provider-data structure offsets.
-        var providerSigner = GetProviderSignerFromChain(providerData, 0, false, 0);
-        if (providerSigner == IntPtr.Zero)
-            return null;
-
-        var secondSigner = GetProviderSignerFromChain(providerData, 1, false, 0);
-        if (secondSigner != IntPtr.Zero && secondSigner != providerSigner)
-            return null;
-
-        var providerCertificate = GetProviderCertificateFromChain(providerSigner, 0);
-        if (providerCertificate == IntPtr.Zero)
-            return null;
-
-        var providerCert = Marshal.PtrToStructure<CryptProviderCertPrefix>(providerCertificate);
-        if (providerCert.Size < Marshal.SizeOf<CryptProviderCertPrefix>() ||
-            providerCert.CertificateContext == IntPtr.Zero)
-            return null;
-
-        var certificateContext = Marshal.PtrToStructure<CertContext>(providerCert.CertificateContext);
-        if (certificateContext.EncodedCertificate == IntPtr.Zero ||
-            certificateContext.EncodedCertificateLength == 0 ||
-            certificateContext.EncodedCertificateLength > 1024 * 1024)
-            return null;
-
-        var encoded = new byte[checked((int)certificateContext.EncodedCertificateLength)];
-        Marshal.Copy(certificateContext.EncodedCertificate, encoded, 0, encoded.Length);
-        using var certificate = X509CertificateLoader.LoadCertificate(encoded);
-        var sha1 = certificate.Thumbprint;
-        var sha256 = Convert.ToHexString(SHA256.HashData(encoded));
-        if (string.IsNullOrWhiteSpace(sha1) || sha256.Length != 64)
-            return null;
-
-        return new SignerIdentity(
-            certificate.Subject,
-            sha1,
-            sha256,
-            certificate.Issuer,
-            certificate.SerialNumber,
-            certificate.NotBefore.ToUniversalTime(),
-            certificate.NotAfter.ToUniversalTime());
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CryptProviderCertPrefix
-    {
-        public uint Size;
-        public IntPtr CertificateContext;
-    }
-
-    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate IntPtr GetProviderDataDelegate(IntPtr stateData);
-
-    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate IntPtr GetProviderSignerDelegate(
-        IntPtr providerData, uint signerIndex,
-        [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
-
-    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate IntPtr GetProviderCertificateDelegate(IntPtr providerSigner, uint certificateIndex);
-
-    private sealed class WinTrustHelperApi(
-        IntPtr libraryHandle,
-        GetProviderDataDelegate getProviderData,
-        GetProviderSignerDelegate getProviderSigner,
-        GetProviderCertificateDelegate getProviderCertificate)
-    {
-        // Keep the native module loaded for the lifetime of the delegates.
-        public IntPtr LibraryHandle { get; } = libraryHandle;
-        public IntPtr GetProviderData(IntPtr stateData) => getProviderData(stateData);
-        public IntPtr GetSignerFromChain(IntPtr providerData, uint index, bool counterSigner, uint counterIndex) =>
-            getProviderSigner(providerData, index, counterSigner, counterIndex);
-        public IntPtr GetCertFromChain(IntPtr providerSigner, uint index) =>
-            getProviderCertificate(providerSigner, index);
-    }
-
-    private static WinTrustHelperApi? LoadWinTrustHelpers()
-    {
-        if (!OperatingSystem.IsWindows() || !NativeLibrary.TryLoad("wintrust.dll", out var library))
-            return null;
-        try
-        {
-            var getProviderData = Marshal.GetDelegateForFunctionPointer<GetProviderDataDelegate>(
-                NativeLibrary.GetExport(library, "WTHelperProvDataFromStateData"));
-            var getProviderSigner = Marshal.GetDelegateForFunctionPointer<GetProviderSignerDelegate>(
-                NativeLibrary.GetExport(library, "WTHelperGetProvSignerFromChain"));
-            var getProviderCertificate = Marshal.GetDelegateForFunctionPointer<GetProviderCertificateDelegate>(
-                NativeLibrary.GetExport(library, "WTHelperGetProvCertFromChain"));
-            return new WinTrustHelperApi(library, getProviderData, getProviderSigner, getProviderCertificate);
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException)
-        {
-            NativeLibrary.Free(library);
-            return null;
-        }
-    }
-
-    private static IntPtr GetProviderDataFromState(IntPtr stateData)
-    {
-        try
-        {
-            var dynamicResult = WinTrustHelpers.Value?.GetProviderData(stateData) ?? IntPtr.Zero;
-            if (dynamicResult != IntPtr.Zero) return dynamicResult;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException) { }
-        return WTHelperProvDataFromStateData(stateData);
-    }
-
-    private static IntPtr GetProviderSignerFromChain(
-        IntPtr providerData, uint signerIndex, bool counterSigner, uint counterSignerIndex)
-    {
-        try
-        {
-            var dynamicResult = WinTrustHelpers.Value?.GetSignerFromChain(
-                providerData, signerIndex, counterSigner, counterSignerIndex) ?? IntPtr.Zero;
-            if (dynamicResult != IntPtr.Zero) return dynamicResult;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException) { }
-        return WTHelperGetProvSignerFromChain(providerData, signerIndex, counterSigner, counterSignerIndex);
-    }
-
-    private static IntPtr GetProviderCertificateFromChain(IntPtr providerSigner, uint certificateIndex)
-    {
-        try
-        {
-            var dynamicResult = WinTrustHelpers.Value?.GetCertFromChain(providerSigner, certificateIndex) ?? IntPtr.Zero;
-            if (dynamicResult != IntPtr.Zero) return dynamicResult;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException and not AccessViolationException) { }
-        return WTHelperGetProvCertFromChain(providerSigner, certificateIndex);
-    }
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperGetProvSignerFromChain(
-        IntPtr providerData, uint signerIndex,
-        [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
-
-    [DllImport("wintrust.dll", ExactSpelling = true)]
-    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr providerSigner, uint certificateIndex);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CertContext
-    {
-        public uint EncodingType;
-        public IntPtr EncodedCertificate;
-        public uint EncodedCertificateLength;
-        public IntPtr CertificateInfo;
-        public IntPtr CertificateStore;
     }
 
     private static PackageSignatureVerificationResult Reject(string code, string message) =>
