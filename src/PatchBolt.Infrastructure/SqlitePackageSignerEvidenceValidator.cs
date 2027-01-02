@@ -280,7 +280,10 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             "AuthoritativeSignerEvidenceRevalidated",
             "The exact stored package bytes, fresh Windows trust result, persisted SHA-256 signer identity and current publisher allowlist all match.",
             freshThumbprint,
-            fresh.CheckedUtc);
+            fresh.CheckedUtc,
+            artifact.Sha256,
+            artifact.SizeBytes,
+            evidenceDigest);
     }
 
     private static PackageSignerEvidenceValidationResult Reject(
