@@ -66,7 +66,33 @@ builder.Services.AddPatchBoltAuthorization();
 builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, AuditingAuthorizationResultHandler>();
 
 var app = builder.Build();
+if (!app.Environment.IsDevelopment())
+    app.UseHsts();
 app.UseHttpsRedirection();
+
+// Apply browser-side protections centrally so every UI and API route receives
+// the same policy. API responses contain authenticated inventory and audit data;
+// prevent browsers and intermediary caches from retaining those responses.
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(static state =>
+    {
+        var httpContext = (HttpContext)state;
+        var headers = httpContext.Response.Headers;
+        headers["X-Content-Type-Options"] = "nosniff";
+        headers["X-Frame-Options"] = "DENY";
+        headers["Referrer-Policy"] = "no-referrer";
+        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        headers["Content-Security-Policy"] =
+            "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'";
+        if (httpContext.Request.Path.StartsWithSegments("/api"))
+            headers["Cache-Control"] = "no-store";
+        return Task.CompletedTask;
+    }, context);
+
+    await next(context);
+});
+
 app.UseAuthentication();
 app.UseAuthorization();
 
