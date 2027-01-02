@@ -171,4 +171,82 @@ await using (var auditConnection = new SqliteConnection(new SqliteConnectionStri
         }
     }
 
+
+    [Fact]
+    public async Task Cleanup_resumes_a_deleting_journal_item_after_file_was_removed_before_database_completion()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-cleanup-recovery-{Guid.NewGuid():N}");
+        var database = Path.Combine(root, "patchbolt.db");
+        var packages = Path.Combine(root, "packages");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes("orphaned package content");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            var relative = $"sha256/{hash[..2]}/{hash}";
+            var full = Path.Combine(packages, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            await File.WriteAllBytesAsync(full, bytes);
+            File.SetLastWriteTimeUtc(full, DateTime.UtcNow.AddDays(-2));
+
+            var lifecycle = new SqlitePackageRepositoryLifecycleService(database, packages);
+            var preview = await lifecycle.CreateCleanupPreviewAsync(@"DOMAIN\admin", CancellationToken.None);
+            Assert.Contains(preview.Candidates, x => x.RelativePath == relative);
+
+            // Model a process stop after File.Delete succeeded but before the journal
+            // state could be advanced from Deleting to Deleted.
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var insert = connection.CreateCommand();
+                insert.CommandText = """
+                    INSERT INTO package_repository_cleanup_items
+                        (preview_id, relative_path, kind, state, updated_utc)
+                    VALUES ($preview, $path, 'OrphanedContent', 'Deleting', $now);
+                    """;
+                insert.Parameters.AddWithValue("$preview", preview.Id);
+                insert.Parameters.AddWithValue("$path", relative);
+                insert.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+                await insert.ExecuteNonQueryAsync();
+            }
+
+            File.Delete(full);
+            var result = await lifecycle.ExecuteCleanupAsync(preview.Id, @"DOMAIN\admin", CancellationToken.None);
+
+            Assert.Equal(1, result.DeletedCount);
+            Assert.Equal(0, result.PreservedCount);
+            Assert.Equal(0, result.AlreadyAbsentCount);
+            Assert.False(File.Exists(full));
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Shared
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var query = connection.CreateCommand();
+                query.CommandText = """
+                    SELECT state FROM package_repository_cleanup_items
+                    WHERE preview_id = $preview AND relative_path = $path;
+                    """;
+                query.Parameters.AddWithValue("$preview", preview.Id);
+                query.Parameters.AddWithValue("$path", relative);
+                Assert.Equal("Deleted", (string?)await query.ExecuteScalarAsync());
+            }
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+
 }
