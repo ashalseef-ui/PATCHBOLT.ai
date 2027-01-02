@@ -29,7 +29,9 @@ There is deliberately no built-in trusted source and no built-in signing key. Th
 - `PatchBolt:Applicability:SourceId`
 - `PatchBolt:Applicability:KeyId`
 - `PatchBolt:Applicability:PublicKeySpkiBase64`
-- `PatchBolt:Applicability:IntegrityKeyBase64`
+- `PatchBolt:Applicability:IntegrityKeys` — semicolon-separated `keyId=Base64Key` entries (each key exactly 256 bits)
+- `PatchBolt:Applicability:IntegrityActiveKeyId` — key ID used for new evidence rows
+- Legacy compatibility: `PatchBolt:Applicability:IntegrityKeyBase64` is accepted as the single `legacy` key when no key-ring settings are supplied.
 
 The provider requests `packageSha256`, `updateIdentity`, `windowsProduct`, `edition`, `architecture` and `build` as exact query values. The source must return JSON with `KeyId`, `Payload` and `Signature`. `Payload` is base64 of the exact UTF-8 JSON document signed using ECDSA with SHA-256; `Signature` is base64 of the corresponding ECDSA signature. The signed document has schema version 1 and contains:
 
@@ -41,7 +43,13 @@ The provider requests `packageSha256`, `updateIdentity`, `windowsProduct`, `edit
 
 The public key must be provisioned out-of-band only after an administrator independently validates the source owner's identity and confirms the key fingerprint through an authenticated vendor channel. The HMAC key must be a separate randomly generated secret of at least 256 bits, held in protected deployment configuration/secret storage and never in SQLite, source control, the signed payload or logs.
 
-**HMAC key rotation is not implemented.** The current store accepts one configured integrity key and verifies historical rows with that key. Do not replace it in place on a live database: doing so makes existing records fail integrity verification and blocks applicability. A future rotation feature must provide an explicit key-version field, old/new key verification during a bounded migration, transactional re-HMAC of every retained record, backup/recovery procedures, and tests for interrupted rotation and lost-key recovery. Until that work exists, treat key replacement as an offline maintenance/migration requiring a tested backup and restore plan; production use remains disabled.
+### HMAC rotation and recovery
+
+The applicability evidence store supports an external HMAC key ring while preserving the existing fixed-width 64-character `record_hmac` database format. During rotation, configure both the previous key and the new key in `IntegrityKeys`, set `IntegrityActiveKeyId` to the new key ID, and retain every previous key while evidence authenticated by it remains in the database. New evidence rows use the active key; reads verify each stored MAC against all configured retained keys using constant-time comparisons. Key IDs are configuration labels and are not stored in SQLite, so no destructive schema migration is needed and legacy 64-character HMAC rows remain compatible.
+
+The key ring rejects duplicate IDs, malformed Base64, non-256-bit keys and an active key ID that is not present. If a required historical key is missing, evidence verification fails closed and applicability is blocked. Do not delete old keys merely because a new active key is configured. Recovery requires restoring the exact prior key material from protected secret backup; a lost key cannot be reconstructed from SQLite. Regression tests cover old-row verification after active-key change, new-row signing with the new active key, invalid key-ring configuration and failure when a historical key is missing.
+
+This is key-versioned rotation by retaining old keys, not bulk re-HMAC of historical rows. A separate maintenance operation would be required to re-HMAC old records and retire an old key safely; no such operation is currently exposed. Production still requires an external secret manager, backup/recovery controls and independently reviewed operator procedures.
 
 **No vendor/source is declared authoritative by this repository change.** The adapter provides a cryptographically pinned trust path, but the production source ID, signing key and source endpoint must be independently verified and configured before any evidence can validate. Do not use a public key copied from an unverified feed, a catalogue row, a title, or this repository.
 
