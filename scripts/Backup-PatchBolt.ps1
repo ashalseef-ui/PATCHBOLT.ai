@@ -58,6 +58,9 @@ try {
                 Sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
             }
         }
+    if (@($files).Count -eq 0) {
+        throw 'Backup contains no data files; refusing to create an empty successful backup.'
+    }
     $manifest = [pscustomobject]@{
         FormatVersion = 1
         CreatedUtc = [DateTime]::UtcNow.ToString('O')
