@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Http;
 using PatchBolt.Infrastructure;
@@ -251,6 +253,48 @@ public sealed class LifecycleCatalogSyncTests
             WindowsServerRecordCount: 1);
 
         Assert.Throws<InvalidDataException>(() => MicrosoftLifecycleExportReader.ValidateCoverage(workbook));
+    }
+
+
+    [Fact]
+    public void Xlsx_reader_rejects_archives_with_too_many_entries()
+    {
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            AddZipEntry(archive, "[Content_Types].xml", "<Types />");
+            AddZipEntry(archive, "xl/workbook.xml", "<workbook />");
+            for (var index = 0; index < 511; index++)
+                AddZipEntry(archive, $"xl/extra-{index}.xml", string.Empty);
+        }
+
+        stream.Position = 0;
+        Assert.Throws<InvalidDataException>(() => MicrosoftLifecycleExportReader.Read(stream));
+    }
+
+    [Fact]
+    public void Xlsx_reader_rejects_entries_exceeding_expanded_size_limit()
+    {
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            AddZipEntry(archive, "[Content_Types].xml", "<Types />");
+            AddZipEntry(archive, "xl/workbook.xml", "<workbook />");
+            var oversized = archive.CreateEntry("xl/oversized.xml");
+            using var entryStream = oversized.Open();
+            entryStream.Write(new byte[32 * 1024 * 1024 + 1]);
+        }
+
+        stream.Position = 0;
+        Assert.Throws<InvalidDataException>(() => MicrosoftLifecycleExportReader.Read(stream));
+    }
+
+    private static void AddZipEntry(ZipArchive archive, string name, string content)
+    {
+        var entry = archive.CreateEntry(name);
+        using var stream = entry.Open();
+        var bytes = Encoding.UTF8.GetBytes(content);
+        stream.Write(bytes);
     }
 
     private static MicrosoftLifecycleRecord Record(
