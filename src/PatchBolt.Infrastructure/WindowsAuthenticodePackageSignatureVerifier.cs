@@ -463,7 +463,7 @@ public sealed class WindowsAuthenticodePackageSignatureVerifier : IPackageSignat
 
         var encoded = new byte[checked((int)certificateContext.EncodedCertificateLength)];
         Marshal.Copy(certificateContext.EncodedCertificate, encoded, 0, encoded.Length);
-        using var certificate = new X509Certificate2(encoded);
+        using var certificate = X509CertificateLoader.LoadCertificate(encoded);
         var sha1 = certificate.Thumbprint;
         var sha256 = Convert.ToHexString(SHA256.HashData(encoded));
         if (string.IsNullOrWhiteSpace(sha1) || sha256.Length != 64)
