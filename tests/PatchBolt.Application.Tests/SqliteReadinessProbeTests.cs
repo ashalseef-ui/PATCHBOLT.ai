@@ -116,7 +116,7 @@ public sealed class SqliteReadinessProbeTests
             {
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
-                command.CommandText = "DELETE FROM schema_migrations WHERE version = 22;";
+                command.CommandText = "DELETE FROM schema_migrations WHERE version = 23;";
                 await command.ExecuteNonQueryAsync();
             }
 
