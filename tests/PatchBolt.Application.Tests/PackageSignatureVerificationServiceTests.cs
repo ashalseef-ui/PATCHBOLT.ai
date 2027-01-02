@@ -35,7 +35,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
                 "CatalogAuthenticode", 0));
             var service = new SqlitePackageSignatureVerificationService(
-                database, Path.Combine(root, "packages"), packages, verifier, allowlist);
+                database, Path.Combine(root, "packages"), packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             var result = await service.VerifyAsync(artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
@@ -86,7 +86,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
                 "CatalogAuthenticode", 0));
             var service = new SqlitePackageSignatureVerificationService(
-                database, Path.Combine(root, "packages"), packages, verifier, allowlist);
+                database, Path.Combine(root, "packages"), packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             var result = await service.VerifyAsync(artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
@@ -124,7 +124,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
                 "CatalogAuthenticode", 0));
             var service = new SqlitePackageSignatureVerificationService(
-                database, Path.Combine(root, "packages"), packages, verifier, racingAllowlist);
+                database, Path.Combine(root, "packages"), packages, verifier, racingAllowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 service.VerifyAsync(artifact.Id, @"DOMAIN\\administrator", CancellationToken.None));
@@ -158,7 +158,7 @@ public sealed class PackageSignatureVerificationServiceTests
                 DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
                 "CatalogAuthenticode", 0));
             var service = new SqlitePackageSignatureVerificationService(
-                database, Path.Combine(root, "packages"), packages, verifier, allowlist);
+                database, Path.Combine(root, "packages"), packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
 
             var result = await service.VerifyAsync(artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
