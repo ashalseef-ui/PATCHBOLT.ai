@@ -74,8 +74,19 @@ function Write-PBAuditEvent {
         PermissionResult = $PermissionResult; Outcome = $Outcome; FailureReason = $FailureReason
     }
     $line = ConvertTo-Json -InputObject $event -Compress
-    $parent = Split-Path -Parent $AuditPath
+    $parent = [IO.Path]::GetFullPath((Split-Path -Parent $AuditPath))
     if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'Audit directory is unavailable.' }
+    # Reject redirected parents and an existing audit-file reparse point before
+    # opening the append target. The same check is used for backup and restore.
+    Assert-NoReparsePointPath -Path $parent
+    if (Test-Path -LiteralPath $AuditPath) {
+        $auditItem = Get-Item -LiteralPath $AuditPath -Force -ErrorAction Stop
+        if ($auditItem.PSIsContainer) { throw 'Audit destination must be a file.' }
+        if (($auditItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw 'Audit destination may not be a reparse point.'
+        }
+        Assert-NoReparsePointPath -Path $AuditPath
+    }
     [IO.File]::AppendAllText($AuditPath, $line + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 }
 
