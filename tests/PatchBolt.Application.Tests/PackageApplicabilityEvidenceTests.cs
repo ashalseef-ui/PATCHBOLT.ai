@@ -135,12 +135,12 @@ public sealed class PackageApplicabilityEvidenceTests
     public void Missing_evidence_and_non_exact_update_identity_are_blocked()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var (_, trust, _) = Sign(key);
+        var (signed, trust, _) = Sign(key);
         Assert.Equal("ApplicabilityEvidenceMissing",
             PackageApplicabilityEvidenceValidator.Validate(null, trust, Hash, Update, Now,
                 TimeSpan.FromHours(24)).Code);
         Assert.Equal("ApplicabilityEvidenceRequestInvalid",
-            PackageApplicabilityEvidenceValidator.Validate(null, trust, Hash, "KB5070001", Now,
+            PackageApplicabilityEvidenceValidator.Validate(signed, trust, Hash, "KB5070001", Now,
                 TimeSpan.FromHours(24)).Code);
         Assert.False(UpdateIdentityRules.IsValid("KB5070001"));
     }
