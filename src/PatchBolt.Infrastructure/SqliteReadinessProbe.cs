@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PatchBolt.Application;
 
 namespace PatchBolt.Infrastructure;
 
@@ -54,6 +55,7 @@ public sealed class SqliteReadinessProbe
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'manual_job_targets')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'endpoint_scan_results')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_signer_evidence')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'publisher_allowlist')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_operations')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_cleanup_previews')
