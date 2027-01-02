@@ -22,7 +22,10 @@ public sealed record PackageSignatureVerificationResult(
     DateTimeOffset? SignerNotAfterUtc = null,
     string? SignatureKind = null,
     int? VerifiedSignatureIndex = null,
-    string? WindowsTrustResult = null);
+    string? WindowsTrustResult = null,
+    string? SignerCertificateChainJson = null,
+    string? SignerChainStatusJson = null,
+    bool? SignerCertificateChainTrusted = null);
 
 public interface IPackageSignatureVerifier
 {
