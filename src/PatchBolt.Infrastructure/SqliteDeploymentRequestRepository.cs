@@ -56,6 +56,11 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
                     reader.IsDBNull(4) || reader.IsDBNull(5) ||
                     reader.GetString(5).Length is not (40 or 64))
                     blockers.Add("PackageTrustEvidenceIncomplete");
+                else if (!DateTimeOffset.TryParse(reader.GetString(4),
+                             System.Globalization.CultureInfo.InvariantCulture, out var signatureChecked) ||
+                         now - signatureChecked > TimeSpan.FromHours(24) ||
+                         signatureChecked > now.AddMinutes(2))
+                    blockers.Add("PackageSignatureEvidenceStale");
                 // Existing signature evidence does not yet establish production-grade exact signer-to-artifact binding.
                 blockers.Add("AuthoritativePackageSignerBindingUnavailable");
             }
@@ -173,7 +178,6 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
 
         // These are hard blockers until independently verifiable, persisted evidence sources exist.
         // Catalogue observations are never promoted into package trust or applicability evidence.
-        blockers.Add("AuthoritativePackageSignerBindingUnavailable");
         blockers.Add("TrustedPackageOsBuildApplicabilityUnavailable");
         blockers.Add("PersistedSuccessfulPilotEvidenceUnavailable");
 
