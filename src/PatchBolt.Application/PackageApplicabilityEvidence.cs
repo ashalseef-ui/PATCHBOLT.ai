@@ -197,7 +197,7 @@ public static class PackageApplicabilityEvidenceValidator
     {
         if (!Uri.TryCreate(configuredPrefix, UriKind.Absolute, out var prefix) ||
             prefix.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(prefix.UserInfo) ||
-            !string.IsNullOrEmpty(prefix.Fragment) ||
+            !string.IsNullOrEmpty(prefix.Query) || !string.IsNullOrEmpty(prefix.Fragment) ||
             !Uri.TryCreate(candidate, UriKind.Absolute, out var actual) ||
             actual.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(actual.UserInfo) ||
             !string.IsNullOrEmpty(actual.Fragment) ||
