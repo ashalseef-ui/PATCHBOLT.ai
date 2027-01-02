@@ -807,6 +807,7 @@ public static class SqliteSchemaInitializer
                     """;
                 applicabilityEvidence.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
                 applicabilityEvidence.ExecuteNonQuery();
+            }
 
             transaction.Commit();
         }
