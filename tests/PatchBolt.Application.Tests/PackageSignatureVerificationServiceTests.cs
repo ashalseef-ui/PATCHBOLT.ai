@@ -30,7 +30,7 @@ public sealed class PackageSignatureVerificationServiceTests
             await allowlist.AddAsync(signerSha256, [".msu"], @"DOMAIN\administrator", CancellationToken.None);
             var verifier = new StubSignatureVerifier(new PackageSignatureVerificationResult(
                 true, true, "CatalogTrusted", "Trusted test signature", "CN=Trusted Publisher",
-                signerSha1, signerSha256, DateTimeOffset.UtcNow));
+                signerSha1, signerSha256, DateTimeOffset.UtcNow, true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, allowlist);
 
@@ -77,7 +77,7 @@ public sealed class PackageSignatureVerificationServiceTests
             var racingAllowlist = new RevokingAllowlistRepository(allowlist, entry.Id);
             var verifier = new StubSignatureVerifier(new PackageSignatureVerificationResult(
                 true, true, "CatalogTrusted", "Trusted test signature", "CN=Trusted Publisher",
-                new string('F', 40), signer, DateTimeOffset.UtcNow));
+                new string('F', 40), signer, DateTimeOffset.UtcNow, true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, racingAllowlist);
 
@@ -108,7 +108,7 @@ public sealed class PackageSignatureVerificationServiceTests
 
             var verifier = new StubSignatureVerifier(new PackageSignatureVerificationResult(
                 true, true, "CatalogTrusted", "Trusted OS signature", "CN=Unlisted Publisher",
-                new string('C', 40), new string('D', 64), DateTimeOffset.UtcNow));
+                new string('C', 40), new string('D', 64), DateTimeOffset.UtcNow, true));
             var service = new SqlitePackageSignatureVerificationService(
                 database, Path.Combine(root, "packages"), packages, verifier, allowlist);
 
