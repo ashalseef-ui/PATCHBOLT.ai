@@ -31,6 +31,14 @@ try {
     Write-PBAtomicJson -Value $manifest -Path $manifestPath
     Assert-PBManifestMatchesTree -Root $backup -Manifest (Get-Content $manifestPath -Raw | ConvertFrom-Json) -VerifyHashes | Out-Null
 
+    $badCountManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $badCountManifest.FileCount = 99
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $badCountManifest -VerifyHashes } 'Manifest summary counts that disagree with detailed inventory must be rejected.'
+
+    $badAclManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
+    $badAclManifest.SecurityDescriptors[0].Sddl = 'not-a-security-descriptor'
+    Assert-Throws { Assert-PBManifestMatchesTree -Root $backup -Manifest $badAclManifest -VerifyHashes } 'Malformed ACL SDDL must be rejected during preflight before restore changes the live tree.'
+
     $empty = Join-Path $temp 'empty'; New-Item -ItemType Directory -Path $empty | Out-Null
     Assert-Throws { Assert-PBManifestMatchesTree -Root $empty -Manifest $manifest -VerifyHashes } 'Empty/incomplete backup must be rejected.'
     Assert-Throws { Assert-PBRelativePath '..\escape' } 'Traversal path must be rejected.'
