@@ -46,7 +46,7 @@ public sealed class SqliteReadinessProbe
             await using var schema = connection.CreateCommand();
             schema.CommandText = """
                 SELECT CASE
-                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 25
+                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 27
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'devices')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_events')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'device_identity_history')
@@ -57,6 +57,9 @@ public sealed class SqliteReadinessProbe
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'endpoint_scan_results')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_artifacts')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_signer_evidence')
+                     AND EXISTS (SELECT 1 FROM pragma_table_info('package_signer_evidence') WHERE name = 'signer_certificate_chain_json')
+                     AND EXISTS (SELECT 1 FROM pragma_table_info('package_signer_evidence') WHERE name = 'signer_chain_status_json')
+                     AND EXISTS (SELECT 1 FROM pragma_table_info('package_signer_evidence') WHERE name = 'signer_certificate_chain_trusted')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'publisher_allowlist')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_operations')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_cleanup_previews')
