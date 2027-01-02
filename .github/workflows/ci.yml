@@ -2,7 +2,7 @@ name: .NET build and test
 
 on:
   push:
-    branches: [ main, hardening/package-cleanup-recovery, reliability/enterprise-backup-restore-integrity ]
+    branches: [ main, hardening/package-cleanup-recovery ]
   pull_request:
     branches: [ main ]
 
