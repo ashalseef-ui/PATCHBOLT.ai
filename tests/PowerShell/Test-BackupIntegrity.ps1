@@ -59,6 +59,25 @@ try {
     $unprotectedSddl = 'O:SYG:SYD:(A;;FA;;;SY)'
     $protectedSddl = 'O:SYG:SYD:P(A;;FA;;;SY)'
     Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $unprotectedSddl -ActualSddl $protectedSddl)) 'DACL protection differences must not be ignored during semantic comparison.'
+
+    # Windows can set the DACL auto-inherited bookkeeping bit during Set-Acl.
+    # The ACE inventory must still match; only that metadata bit is normalized.
+    $rawDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($sameDescriptor)
+    $autoInheritedFlags = $rawDescriptor.ControlFlags -bor [Security.AccessControl.ControlFlags]::DiscretionaryAclAutoInherited
+    $autoInheritedDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new(
+        $autoInheritedFlags, $rawDescriptor.Owner, $rawDescriptor.Group,
+        $rawDescriptor.SystemAcl, $rawDescriptor.DiscretionaryAcl
+    ).GetSddlForm([Security.AccessControl.AccessControlSections]::All)
+    Assert-True (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $autoInheritedDescriptor) 'DACL auto-inherited metadata must not fail an otherwise identical ACL round-trip.'
+
+    # A protected DACL changes inheritance semantics and must remain a mismatch.
+    $protectedFlags = $rawDescriptor.ControlFlags -bor [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected
+    $protectedDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new(
+        $protectedFlags, $rawDescriptor.Owner, $rawDescriptor.Group,
+        $rawDescriptor.SystemAcl, $rawDescriptor.DiscretionaryAcl
+    ).GetSddlForm([Security.AccessControl.AccessControlSections]::All)
+    Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $protectedDescriptor)) 'DACL protection differences must remain detectable.'
+
     $changedDescriptor = (Get-Acl -LiteralPath $empty).Sddl
     if ($sameDescriptor -cne $changedDescriptor) {
         Assert-True (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $sameDescriptor -ActualSddl $changedDescriptor)) 'Different security descriptors must not compare equal.'
