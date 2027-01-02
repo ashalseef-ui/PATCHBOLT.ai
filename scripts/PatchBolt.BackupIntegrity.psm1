@@ -45,7 +45,7 @@ function Write-PBAtomicJson([object]$Value, [string]$Path) {
     $parent = Split-Path -Parent $Path
     if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'Manifest parent directory is missing.' }
     $temp = Join-Path $parent ('.' + [IO.Path]::GetFileName($Path) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
-    $replaceBackup = $temp + '.bak'
+    $replaceBackup = $null
     try {
         $json = ConvertTo-Json -InputObject $Value -Depth 12
         $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
@@ -55,13 +55,13 @@ function Write-PBAtomicJson([object]$Value, [string]$Path) {
             # .NET Framework (Windows PowerShell 5.1) requires a valid backup path
             # for File.Replace; use a unique same-directory backup and remove it only
             # after the atomic replacement succeeds.
-            $backup = Join-Path $parent ('.' + [IO.Path]::GetFileName($Path) + '.' + [Guid]::NewGuid().ToString('N') + '.bak')
-            [IO.File]::Replace($temp, $Path, $backup)
-            if ([IO.File]::Exists($backup)) { [IO.File]::Delete($backup) }
+            $replaceBackup = Join-Path $parent ('.' + [IO.Path]::GetFileName($Path) + '.' + [Guid]::NewGuid().ToString('N') + '.bak')
+            [IO.File]::Replace($temp, $Path, $replaceBackup)
         }
         else { [IO.File]::Move($temp, $Path) }
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+        if ($replaceBackup -and (Test-Path -LiteralPath $replaceBackup)) { Remove-Item -LiteralPath $replaceBackup -Force -ErrorAction SilentlyContinue }
     }
 }
 
