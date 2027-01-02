@@ -39,7 +39,7 @@ public sealed class SqliteReadinessProbe
             await using var schema = connection.CreateCommand();
             schema.CommandText = """
                 SELECT CASE
-                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 23
+                    WHEN (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) >= 24
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'devices')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_events')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'device_identity_history')
@@ -54,6 +54,7 @@ public sealed class SqliteReadinessProbe
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_repository_cleanup_previews')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deployment_requests')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deployment_request_reviews')
+                     AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'package_applicability_evidence')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_sync_runs')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_catalog_snapshots')
                      AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_catalog_records')
