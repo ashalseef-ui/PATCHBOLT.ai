@@ -193,7 +193,7 @@ public sealed class PackageSignerEvidenceValidatorTests
             new string('A', 40), signer, DateTimeOffset.UtcNow, true,
             "CN=Trusted Issuing CA", "01AB23CD",
             DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
-            "CatalogAuthenticode", 0, null, "[]", "[]", true);
+            "CatalogAuthenticode", 0, null, ChainJson(signer), "[]", true);
         var verification = new SqlitePackageSignatureVerificationService(
             database, packageDirectory, packages,
             new StubSignatureVerifier(verifiedResult), allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
@@ -204,6 +204,9 @@ public sealed class PackageSignerEvidenceValidatorTests
         return new VerifiedFixture(root, database, packageDirectory, packages, allowlist,
             artifact, signer, verifiedResult);
     }
+
+    private static string ChainJson(string signerSha256) =>
+        System.Text.Json.JsonSerializer.Serialize(new[] { new { CertificateSha256 = signerSha256 } });
 
     private sealed record VerifiedFixture(
         string Root,
