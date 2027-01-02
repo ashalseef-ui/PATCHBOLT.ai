@@ -83,7 +83,15 @@ public static class ManualJobEndpoints
             var administrator = await authorization.AuthorizeAsync(context.User, null, PatchBoltRoles.Administrator);
             var actor = context.User.Identity?.Name ?? "Unknown";
             var history = await jobs.GetRecentAsync(take ?? 50, administrator.Succeeded ? null : actor, ct);
-            return Results.Ok(history);
+            return Results.Ok(history.Select(job => job with
+            {
+                Outcome = SanitizeJobMessage(job.Outcome),
+                Targets = job.Targets.Select(target => target with
+                {
+                    ProgressMessage = SanitizeJobMessage(target.ProgressMessage),
+                    Outcome = SanitizeJobMessage(target.Outcome)
+                }).ToArray()
+            }));
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
         app.MapGet("/api/admin/manual-jobs", async (
