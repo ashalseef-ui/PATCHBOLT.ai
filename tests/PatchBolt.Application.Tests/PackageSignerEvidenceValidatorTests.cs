@@ -1,0 +1,144 @@
+using System.Security.Cryptography;
+using PatchBolt.Application;
+using PatchBolt.Infrastructure;
+using Xunit;
+
+namespace PatchBolt.Application.Tests;
+
+public sealed class PackageSignerEvidenceValidatorTests
+{
+    [Fact]
+    public async Task Fresh_matching_signer_and_exact_artifact_are_accepted()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
+
+            var result = await validator.ValidateAsync(fixture.Artifact.Id, CancellationToken.None);
+
+            Assert.True(result.Accepted);
+            Assert.Equal("AuthoritativeSignerEvidenceRevalidated", result.Code);
+            Assert.Equal(fixture.SignerSha256, result.SignerThumbprintSha256);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
+    [Fact]
+    public async Task Artifact_replacement_is_rejected_before_signer_evidence_is_trusted()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            var path = Path.Combine(fixture.PackageDirectory, fixture.Artifact.StoredRelativePath);
+            await File.WriteAllTextAsync(path, "replaced package bytes");
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
+
+            var result = await validator.ValidateAsync(fixture.Artifact.Id, CancellationToken.None);
+
+            Assert.False(result.Accepted);
+            Assert.Equal("ArtifactIntegrityFailed", result.Code);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
+    [Fact]
+    public async Task Freshly_verified_different_signer_is_rejected()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            var differentSigner = fixture.VerifiedResult with
+            {
+                SignerThumbprintSha256 = new string('C', 64)
+            };
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(differentSigner), fixture.Allowlist);
+
+            var result = await validator.ValidateAsync(fixture.Artifact.Id, CancellationToken.None);
+
+            Assert.False(result.Accepted);
+            Assert.Equal("PersistedSignerEvidenceMismatch", result.Code);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
+    [Fact]
+    public async Task Revoked_publisher_is_rejected_during_fresh_revalidation()
+    {
+        var fixture = await CreateVerifiedFixtureAsync();
+        try
+        {
+            var entry = (await fixture.Allowlist.GetAllAsync(CancellationToken.None)).Single();
+            await fixture.Allowlist.RevokeAsync(entry.Id, @"DOMAIN\administrator", CancellationToken.None);
+            var validator = new SqlitePackageSignerEvidenceValidator(
+                fixture.Database, fixture.PackageDirectory, fixture.Packages,
+                new StubSignatureVerifier(fixture.VerifiedResult), fixture.Allowlist);
+
+            var result = await validator.ValidateAsync(fixture.Artifact.Id, CancellationToken.None);
+
+            Assert.False(result.Accepted);
+            Assert.Equal("PublisherNotAllowed", result.Code);
+        }
+        finally { DeleteDirectory(fixture.Root); }
+    }
+
+    private static async Task<VerifiedFixture> CreateVerifiedFixtureAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "patchbolt-signer-evidence-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var database = Path.Combine(root, "patchbolt.db");
+        var packageDirectory = Path.Combine(root, "packages");
+        SqliteSchemaInitializer.Initialize(database);
+        var packages = new SqlitePackageArtifactRepository(database, packageDirectory);
+        var allowlist = new SqlitePublisherAllowlistRepository(database);
+        var bytes = System.Text.Encoding.UTF8.GetBytes("exact signed package fixture");
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        using var stream = new MemoryStream(bytes);
+        var artifact = await packages.StoreAsync(stream, "fixture.msu", hash,
+            @"DOMAIN\operator", CancellationToken.None);
+        var signer = new string('B', 64);
+        await allowlist.AddAsync(signer, [".msu"], @"DOMAIN\administrator", CancellationToken.None);
+        var verifiedResult = new PackageSignatureVerificationResult(
+            true, true, "CatalogTrusted", "Trusted fixture signature", "CN=Trusted Publisher",
+            new string('A', 40), signer, DateTimeOffset.UtcNow);
+        var verification = new SqlitePackageSignatureVerificationService(
+            database, packageDirectory, packages,
+            new StubSignatureVerifier(verifiedResult), allowlist);
+        var outcome = await verification.VerifyAsync(
+            artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
+        Assert.NotNull(outcome);
+        Assert.Equal("Verified", outcome!.SignatureStatus);
+        return new VerifiedFixture(root, database, packageDirectory, packages, allowlist,
+            artifact, signer, verifiedResult);
+    }
+
+    private sealed record VerifiedFixture(
+        string Root,
+        string Database,
+        string PackageDirectory,
+        SqlitePackageArtifactRepository Packages,
+        SqlitePublisherAllowlistRepository Allowlist,
+        PackageArtifact Artifact,
+        string SignerSha256,
+        PackageSignatureVerificationResult VerifiedResult);
+
+    private sealed class StubSignatureVerifier(PackageSignatureVerificationResult result) : IPackageSignatureVerifier
+    {
+        public Task<PackageSignatureVerificationResult> VerifyAsync(
+            PackageSignatureVerificationRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
+    }
+
+    private static void DeleteDirectory(string path)
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+}
