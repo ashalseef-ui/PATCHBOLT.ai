@@ -194,7 +194,15 @@ function Set-PBSecurityDescriptors {
         Set-Acl -LiteralPath $target -AclObject $acl -ErrorAction Stop
         $verified = (Get-Acl -LiteralPath $target -ErrorAction Stop).Sddl
         if (-not (Test-PBSecurityDescriptorEquivalent -ExpectedSddl $entry.Sddl -ActualSddl $verified)) {
-            throw "Directory security descriptor semantic verification failed: $($entry.Path)"
+            $expectedDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($entry.Sddl)
+            $actualDescriptor = [Security.AccessControl.RawSecurityDescriptor]::new($verified)
+            $differences = @()
+            if ([string]$expectedDescriptor.Owner -cne [string]$actualDescriptor.Owner) { $differences += 'Owner' }
+            if ([string]$expectedDescriptor.Group -cne [string]$actualDescriptor.Group) { $differences += 'Group' }
+            if ([int]$expectedDescriptor.ControlFlags -ne [int]$actualDescriptor.ControlFlags) { $differences += "ControlFlags($([int]$expectedDescriptor.ControlFlags)->$([int]$actualDescriptor.ControlFlags))" }
+            if ((Get-PBNormalizedAclSignature -Acl $expectedDescriptor.DiscretionaryAcl -Discretionary) -cne (Get-PBNormalizedAclSignature -Acl $actualDescriptor.DiscretionaryAcl -Discretionary)) { $differences += 'DACL' }
+            if ((Get-PBNormalizedAclSignature -Acl $expectedDescriptor.SystemAcl) -cne (Get-PBNormalizedAclSignature -Acl $actualDescriptor.SystemAcl)) { $differences += 'SACL' }
+            throw "Directory security descriptor semantic verification failed: $($entry.Path) [$($differences -join ', ')]"
         }
     }
     foreach ($entry in @($Descriptors | Where-Object { $_.Kind -eq 'File' })) {
