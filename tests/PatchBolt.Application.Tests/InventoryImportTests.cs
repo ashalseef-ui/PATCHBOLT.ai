@@ -246,6 +246,69 @@ public sealed class InventoryImportTests
         Assert.Equal("", reader.GetString(3));
     }
 
+
+    [Fact]
+    public async Task Inventory_import_and_success_audit_commit_together()
+    {
+        using var database = new TemporaryDatabase();
+        var repository = new SqliteInventoryRepository(database.Path);
+        var computer = Computer("PC-AUDIT-01", Guid.NewGuid());
+
+        var result = await repository.ImportAsync([computer], "DOMAIN\\admin", CancellationToken.None);
+
+        Assert.Equal(1, result.Imported);
+        var events = await new SqliteAuditReadRepository(database.Path).GetRecentAsync(
+            10, "DOMAIN\\admin", "Active Directory inventory import", CancellationToken.None);
+        var audit = Assert.Single(events);
+        Assert.Contains("Imported 1", audit.Outcome);
+        Assert.Equal("active-directory-inventory", audit.Resource);
+    }
+
+    [Fact]
+    public async Task Inventory_import_rolls_back_when_success_audit_cannot_be_written()
+    {
+        using var database = new TemporaryDatabase();
+        var repository = new SqliteInventoryRepository(database.Path);
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = database.Path,
+                Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate,
+                Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared,
+                DefaultTimeout = 10
+            }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var trigger = connection.CreateCommand();
+            trigger.CommandText = """
+                CREATE TRIGGER reject_inventory_import_audit
+                BEFORE INSERT ON audit_events
+                WHEN NEW.action = 'Active Directory inventory import'
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit unavailable');
+                END;
+                """;
+            await trigger.ExecuteNonQueryAsync();
+        }
+
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+            repository.ImportAsync([Computer("PC-AUDIT-02", Guid.NewGuid())],
+                "DOMAIN\\admin", CancellationToken.None));
+
+        await using var verifyConnection = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = database.Path,
+                Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate,
+                Cache = Microsoft.Data.Sqlite.SqliteCacheMode.Shared,
+                DefaultTimeout = 10
+            }.ToString());
+        await verifyConnection.OpenAsync();
+        await using var verify = verifyConnection.CreateCommand();
+        verify.CommandText = "SELECT COUNT(*) FROM devices WHERE hostname = 'PC-AUDIT-02';";
+        Assert.Equal(0L, (long)(await verify.ExecuteScalarAsync())!);
+    }
+
     private static DiscoveredComputer Computer(string name, Guid guid) =>
         new(name, "Windows 11", $"CN={name},OU=Workstations,DC=example,DC=test",
             guid.ToString("D"), "Workstation", DateTimeOffset.UtcNow);
@@ -254,6 +317,10 @@ public sealed class InventoryImportTests
     {
         public Task<InventoryImportResult> ImportAsync(
             IReadOnlyList<DiscoveredComputer> computers, CancellationToken cancellationToken) =>
+            Task.FromResult(new InventoryImportResult(computers.Count, 0, []));
+
+        public Task<InventoryImportResult> ImportAsync(
+            IReadOnlyList<DiscoveredComputer> computers, string actor, CancellationToken cancellationToken) =>
             Task.FromResult(new InventoryImportResult(computers.Count, 0, []));
 
         public Task<bool> RetireIdentityAsync(
