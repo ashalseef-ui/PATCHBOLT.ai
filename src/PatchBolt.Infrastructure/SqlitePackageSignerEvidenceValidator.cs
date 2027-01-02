@@ -120,6 +120,12 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             return Reject("SignerBindingNotAuthoritative",
                 "The current Windows verifier has not established a supported, exact binding between the signer certificate and the signature accepted for this artifact.",
                 fresh.CheckedUtc);
+        if (fresh.SignerCertificateChainTrusted is not true ||
+            string.IsNullOrWhiteSpace(fresh.SignerCertificateChainJson) ||
+            string.IsNullOrWhiteSpace(fresh.SignerChainStatusJson))
+            return Reject("SignerCertificateChainEvidenceMissing",
+                "Fresh verification did not provide a trusted signer certificate chain and chain status evidence.",
+                fresh.CheckedUtc);
 
         var freshThumbprint = PackagePublisherPolicyRules.NormalizeThumbprint(fresh.SignerThumbprintSha256);
         if (freshThumbprint is null || freshThumbprint.Length != 64 ||
@@ -179,6 +185,9 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
         string? evidenceKind = null;
         int? evidenceSignatureIndex = null;
         string? evidenceTrustResult = null;
+        string? evidenceCertificateChainJson = null;
+        string? evidenceChainStatusJson = null;
+        int? evidenceCertificateChainTrusted = null;
         string? evidenceRevocationPolicy = null;
         string? evidenceActor = null;
         string? evidenceCapturedText = null;
@@ -193,6 +202,7 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
                 SELECT artifact_sha256, signer_certificate_sha256, signer_subject, signer_issuer,
                        signer_serial_number, signer_not_before_utc, signer_not_after_utc,
                        signature_kind, verified_signature_index, windows_trust_result,
+                       signer_certificate_chain_json, signer_chain_status_json, signer_certificate_chain_trusted,
                        revocation_policy, captured_by, captured_utc, evidence_digest_sha256,
                        evidence_hmac_key_id, evidence_hmac_sha256
                 FROM package_signer_evidence WHERE artifact_id = $id;
@@ -211,12 +221,15 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
                 evidenceKind = evidenceReader.GetString(7);
                 evidenceSignatureIndex = evidenceReader.GetInt32(8);
                 evidenceTrustResult = evidenceReader.GetString(9);
-                evidenceRevocationPolicy = evidenceReader.GetString(10);
-                evidenceActor = evidenceReader.GetString(11);
-                evidenceCapturedText = evidenceReader.GetString(12);
-                evidenceDigest = evidenceReader.GetString(13);
-                evidenceHmacKeyId = evidenceReader.GetString(14);
-                evidenceHmacSha256 = evidenceReader.GetString(15);
+                evidenceCertificateChainJson = evidenceReader.GetString(10);
+                evidenceChainStatusJson = evidenceReader.GetString(11);
+                evidenceCertificateChainTrusted = evidenceReader.GetInt32(12);
+                evidenceRevocationPolicy = evidenceReader.GetString(13);
+                evidenceActor = evidenceReader.GetString(14);
+                evidenceCapturedText = evidenceReader.GetString(15);
+                evidenceDigest = evidenceReader.GetString(16);
+                evidenceHmacKeyId = evidenceReader.GetString(17);
+                evidenceHmacSha256 = evidenceReader.GetString(18);
             }
         }
 
@@ -224,7 +237,9 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             evidenceSubject is null || evidenceIssuer is null || evidenceSerial is null ||
             evidenceNotBeforeText is null || evidenceNotAfterText is null ||
             evidenceKind is null || evidenceSignatureIndex is null ||
-            evidenceTrustResult is null || evidenceRevocationPolicy is null ||
+            evidenceTrustResult is null || evidenceCertificateChainJson is null ||
+            evidenceChainStatusJson is null || evidenceCertificateChainTrusted is null ||
+            evidenceCertificateChainTrusted != 1 || evidenceRevocationPolicy is null ||
             evidenceActor is null || evidenceCapturedText is null || evidenceDigest is null ||
             string.IsNullOrWhiteSpace(evidenceHmacKeyId) || string.IsNullOrWhiteSpace(evidenceHmacSha256))
             return Reject("PersistedSignerCertificateEvidenceMissing",
@@ -258,6 +273,9 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             signatureKind = evidenceKind,
             verifiedSignatureIndex = evidenceSignatureIndex,
             windowsTrustResult = evidenceTrustResult,
+            signerCertificateChainJson = evidenceCertificateChainJson,
+            signerChainStatusJson = evidenceChainStatusJson,
+            signerCertificateChainTrusted = evidenceCertificateChainTrusted == 1,
             revocationPolicy = evidenceRevocationPolicy,
             capturedBy = evidenceActor,
             capturedUtc = evidenceCaptured
@@ -284,6 +302,9 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             !string.Equals(evidenceKind, fresh.SignatureKind, StringComparison.Ordinal) ||
             evidenceSignatureIndex != fresh.VerifiedSignatureIndex ||
             !string.Equals(evidenceTrustResult, fresh.WindowsTrustResult ?? fresh.Code, StringComparison.Ordinal) ||
+            !string.Equals(evidenceCertificateChainJson, fresh.SignerCertificateChainJson, StringComparison.Ordinal) ||
+            !string.Equals(evidenceChainStatusJson, fresh.SignerChainStatusJson, StringComparison.Ordinal) ||
+            fresh.SignerCertificateChainTrusted is not true ||
             !string.Equals(evidenceRevocationPolicy,
                 "WinVerifyTrust:RevokeWholeChain;ProviderFlags:RevocationCheckChainExcludeRoot",
                 StringComparison.Ordinal) ||
