@@ -29,6 +29,7 @@ $global:PatchBoltFakeSetAclFailure = $false
 function global:Set-Acl {
     param([string]$LiteralPath,[object]$AclObject)
     if ($global:PatchBoltFakeSetAclFailure) { throw 'Access is denied (simulated missing ACL privilege).' }
+    Microsoft.PowerShell.Security\Set-Acl -LiteralPath $LiteralPath -AclObject $AclObject -ErrorAction Stop
 }
 
 $global:PatchBoltFakePoolState = 'Started'
