@@ -763,16 +763,6 @@ public sealed class SqliteDeploymentRequestRepository : IDeploymentRequestReposi
         }
     }
 
-    private async Task<string?> GetPackageArtifactIdAsync(string id, CancellationToken cancellationToken)
-    {
-        await using var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT package_artifact_id FROM deployment_requests WHERE id = $id;";
-        command.Parameters.AddWithValue("$id", id);
-        return await command.ExecuteScalarAsync(cancellationToken) as string;
-    }
-
     private static async Task<DeploymentRequestRecord?> ReadOneAsync(
         SqliteConnection connection, SqliteTransaction transaction, string id, CancellationToken cancellationToken)
     {
