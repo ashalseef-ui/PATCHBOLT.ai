@@ -1059,9 +1059,11 @@ async function loadDeploymentRequests() {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
       const actionCell = document.createElement('td');
-      const history = document.createElement('button'); history.type = 'button'; history.className = 'history-button';
-      history.textContent = 'Review history'; history.addEventListener('click', () => loadDeploymentReviews(request.id));
-      actionCell.append(history);
+      if (currentSession.isAdministrator) {
+        const history = document.createElement('button'); history.type = 'button'; history.className = 'history-button';
+        history.textContent = 'Review history'; history.addEventListener('click', () => loadDeploymentReviews(request.id));
+        actionCell.append(history);
+      }
       if (request.state === 'PendingApproval' && currentSession.canApprove) {
         const approve = document.createElement('button'); approve.type = 'button'; approve.className = 'history-button';
         approve.textContent = 'Approve'; approve.addEventListener('click', () => approveDeploymentRequest(request.id));
