@@ -71,7 +71,8 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
         CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
-        if (_integrityProtector is null || !_integrityProtector.IsReady)
+        var integrityProtector = _integrityProtector;
+        if (integrityProtector is null || !integrityProtector.IsReady)
             return Reject("SignerEvidenceIntegrityKeyUnavailable",
                 "A separately configured package signer evidence HMAC key is required for authoritative revalidation.", now);
         if (!Guid.TryParseExact(artifactId, "N", out _))
@@ -261,7 +262,7 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             capturedBy = evidenceActor,
             capturedUtc = evidenceCaptured
         });
-        if (!_integrityProtector.Verify(evidenceHmacKeyId!, expectedEvidencePayload, evidenceHmacSha256!))
+        if (!integrityProtector.Verify(evidenceHmacKeyId!, expectedEvidencePayload, evidenceHmacSha256!))
             return Reject("PersistedSignerEvidenceHmacInvalid",
                 "The persisted signer evidence HMAC is invalid or its key is unavailable.", fresh.CheckedUtc);
 
