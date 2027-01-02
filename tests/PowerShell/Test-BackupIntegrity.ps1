@@ -29,6 +29,8 @@ try {
     }
     $manifestPath = Join-Path $backup '.patchbolt-backup-manifest.json'
     Write-PBAtomicJson -Value $manifest -Path $manifestPath
+    # Replacing an existing manifest must be atomic on both .NET Framework and .NET.
+    Write-PBAtomicJson -Value $manifest -Path $manifestPath
     Assert-PBManifestMatchesTree -Root $backup -Manifest (Get-Content $manifestPath -Raw | ConvertFrom-Json) -VerifyHashes | Out-Null
 
     $badCountManifest = $manifest | ConvertTo-Json -Depth 12 | ConvertFrom-Json
