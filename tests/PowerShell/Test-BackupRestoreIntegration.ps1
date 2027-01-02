@@ -74,7 +74,13 @@ function global:robocopy.exe {
     & $global:PBRealRobocopyPath @copyArgs
     $nativeExit = $LASTEXITCODE
     if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'RollbackCopyMismatch') {
-        $rollbackFile = Join-Path $copyArgs[1] 'nested\data.txt'
+        # Resolve the current rollback directory from the test's isolated root
+        # rather than relying on native-command argument binding inside this
+        # PowerShell 5.1 function shim.
+        $rollbackDirectory = Get-ChildItem -LiteralPath $global:PBIntegrationRollbackRoot -Directory -Force |
+            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if ($null -eq $rollbackDirectory) { throw 'The restore did not create a rollback directory before copy verification.' }
+        $rollbackFile = Join-Path $rollbackDirectory.FullName 'nested\data.txt'
         Set-Content -LiteralPath $rollbackFile -Value 'corrupt-rollback-copy' -NoNewline
     }
     if (-not $isMirror -and $global:PBIntegrationRobocopyMode -eq 'InjectBackupReparse') {
@@ -102,6 +108,7 @@ function global:Set-Acl {
 $source = Join-Path $temp 'live-data'
 $backupRoot = Join-Path $temp 'backups'
 $rollbackRoot = Join-Path $temp 'rollbacks'
+$global:PBIntegrationRollbackRoot = $rollbackRoot
 $auditPath = Join-Path $backupRoot '.patchbolt-recovery-audit.jsonl'
 $backupScript = Join-Path $PSScriptRoot '..\..\scripts\Backup-PatchBolt.ps1'
 $restoreScript = Join-Path $PSScriptRoot '..\..\scripts\Restore-PatchBolt.ps1'
