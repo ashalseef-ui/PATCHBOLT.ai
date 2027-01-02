@@ -1,0 +1,34 @@
+name: Windows Authenticode compatibility
+
+on:
+  push:
+    branches: [security/authoritative-package-signer-binding]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-authenticode-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  authenticode:
+    name: Authenticode tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore application test project
+        run: dotnet restore .\tests\PatchBolt.Application.Tests\PatchBolt.Application.Tests.csproj
+      - name: Run Windows Authenticode and catalog integration tests
+        run: dotnet test .\tests\PatchBolt.Application.Tests\PatchBolt.Application.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~WindowsAuthenticodePackageSignatureIntegrationTests|FullyQualifiedName~WindowsCatalogSignatureIntegrationTests|FullyQualifiedName~WindowsAuthenticodePackageSignatureVerifierTests" --verbosity normal
