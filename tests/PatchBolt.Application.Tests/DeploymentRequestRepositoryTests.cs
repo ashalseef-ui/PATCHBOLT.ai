@@ -72,8 +72,11 @@ public sealed class DeploymentRequestRepositoryTests
             Assert.Contains("CurrentEndpointCapacityPowerAndServicingEvidenceUnavailable:PC-001", request.Blockers);
             Assert.Contains("ActiveJobConflict:PC-001", request.Blockers);
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None));
+            var concurrentDenials = await Task.WhenAll(
+                Enumerable.Range(0, 2).Select(_ => Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None))));
+            Assert.All(concurrentDenials, denial =>
+                Assert.Contains("Applicability evidence revalidation failed", denial.Message, StringComparison.Ordinal));
 
             var reviewRepository = new SqliteDeploymentRequestReviewRepository(path);
             var review = await reviewRepository.AddAsync(request.Id,
@@ -101,7 +104,7 @@ public sealed class DeploymentRequestRepositoryTests
                     """;
                 deniedQuery.Parameters.AddWithValue("$actor", @"DOMAIN\approver");
                 deniedQuery.Parameters.AddWithValue("$resource", $"deployment-request:{request.Id}");
-                Assert.Equal(2L, (long)(await deniedQuery.ExecuteScalarAsync())!);
+                Assert.Equal(3L, (long)(await deniedQuery.ExecuteScalarAsync())!);
             }
 
             var rejected = await repository.RejectAsync(
