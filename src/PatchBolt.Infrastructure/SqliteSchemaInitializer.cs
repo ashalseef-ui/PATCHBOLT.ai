@@ -768,6 +768,53 @@ public static class SqliteSchemaInitializer
                 cleanupJournal.ExecuteNonQuery();
             }
 
+            if (currentVersion < 24)
+            {
+                using var signerEvidence = connection.CreateCommand();
+                signerEvidence.Transaction = transaction;
+                signerEvidence.CommandText = """
+                    CREATE TABLE IF NOT EXISTS package_signer_evidence (
+                        id TEXT PRIMARY KEY,
+                        artifact_id TEXT NOT NULL REFERENCES package_artifacts(id),
+                        artifact_sha256 TEXT NOT NULL CHECK (length(artifact_sha256) = 64),
+                        signer_certificate_sha256 TEXT NOT NULL CHECK (length(signer_certificate_sha256) = 64),
+                        signer_subject TEXT NOT NULL,
+                        signer_issuer TEXT NOT NULL,
+                        signer_serial_number TEXT NOT NULL,
+                        signer_not_before_utc TEXT NOT NULL,
+                        signer_not_after_utc TEXT NOT NULL,
+                        signature_kind TEXT NOT NULL CHECK (signature_kind IN ('EmbeddedAuthenticode', 'CatalogAuthenticode')),
+                        verified_signature_index INTEGER NOT NULL CHECK (verified_signature_index >= 0),
+                        windows_trust_result TEXT NOT NULL,
+                        revocation_policy TEXT NOT NULL,
+                        captured_by TEXT NOT NULL,
+                        captured_utc TEXT NOT NULL,
+                        evidence_digest_sha256 TEXT NOT NULL CHECK (length(evidence_digest_sha256) = 64),
+                        UNIQUE(artifact_id)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS ix_package_signer_evidence_artifact
+                    ON package_signer_evidence(artifact_id, captured_utc DESC);
+
+                    CREATE TRIGGER IF NOT EXISTS trg_package_signer_evidence_no_update
+                    BEFORE UPDATE ON package_signer_evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'package signer evidence is append-only');
+                    END;
+
+                    CREATE TRIGGER IF NOT EXISTS trg_package_signer_evidence_no_delete
+                    BEFORE DELETE ON package_signer_evidence
+                    BEGIN
+                        SELECT RAISE(ABORT, 'package signer evidence is append-only');
+                    END;
+
+                    INSERT INTO schema_migrations(version, applied_utc)
+                    VALUES (24, $applied);
+                    """;
+                signerEvidence.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O"));
+                signerEvidence.ExecuteNonQuery();
+            }
+
             transaction.Commit();
         }
     }
