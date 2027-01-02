@@ -105,6 +105,72 @@ public sealed class SignedJsonApplicabilityProviderTests
             CancellationToken.None));
     }
 
+    [Fact]
+    public async Task Provider_timeout_is_cancellable_and_does_not_return_evidence()
+    {
+        using var client = new HttpClient(new StubHandler(async (_, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Unreachable");
+        }))
+        {
+            Timeout = TimeSpan.FromMilliseconds(25)
+        };
+        var provider = new SignedJsonPackageApplicabilityEvidenceProvider(
+            client,
+            "https://updates.example.test/v1/evidence",
+            "https://updates.example.test/v1/");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.GetEvidenceAsync(
+            new PackageApplicabilityEvidenceRequest(
+                PackageHash,
+                UpdateIdentity,
+                new EndpointApplicabilityProfile("Windows 11", "Enterprise", "x64", "26100")),
+            CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Malformed_and_oversized_envelopes_are_rejected()
+    {
+        using var malformedClient = new HttpClient(new StubHandler((request, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{not-json"),
+                RequestMessage = request
+            })));
+        var malformedProvider = new SignedJsonPackageApplicabilityEvidenceProvider(
+            malformedClient,
+            "https://updates.example.test/v1/evidence",
+            "https://updates.example.test/v1/");
+        await Assert.ThrowsAsync<JsonException>(() => malformedProvider.GetEvidenceAsync(
+            new PackageApplicabilityEvidenceRequest(
+                PackageHash,
+                UpdateIdentity,
+                new EndpointApplicabilityProfile("Windows 11", "Enterprise", "x64", "26100")),
+            CancellationToken.None));
+
+        using var oversizedClient = new HttpClient(new StubHandler((request, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(new byte[384 * 1024 + 1]),
+                RequestMessage = request
+            };
+            response.Content.Headers.ContentLength = 384 * 1024 + 1;
+            return Task.FromResult(response);
+        }));
+        var oversizedProvider = new SignedJsonPackageApplicabilityEvidenceProvider(
+            oversizedClient,
+            "https://updates.example.test/v1/evidence",
+            "https://updates.example.test/v1/");
+        await Assert.ThrowsAsync<InvalidDataException>(() => oversizedProvider.GetEvidenceAsync(
+            new PackageApplicabilityEvidenceRequest(
+                PackageHash,
+                UpdateIdentity,
+                new EndpointApplicabilityProfile("Windows 11", "Enterprise", "x64", "26100")),
+            CancellationToken.None));
+    }
+
     private sealed class StubHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
         : HttpMessageHandler
