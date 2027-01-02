@@ -144,7 +144,7 @@ public sealed class PackageSignerEvidenceValidatorTests
                 fixture.Artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
 
             Assert.False(result.Accepted);
-            Assert.Equal("PersistedSignerCertificateEvidenceMismatch", result.Code);
+            Assert.Equal("PersistedSignerEvidenceHmacInvalid", result.Code);
         }
         finally { DeleteDirectory(fixture.Root); }
     }
