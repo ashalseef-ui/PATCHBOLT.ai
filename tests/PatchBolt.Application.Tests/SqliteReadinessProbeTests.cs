@@ -62,6 +62,8 @@ public sealed class SqliteReadinessProbeTests
     [InlineData("manual_job_targets")]
     [InlineData("endpoint_identity_baselines")]
     [InlineData("endpoint_scan_results")]
+    [InlineData("package_applicability_evidence")]
+    [InlineData("package_signer_evidence")]
     [InlineData("publisher_allowlist")]
     [InlineData("package_repository_operations")]
     [InlineData("package_repository_cleanup_previews")]
@@ -102,6 +104,41 @@ public sealed class SqliteReadinessProbeTests
     }
 
     [Fact]
+    public async Task Readiness_fails_closed_when_signer_chain_schema_is_missing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-ready-{Guid.NewGuid():N}");
+        var database = Path.Combine(root, "data.db");
+        var packages = Path.Combine(root, "packages");
+        Directory.CreateDirectory(packages);
+        try
+        {
+            SqliteSchemaInitializer.Initialize(database);
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = database }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
+                    ALTER TABLE package_signer_evidence DROP COLUMN signer_certificate_chain_trusted;
+                    ALTER TABLE package_signer_evidence DROP COLUMN signer_chain_status_json;
+                    ALTER TABLE package_signer_evidence DROP COLUMN signer_certificate_chain_json;
+                    """;
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var probe = new SqliteReadinessProbe(database, packages);
+            Assert.False(await probe.IsReadyAsync(CancellationToken.None));
+        }
+        finally
+        {
+            ClearPool(database);
+            try { Directory.Delete(root, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
     public async Task Readiness_fails_closed_when_schema_migrations_are_outdated()
     {
         var root = Path.Combine(Path.GetTempPath(), $"patchbolt-ready-{Guid.NewGuid():N}");
@@ -116,7 +153,7 @@ public sealed class SqliteReadinessProbeTests
             {
                 await connection.OpenAsync();
                 await using var command = connection.CreateCommand();
-                command.CommandText = "DELETE FROM schema_migrations WHERE version = 23;";
+                command.CommandText = "DELETE FROM schema_migrations WHERE version >= 23;";
                 await command.ExecuteNonQueryAsync();
             }
 
