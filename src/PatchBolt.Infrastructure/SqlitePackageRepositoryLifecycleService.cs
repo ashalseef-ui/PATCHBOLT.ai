@@ -279,6 +279,22 @@ public sealed class SqlitePackageRepositoryLifecycleService : IPackageRepository
                 await using var connection = new SqliteConnection(_connectionString);
                 await connection.OpenAsync(cancellationToken);
                 await using var transaction = connection.BeginTransaction(deferred: false);
+                // Recheck expiry while holding SQLite's write reservation. This closes
+                // the race where a preview expires after the earlier read but before
+                // the durable Deleting intent is committed.
+                await using var expiryCheck = connection.CreateCommand();
+                expiryCheck.Transaction = transaction;
+                expiryCheck.CommandText = "SELECT expires_utc FROM package_repository_cleanup_previews WHERE id = $id AND state = 'Pending';";
+                expiryCheck.Parameters.AddWithValue("$id", previewId);
+                var expiryValue = (string?)await expiryCheck.ExecuteScalarAsync(cancellationToken);
+                if (expiryValue is null || DateTimeOffset.Parse(expiryValue,
+                    System.Globalization.CultureInfo.InvariantCulture) <= DateTimeOffset.UtcNow)
+                {
+                    await SetCleanupItemStateAsync(connection, transaction, previewId, candidate.RelativePath,
+                        "Preserved", cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    continue;
+                }
                 if (!IsPastRetention(candidate) ||
                     await HasActiveLeaseOrReferenceAsync(connection, transaction, candidate, cancellationToken))
                 {
