@@ -44,8 +44,8 @@ Requires Operator. The requesting account can read its own job; Administrators c
 
 Administrators have a separate console at **Administrator jobs**. Its server-side API is administrator-only:
 
-- `GET /api/admin/manual-jobs` supports bounded paging (`take` 1–100, `skip` 0–100,000), job type, persisted state, inclusive UTC date range, requesting identity, target hostname, and combined job-ID/endpoint search.
-- `GET /api/admin/manual-jobs/{id}` returns persisted job and target details. AD object GUIDs are intentionally omitted from this administrator display DTO, and credential-like values in free-text outcomes/progress are redacted.
+- `GET /api/admin/manual-jobs` supports bounded paging (`take` 1–100, `skip` 0–100,000), job type, persisted state, inclusive UTC date range, requesting identity, target hostname, and combined job-ID/endpoint search. The repository may read one additional record as a lookahead to calculate `hasMore`; that 101st record is never included in the API response.
+- `GET /api/admin/manual-jobs/{id}` returns persisted job and target details. AD object GUIDs are intentionally omitted from this administrator display DTO. Common credential forms in free-text outcomes, progress and job audit outcomes (including key/value fields, Bearer/Basic values, URL user-info, JWT-like tokens and PEM private-key blocks) are redacted before display.
 - The console displays the states actually supported by the domain: Queued, Running, StopRequested, Done, Incomplete, Failed and Cancelled. There is no separate Blocked job state.
 - The existing cancellation route is reused: queued jobs can be cancelled; running jobs accept a stop request; terminal jobs cannot be reopened. A stop request is not represented as completed cancellation without worker acknowledgement.
 - Evidence is explicitly labelled as queue/persisted workflow state only. The console does not query endpoints or claim that a scan, deployment or other remote action succeeded.
