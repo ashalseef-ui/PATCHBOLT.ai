@@ -643,6 +643,163 @@ async function loadJobs() {
     message.textContent = error.message;
   }
 }
+function formatJobTime(value) {
+  return value ? new Date(value).toISOString().replace('T', ' ').replace('Z', '') : '—';
+}
+let adminJobFilters = null;
+let adminJobNextSkip = null;
+function readAdminJobFilters() {
+  const from = byId('admin-job-from').value;
+  const to = byId('admin-job-to').value;
+  if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a valid start date.');
+  if (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Enter a valid end date.');
+  if (from && to && from > to) throw new Error('The start date must be on or before the end date.');
+  return {
+    search: byId('admin-job-search').value.trim(),
+    type: byId('admin-job-type').value,
+    state: byId('admin-job-state').value,
+    actor: byId('admin-job-actor').value.trim(),
+    target: byId('admin-job-target').value.trim(),
+    from, to
+  };
+}
+async function loadAdminJobs(options = {}) {
+  if (!currentSession?.isAdministrator) return;
+  const append = options.append === true;
+  const message = byId('admin-jobs-message');
+  if (!append) {
+    try { adminJobFilters = readAdminJobFilters(); }
+    catch (error) { message.textContent = error.message; return; }
+    adminJobNextSkip = 0;
+  }
+  if (append && adminJobNextSkip == null) return;
+  message.textContent = append ? 'Loading more persisted jobs…' : 'Loading persisted manual jobs…';
+  const params = new URLSearchParams({ take: '100', skip: String(append ? adminJobNextSkip : 0) });
+  for (const [key, value] of Object.entries(adminJobFilters || {})) if (value) params.set(key, value);
+  const older = byId('load-more-admin-jobs');
+  older.disabled = true;
+  try {
+    const page = await json('/api/admin/manual-jobs?' + params.toString());
+    const jobs = page.jobs || [];
+    const body = byId('admin-job-events');
+    if (!append) body.replaceChildren();
+    for (const job of jobs) {
+      const row = document.createElement('tr');
+      const values = [formatJobTime(job.createdUtc), job.id, job.type, job.state, job.requestedBy,
+        String((job.targets || []).length), job.outcome || (job.state === 'Failed' ? 'Failed; no reason recorded' : 'No outcome recorded')];
+      for (let index = 0; index < values.length; index++) {
+        const cell = document.createElement('td');
+        cell.textContent = values[index] || '—';
+        if (index === 3) cell.className = 'job-state job-state-' + String(job.state).toLowerCase();
+        row.append(cell);
+      }
+      const actions = document.createElement('td');
+      const details = document.createElement('button');
+      details.type = 'button'; details.className = 'history-button'; details.textContent = 'Details';
+      details.addEventListener('click', () => loadAdminJobDetails(job.id));
+      actions.append(details);
+      if (job.state === 'Queued' || job.state === 'Running') {
+        const cancel = document.createElement('button');
+        cancel.type = 'button'; cancel.className = 'history-button';
+        cancel.textContent = job.state === 'Queued' ? 'Cancel queued' : 'Request stop';
+        cancel.addEventListener('click', () => cancelAdminJob(job.id, job.state));
+        actions.append(cancel);
+      }
+      row.append(actions); body.append(row);
+    }
+    if (!append && !jobs.length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 8; cell.className = 'empty'; cell.textContent = 'No manual jobs match the selected filters.';
+      row.append(cell); body.append(row);
+    }
+    adminJobNextSkip = page.hasMore ? page.nextSkip : null;
+    older.hidden = !page.hasMore;
+    message.textContent = jobs.length + ' job(s) loaded in this page · ' +
+      (page.hasMore ? 'more matching jobs are available' : 'all matching jobs are shown') +
+      '. Persisted workflow state only; no endpoint execution is performed.';
+  } catch (error) {
+    message.textContent = 'Unable to load administrator job records: ' + error.message;
+  } finally {
+    older.disabled = false;
+  }
+}
+async function loadAdminJobDetails(jobId) {
+  if (!currentSession?.isAdministrator || !jobId) return;
+  const panel = byId('admin-job-detail');
+  panel.hidden = false;
+  byId('admin-job-detail-title').textContent = 'Manual job · ' + jobId;
+  byId('admin-job-detail-message').textContent = 'Loading persisted job details…';
+  byId('admin-job-summary').replaceChildren();
+  byId('admin-job-targets').replaceChildren();
+  try {
+    const job = await json('/api/admin/manual-jobs/' + encodeURIComponent(jobId));
+    const summary = [
+      ['Job ID', job.id], ['Type', job.type], ['Current state', job.state],
+      ['Requesting administrator', job.requestedBy], ['Created (UTC)', formatJobTime(job.createdUtc)],
+      ['Started (UTC)', formatJobTime(job.startedUtc)], ['Finished (UTC)', formatJobTime(job.finishedUtc)],
+      ['Correlation ID', job.correlationId], ['Recorded outcome', job.outcome || 'No outcome recorded'],
+      ['Execution evidence', job.evidenceStatus]
+    ];
+    for (const [name, value] of summary) {
+      const row = document.createElement('tr');
+      const heading = document.createElement('th'); heading.textContent = name;
+      const cell = document.createElement('td'); cell.textContent = value || '—';
+      row.append(heading, cell); byId('admin-job-summary').append(row);
+    }
+    const historyBody = byId('admin-job-history');
+    historyBody.replaceChildren();
+    for (const event of job.history || []) {
+      const row = document.createElement('tr');
+      for (const value of [event.id, formatJobTime(event.occurredUtc), event.actor, event.action, event.outcome]) {
+        const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
+      }
+      historyBody.append(row);
+    }
+    if (!(job.history || []).length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 5; cell.className = 'empty'; cell.textContent = 'No job-scoped audit events recorded.';
+      row.append(cell); historyBody.append(row);
+    }
+    const body = byId('admin-job-targets');
+    for (const target of job.targets || []) {
+      const row = document.createElement('tr');
+      const message = [target.progressMessage, target.outcome].filter(Boolean).join(' · ') || 'No target outcome recorded';
+      for (const value of [target.hostname, target.state, formatJobTime(target.createdUtc),
+        formatJobTime(target.startedUtc), formatJobTime(target.finishedUtc),
+        (target.progressPercent || 0) + '% · persisted', message]) {
+        const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+      }
+      body.append(row);
+    }
+    if (!(job.targets || []).length) {
+      const row = document.createElement('tr'), cell = document.createElement('td');
+      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No targets are recorded for this job.';
+      row.append(cell); body.append(row);
+    }
+    byId('admin-job-detail-message').textContent = 'Details loaded from SQLite. Target progress is persisted application data, not independently verified live endpoint status.';
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    byId('admin-job-detail-message').textContent = 'Unable to load job details: ' + error.message;
+  }
+}
+async function cancelAdminJob(jobId, state) {
+  if (!currentSession?.isAdministrator || !jobId) return;
+  const action = state === 'Queued' ? 'cancel this queued job' : 'request a stop for this running job';
+  if (!confirm('Do you want to ' + action + '? A running job is not reported as cancelled until a worker confirms a safe stop. No endpoint command is sent by this console.')) return;
+  try {
+    await json('/api/jobs/' + encodeURIComponent(jobId) + '/cancel', { method: 'POST' });
+    await loadAdminJobs();
+    await loadAdminJobDetails(jobId);
+  } catch (error) {
+    byId('admin-jobs-message').textContent = 'Lifecycle request was not recorded: ' + error.message;
+  }
+}
+function clearAdminJobFilters() {
+  for (const id of ['admin-job-search', 'admin-job-type', 'admin-job-state', 'admin-job-actor',
+    'admin-job-target', 'admin-job-from', 'admin-job-to']) byId(id).value = '';
+  loadAdminJobs();
+}
+
 async function load() {
   try {
     currentSession = await json('/api/session');
@@ -658,6 +815,8 @@ async function load() {
     byId('deployment').hidden = !currentSession.canApprove;
     byId('deployment-review-form').hidden = !currentSession.isAdministrator;
     byId('jobs-nav').hidden = !currentSession.canOperate;
+    byId('admin-jobs-nav').hidden = !currentSession.isAdministrator;
+    byId('admin-jobs').hidden = !currentSession.isAdministrator;
     byId('scan-center-nav').hidden = !currentSession.canOperate;
     byId('scan-center').hidden = !currentSession.canOperate;
     byId('packages-nav').hidden = !currentSession.canOperate;
@@ -672,6 +831,7 @@ async function load() {
     if (currentSession.isAdministrator) await loadSavedViews();
     if (currentSession.isAdministrator) await loadAudit();
     if (currentSession.canOperate) await loadJobs();
+    if (currentSession.isAdministrator) await loadAdminJobs();
     if (currentSession.canOperate) await loadPackages();
     if (currentSession.isAdministrator) await loadPublisherAllowlist();
     if (currentSession.isAdministrator) await loadLifecycleCatalog();
@@ -1174,6 +1334,11 @@ byId('load-older-audit').addEventListener('click', () => loadAudit({ append: tru
 byId('clear-audit-filter').addEventListener('click', clearAuditFilters);
 byId('audit-filter-form').addEventListener('submit', event => { event.preventDefault(); loadAudit(); });
 byId('refresh-jobs').addEventListener('click', loadJobs);
+byId('refresh-admin-jobs').addEventListener('click', loadAdminJobs);
+byId('load-more-admin-jobs').addEventListener('click', () => loadAdminJobs({ append: true }));
+byId('admin-job-filter-form').addEventListener('submit', event => { event.preventDefault(); loadAdminJobs(); });
+byId('clear-admin-job-filters').addEventListener('click', clearAdminJobFilters);
+byId('close-admin-job-detail').addEventListener('click', () => { byId('admin-job-detail').hidden = true; });
 byId('refresh-scan-center').addEventListener('click', loadJobs);
 byId('queue-scan').addEventListener('click', queueManualScan);
 byId('clear-scan-selection').addEventListener('click', () => { selectedScanTargets.clear(); updateScanSelection(); loadDevices(); });
