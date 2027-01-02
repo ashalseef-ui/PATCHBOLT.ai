@@ -43,9 +43,8 @@ public sealed class SqlitePackageSignatureVerificationService : IPackageSignatur
         var artifact = await _packages.GetAsync(artifactId, cancellationToken);
         if (artifact is null) return null;
         if (string.Equals(artifact.SignatureStatus, "Verified", StringComparison.Ordinal))
-            return new PackageSignatureVerificationOutcome(artifact.Id, "Verified", "AlreadyVerified",
-                "This artifact is already verified and immutable. No trust fields were changed.",
-                true, true, true, null, null, DateTimeOffset.UtcNow);
+            throw new InvalidOperationException(
+                "A persisted Verified artifact is immutable and cannot be treated as freshly verified by this endpoint. Deployment request and approval flows perform independent signer evidence revalidation.");
 
         PackageSignatureVerificationResult result;
         var integrity = await _packages.VerifyIntegrityAsync(artifact.Id, cancellationToken);
