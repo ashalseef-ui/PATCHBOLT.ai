@@ -23,6 +23,17 @@ public sealed record ManualJob(
     string Outcome,
     IReadOnlyList<ManualJobTarget> Targets);
 
+public sealed record ManualJobAdminFilter(
+    int Take,
+    int Skip,
+    ManualJobType? Type,
+    ManualJobState? State,
+    DateTimeOffset? CreatedFromUtc,
+    DateTimeOffset? CreatedBeforeUtc,
+    string? Actor,
+    string? Target,
+    string? Search);
+
 public interface IManualJobRepository
 {
     Task<ManualJob> CreateAsync(
@@ -38,6 +49,8 @@ public interface IManualJobRepository
     Task<ManualJob?> GetAsync(string id, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<ManualJob>> GetRecentAsync(int take, string? requestedBy, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ManualJob>> SearchAsync(ManualJobAdminFilter filter, CancellationToken cancellationToken);
 
     Task<bool> TryTransitionAsync(
         string id, ManualJobState expectedState, ManualJobState nextState,

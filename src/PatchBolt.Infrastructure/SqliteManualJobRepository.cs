@@ -232,6 +232,70 @@ public sealed class SqliteManualJobRepository : IManualJobRepository
         return jobs;
     }
 
+    public async Task<IReadOnlyList<ManualJob>> SearchAsync(
+        ManualJobAdminFilter filter, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        if (filter.Take is < 1 or > 101 || filter.Skip is < 0 or > 100000)
+            throw new ArgumentOutOfRangeException(nameof(filter), "Job result limit must be between 1 and 100.");
+        if (filter.Type is { } type && !Enum.IsDefined(type))
+            throw new ArgumentOutOfRangeException(nameof(filter), "Job type is invalid.");
+        if (filter.State is { } state && !Enum.IsDefined(state))
+            throw new ArgumentOutOfRangeException(nameof(filter), "Job state is invalid.");
+        if (filter.CreatedFromUtc is { } from && filter.CreatedBeforeUtc is { } before && from >= before)
+            throw new ArgumentException("The start of the date range must be earlier than its exclusive end.", nameof(filter));
+        if (filter.Actor?.Length > 256 || filter.Target?.Length > 128 || filter.Search?.Length > 128)
+            throw new ArgumentException("A job filter exceeds its maximum length.", nameof(filter));
+
+        var ids = new List<string>();
+        await using (var connection = new SqliteConnection(_connectionString))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT job.id
+                FROM manual_jobs AS job
+                WHERE ($type IS NULL OR job.job_type = $type)
+                  AND ($state IS NULL OR job.state = $state)
+                  AND ($from IS NULL OR job.created_utc >= $from)
+                  AND ($before IS NULL OR job.created_utc < $before)
+                  AND ($actor = '' OR instr(lower(job.requested_by), lower($actor)) > 0)
+                  AND ($target = '' OR EXISTS (
+                      SELECT 1 FROM manual_job_targets AS target
+                      WHERE target.job_id = job.id
+                        AND instr(lower(target.hostname), lower($target)) > 0))
+                  AND ($search = '' OR instr(lower(job.id), lower($search)) > 0 OR EXISTS (
+                      SELECT 1 FROM manual_job_targets AS target
+                      WHERE target.job_id = job.id
+                        AND instr(lower(target.hostname), lower($search)) > 0))
+                ORDER BY job.created_utc DESC, job.id DESC
+                LIMIT $take OFFSET $skip;
+                """;
+            command.Parameters.AddWithValue("$type", filter.Type is null ? DBNull.Value : filter.Type.Value.ToString());
+            command.Parameters.AddWithValue("$state", filter.State is null ? DBNull.Value : filter.State.Value.ToString());
+            command.Parameters.AddWithValue("$from", filter.CreatedFromUtc is null ? DBNull.Value : filter.CreatedFromUtc.Value.ToUniversalTime().ToString("O"));
+            command.Parameters.AddWithValue("$before", filter.CreatedBeforeUtc is null ? DBNull.Value : filter.CreatedBeforeUtc.Value.ToUniversalTime().ToString("O"));
+            command.Parameters.AddWithValue("$actor", filter.Actor ?? "");
+            command.Parameters.AddWithValue("$target", filter.Target ?? "");
+            command.Parameters.AddWithValue("$search", filter.Search ?? "");
+            command.Parameters.AddWithValue("$take", filter.Take);
+            command.Parameters.AddWithValue("$skip", filter.Skip);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                ids.Add(reader.GetString(0));
+        }
+
+        var jobs = new List<ManualJob>(ids.Count);
+        foreach (var id in ids)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var job = await GetAsync(id, cancellationToken);
+            if (job is not null)
+                jobs.Add(job);
+        }
+        return jobs;
+    }
+
     public Task<bool> TryTransitionAsync(
         string id, ManualJobState expectedState, ManualJobState nextState,
         string outcome, CancellationToken cancellationToken) =>

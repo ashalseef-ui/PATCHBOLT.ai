@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using System.Text.RegularExpressions;
 using PatchBolt.Application;
 
 namespace PatchBolt.Web;
@@ -85,6 +86,71 @@ public static class ManualJobEndpoints
             return Results.Ok(history);
         }).RequireAuthorization(PatchBoltRoles.Operator);
 
+        app.MapGet("/api/admin/manual-jobs", async (
+            int? take, int? skip, string? type, string? state, DateOnly? from, DateOnly? to,
+            string? actor, string? target, string? search,
+            IManualJobRepository jobs, CancellationToken ct) =>
+        {
+            var limit = take ?? 100;
+            var offset = skip ?? 0;
+            if (limit is < 1 or > 100 || offset is < 0 or > 100000)
+                return Results.BadRequest(new { error = "Job result limit must be between 1 and 100 and offset between 0 and 100,000." });
+            if (from is { } start && (start.Year < 2000 || start.Year > 2099) ||
+                to is { } end && (end.Year < 2000 || end.Year > 2099) ||
+                from is { } fromDate && to is { } toDate && fromDate > toDate)
+                return Results.BadRequest(new { error = "Enter a valid UTC date range between 2000 and 2099." });
+            if (actor?.Length > 256 || target?.Length > 128 || search?.Length > 128)
+                return Results.BadRequest(new { error = "A job filter exceeds its maximum length." });
+
+            ManualJobType? jobType = null;
+            if (!string.IsNullOrWhiteSpace(type))
+            {
+                if (!Enum.TryParse<ManualJobType>(type, true, out var parsed) || !Enum.IsDefined(parsed))
+                    return Results.BadRequest(new { error = "Unknown manual job type." });
+                jobType = parsed;
+            }
+            ManualJobState? jobState = null;
+            if (!string.IsNullOrWhiteSpace(state))
+            {
+                if (!Enum.TryParse<ManualJobState>(state, true, out var parsed) || !Enum.IsDefined(parsed))
+                    return Results.BadRequest(new { error = "Unknown manual job state." });
+                jobState = parsed;
+            }
+
+            var fromUtc = from?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            var beforeUtc = to?.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            try
+            {
+                var filter = new ManualJobAdminFilter(limit + 1, offset, jobType, jobState,
+                    fromUtc is null ? null : new DateTimeOffset(fromUtc.Value),
+                    beforeUtc is null ? null : new DateTimeOffset(beforeUtc.Value),
+                    string.IsNullOrWhiteSpace(actor) ? null : actor.Trim(),
+                    string.IsNullOrWhiteSpace(target) ? null : target.Trim(),
+                    string.IsNullOrWhiteSpace(search) ? null : search.Trim());
+                var results = await jobs.SearchAsync(filter, ct);
+                var hasMore = results.Count > limit;
+                return Results.Ok(new
+                {
+                    jobs = results.Take(limit).Select(ToAdministratorJob),
+                    hasMore,
+                    nextSkip = hasMore ? offset + limit : (int?)null
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        }).RequireAuthorization(PatchBoltRoles.Administrator);
+
+        app.MapGet("/api/admin/manual-jobs/{id}", async (
+            string id, IManualJobRepository jobs, CancellationToken ct) =>
+        {
+            if (!Guid.TryParseExact(id, "N", out _))
+                return Results.NotFound();
+            var job = await jobs.GetAsync(id, ct);
+            return job is null ? Results.NotFound() : Results.Ok(ToAdministratorJob(job));
+        }).RequireAuthorization(PatchBoltRoles.Administrator);
+
         app.MapPost("/api/jobs/{id}/cancel", async (
             string id, HttpContext context, IManualJobRepository jobs,
             IAuthorizationService authorization, IAuditWriter audit, CancellationToken ct) =>
@@ -147,7 +213,42 @@ public static class ManualJobEndpoints
 
         return app;
     }
+
+    private static string SanitizeJobMessage(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return "";
+        var safe = value.Length > 2000 ? value[..2000] : value;
+        safe = Regex.Replace(safe,
+            @"(?i)\b(password|passwd|pwd|secret|token|authorization|credential)\b(\s*[:=]\s*|\s+)[^\s;,]+",
+            "$1=[REDACTED]");
+        safe = Regex.Replace(safe, @"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]");
+        safe = Regex.Replace(safe, @"(?i)(://)[^/@\s:]+:[^/@\s]+@", "$1[REDACTED]@");
+        return safe;
+    }
+
+    private static AdministratorManualJob ToAdministratorJob(ManualJob job) =>
+    new(
+        job.Id, job.Type.ToString(), job.State.ToString(), job.RequestedBy,
+        job.CreatedUtc, job.StartedUtc, job.FinishedUtc, job.CorrelationId,
+        SanitizeJobMessage(job.Outcome),
+        "Queue and persisted workflow state only. No remote endpoint execution evidence is generated by this application.",
+        job.Targets.Select(target => new AdministratorManualJobTarget(
+            target.Hostname, target.State.ToString(), target.CreatedUtc, target.StartedUtc,
+            target.FinishedUtc, target.ProgressPercent, SanitizeJobMessage(target.ProgressMessage),
+            SanitizeJobMessage(target.Outcome))).ToArray());
 }
+
+public sealed record AdministratorManualJob(
+    string Id, string Type, string State, string RequestedBy,
+    DateTimeOffset CreatedUtc, DateTimeOffset? StartedUtc, DateTimeOffset? FinishedUtc,
+    string CorrelationId, string Outcome, string EvidenceStatus,
+    IReadOnlyList<AdministratorManualJobTarget> Targets);
+
+public sealed record AdministratorManualJobTarget(
+    string Hostname, string State, DateTimeOffset CreatedUtc,
+    DateTimeOffset? StartedUtc, DateTimeOffset? FinishedUtc,
+    int ProgressPercent, string ProgressMessage, string Outcome);
 
 public sealed record CreateManualScanRequest(
     string Type,
