@@ -57,13 +57,18 @@ Retain prior key IDs while evidence signed by them remains in use. Losing a hist
 
 Request creation and approval revalidate evidence, artifact hash/size, current allowlist, and the exact file bytes inside their respective transactions. The verifier does not execute installers, contact endpoints, schedule deployments, or change endpoint state.
 
+## Windows compatibility matrix
+
+The branch adds `.github/workflows/windows-authenticode-matrix.yml`, which runs the embedded signer, catalog-member, and verifier ABI tests on GitHub-hosted `windows-2022` and `windows-2025` runners. Matrix run #1 passed all 9 selected tests on each runner at head `2dc32ed81f054e9d0a9553d203e6df8be1d8c5e3`. These are hosted Windows Server 2022/2025 runner images, not customer Windows Server/IIS hosts.
+
 ## Verification recorded on the branch
 
-- Windows CI run #1237: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53313228369
-- Exact tested head: `18578c8ecca5349f0db01ccf602cb6544c2d49ab`.
+- Full Windows CI run #1247: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53313796869
+- Exact tested head: `2dc32ed81f054e9d0a9553d203e6df8be1d8c5e3`.
 - Application tests: 526 passed.
 - Web tests: 57 passed.
 - The application suite includes the real Microsoft-signed embedded EXE fixture, installed DriverStore catalog-member signer extraction fixture, and modified-member rejection check.
+- Windows Authenticode matrix run #1: https://github.com/ashalseef-ui/PATCHBOLT.ai/actions/runs/53313790709; 9 targeted tests passed on `windows-2022` and 9 passed on `windows-2025`.
 - Build, JavaScript syntax, PowerShell syntax, and PowerShell path-safety checks passed.
 - Earlier custom catalog fixture attempts using `New-FileCatalog` could not load `Microsoft.PowerShell.Security` on the runner, including when explicitly invoking Windows PowerShell 5.1. Those attempts were replaced by the installed DriverStore catalog-member fixture above.
 
