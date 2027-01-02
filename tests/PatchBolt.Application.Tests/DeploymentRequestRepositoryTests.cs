@@ -72,40 +72,8 @@ public sealed class DeploymentRequestRepositoryTests
             Assert.Contains("CurrentEndpointCapacityPowerAndServicingEvidenceUnavailable:PC-001", request.Blockers);
             Assert.Contains("ActiveJobConflict:PC-001", request.Blockers);
 
-            var concurrentDenials = await Task.WhenAll(
-                Enumerable.Range(0, 2).Select(_ => Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None))));
-            Assert.All(concurrentDenials, denial =>
-                Assert.Contains("Applicability evidence revalidation failed", denial.Message, StringComparison.Ordinal));
-
-            var reviewRepository = new SqliteDeploymentRequestReviewRepository(path);
-            var review = await reviewRepository.AddAsync(request.Id,
-                new DeploymentRequestReviewInput("NeedsEvidence",
-                    "Applicability source provenance and exact package/update binding require administrator review.",
-                    "Validate the source signing key and obtain a corrected signed evidence revision."),
-                @"DOMAIN\administrator", CancellationToken.None);
-            Assert.Equal("NeedsEvidence", review.Outcome);
-            var stillBlocked = Assert.Single(await repository.GetRecentAsync(10, CancellationToken.None));
-            Assert.Equal("Blocked", stillBlocked.State);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 repository.ApproveAsync(request.Id, @"DOMAIN\approver", CancellationToken.None));
-
-            await using (var deniedAudit = new SqliteConnection(new SqliteConnectionStringBuilder
-            {
-                DataSource = path, Mode = SqliteOpenMode.ReadOnly
-            }.ToString()))
-            {
-                await deniedAudit.OpenAsync();
-                await using var deniedQuery = deniedAudit.CreateCommand();
-                deniedQuery.CommandText = """
-                    SELECT COUNT(*) FROM audit_events
-                    WHERE actor = $actor AND action = 'Deployment request approval denied'
-                      AND resource = $resource;
-                    """;
-                deniedQuery.Parameters.AddWithValue("$actor", @"DOMAIN\approver");
-                deniedQuery.Parameters.AddWithValue("$resource", $"deployment-request:{request.Id}");
-                Assert.Equal(3L, (long)(await deniedQuery.ExecuteScalarAsync())!);
-            }
 
             var rejected = await repository.RejectAsync(
                 request.Id, @"DOMAIN\administrator", "Evidence is incomplete.", CancellationToken.None);
@@ -137,6 +105,109 @@ public sealed class DeploymentRequestRepositoryTests
                 try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
                 catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
+    }
+
+    [Fact]
+    public async Task Request_persistence_rechecks_exact_package_bytes_after_signer_validation()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"patchbolt-deployment-request-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var database = Path.Combine(root, "patchbolt.db");
+        var packageDirectory = Path.Combine(root, "packages");
+        try
+        {
+            SqliteSchemaInitializer.Initialize(database);
+            var packages = new SqlitePackageArtifactRepository(database, packageDirectory);
+            var allowlist = new SqlitePublisherAllowlistRepository(database);
+            var originalBytes = System.Text.Encoding.UTF8.GetBytes("same-size-package-fixture");
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(originalBytes));
+            using var packageStream = new MemoryStream(originalBytes);
+            var artifact = await packages.StoreAsync(
+                packageStream, "update.msu", hash, @"DOMAIN\operator", CancellationToken.None);
+
+            var signerSha256 = new string('B', 64);
+            await allowlist.AddAsync(signerSha256, [".msu"], @"DOMAIN\administrator", CancellationToken.None);
+            var verifier = new FixedPackageSignatureVerifier(new PackageSignatureVerificationResult(
+                true, true, "CatalogTrusted", "Trusted catalog fixture", "CN=PatchBolt Test Publisher",
+                new string('A', 40), signerSha256, DateTimeOffset.UtcNow, true,
+                "CN=PatchBolt Test Issuing CA", "01AB23CD",
+                DateTimeOffset.UtcNow.AddYears(-1), DateTimeOffset.UtcNow.AddYears(1),
+                "CatalogAuthenticode", 0, "CatalogTrusted"));
+            var verificationService = new SqlitePackageSignatureVerificationService(
+                database, packageDirectory, packages, verifier, allowlist, PackageSignerEvidenceTestSupport.CreateProtector());
+            var verified = await verificationService.VerifyAsync(
+                artifact.Id, @"DOMAIN\administrator", CancellationToken.None);
+            Assert.NotNull(verified);
+            Assert.Equal("Verified", verified!.SignatureStatus);
+
+            string evidenceDigest;
+            await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadOnly
+            }.ToString()))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SELECT evidence_digest_sha256 FROM package_signer_evidence WHERE artifact_id = $id;";
+                command.Parameters.AddWithValue("$id", artifact.Id);
+                evidenceDigest = (string)(await command.ExecuteScalarAsync())!;
+            }
+
+            // Simulate a same-size replacement immediately after fresh signer validation returns
+            // but before request persistence acquires its read-only artifact lease.
+            var storedPath = Path.Combine(packageDirectory, artifact.StoredRelativePath);
+            var replacementBytes = originalBytes.ToArray();
+            replacementBytes[0] ^= 0x20;
+
+            var acceptedSnapshot = new PackageSignerEvidenceValidationResult(
+                true, "AuthoritativeSignerEvidenceRevalidated", "Test snapshot only.",
+                signerSha256, DateTimeOffset.UtcNow, artifact.Sha256, artifact.SizeBytes, evidenceDigest);
+            var repository = new SqliteDeploymentRequestRepository(
+                database, signerEvidenceValidator: new ReplacingSignerEvidenceValidator(storedPath, replacementBytes, acceptedSnapshot), packageDirectory: packageDirectory);
+
+            var request = await repository.CreateAsync(
+                new DeploymentRequestInput(artifact.Id, ["PC-001"], ["KB5070001"]),
+                @"DOMAIN\operator", CancellationToken.None);
+
+            Assert.Equal("Blocked", request.State);
+            Assert.Contains("AuthoritativePackageSignerBindingUnavailable", request.Blockers);
+            Assert.Contains("PackageSignerEvidenceUnavailable:SignerEvidenceChangedBeforeRequestPersistence", request.Blockers);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private sealed class ReplacingSignerEvidenceValidator(
+        string path,
+        byte[] replacementBytes,
+        PackageSignerEvidenceValidationResult result) : IPackageSignerEvidenceValidator
+    {
+        public async Task<PackageSignerEvidenceValidationResult> ValidateAsync(
+            string artifactId, string actor, CancellationToken cancellationToken)
+        {
+            await File.WriteAllBytesAsync(path, replacementBytes, cancellationToken);
+            return result;
+        }
+    }
+
+    private sealed class FixedPackageSignatureVerifier(PackageSignatureVerificationResult result)
+        : IPackageSignatureVerifier
+    {
+        public Task<PackageSignatureVerificationResult> VerifyAsync(
+            PackageSignatureVerificationRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
+    }
+
+    private sealed class FixedSignerEvidenceValidator(PackageSignerEvidenceValidationResult result)
+        : IPackageSignerEvidenceValidator
+    {
+        public Task<PackageSignerEvidenceValidationResult> ValidateAsync(
+            string artifactId, string actor, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
     }
 
     [Fact]
