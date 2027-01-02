@@ -182,10 +182,12 @@ try {
     # A successful Robocopy exit is insufficient: independently detect rollback hash mismatch.
     $global:PBIntegrationRobocopyMode = 'RollbackCopyMismatch'
     $global:PBIntegrationRobocopyCallCount = 0
-    Assert-Throws {
+    $rollbackMismatchError = $null
+    try {
         & $restoreScript -AppPoolName 'PatchBolt-Test' -BackupDirectory $backup -DataDirectory $source -RollbackRoot $rollbackRoot -ConfirmRestore | Out-Null
-    } 'A rollback copy with a hash mismatch must abort before destructive restore.'
+    } catch { $rollbackMismatchError = $_.Exception.Message }
     $global:PBIntegrationRobocopyMode = ''
+    Assert-True ($rollbackMismatchError -like '*Pre-restore rollback copy file content differs from source*') 'A rollback hash mismatch must be detected before the destructive mirror.'
     Assert-True ($global:PBIntegrationPoolState -eq 'Started') 'Rollback inventory mismatch must restore the original running pool state.'
     Assert-True ((Get-Content -LiteralPath (Join-Path $source 'nested\data.txt') -Raw) -eq 'must-survive-reparse-insertion') 'Rollback mismatch must not alter live data.'
 
