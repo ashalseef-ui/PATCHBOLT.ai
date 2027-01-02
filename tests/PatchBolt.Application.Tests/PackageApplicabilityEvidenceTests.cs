@@ -252,6 +252,31 @@ public sealed class PackageApplicabilityEvidenceTests
     }
 
     [Fact]
+    public async Task Service_returns_not_applicable_for_signed_package_or_update_mismatch()
+    {
+        var path = NewDatabasePath();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        try
+        {
+            var wrongPackage = Sign(key, packageSha256: new string('B', 64));
+            var store = new SqlitePackageApplicabilityEvidenceStore(path, Enumerable.Repeat((byte)0x1F, 32).ToArray());
+            var packageService = new PackageApplicabilityAssessmentService(
+                new FixedEvidenceProvider(wrongPackage.Signed), store, wrongPackage.Trust);
+            var packageResult = await packageService.EvaluateAndPersistAsync(Hash, Update, Endpoint, Now, CancellationToken.None);
+            Assert.Equal(PackageApplicabilityStatus.NotApplicable, packageResult.Assessment.Status);
+            Assert.Equal("PackageEvidenceMismatch", packageResult.Assessment.Code);
+
+            var wrongUpdate = Sign(key, updateIdentity: "22222222-2222-2222-2222-222222222222:2");
+            var updateService = new PackageApplicabilityAssessmentService(
+                new FixedEvidenceProvider(wrongUpdate.Signed), store, wrongUpdate.Trust);
+            var updateResult = await updateService.EvaluateAndPersistAsync(Hash, Update, Endpoint, Now, CancellationToken.None);
+            Assert.Equal(PackageApplicabilityStatus.NotApplicable, updateResult.Assessment.Status);
+            Assert.Equal("UpdateIdentityMismatch", updateResult.Assessment.Code);
+        }
+        finally { DeleteDatabase(path); }
+    }
+
+    [Fact]
     public async Task Missing_provider_and_ambiguous_profile_do_not_become_applicable()
     {
         var path = NewDatabasePath();
@@ -279,13 +304,14 @@ public sealed class PackageApplicabilityEvidenceTests
         DateTimeOffset? retrieved = null, DateTimeOffset? expires = null, string? evidenceId = null,
         string sourceId = "fixture-source",
         string sourceReference = "https://updates.example.test/v1/metadata/" + Update,
-        string? supersedesEvidenceId = null)
+        string? supersedesEvidenceId = null, string packageSha256 = Hash,
+        string updateIdentity = Update)
     {
         var retrievedUtc = retrieved ?? Now.AddHours(-1);
         var document = new PackageApplicabilityEvidenceDocument(
             1, evidenceId ?? Guid.NewGuid().ToString("N"), sourceId,
             sourceReference,
-            Hash, Update, product, edition, architecture, minBuild, maxBuild,
+            packageSha256, updateIdentity, product, edition, architecture, minBuild, maxBuild,
             retrievedUtc, expires ?? retrievedUtc.AddHours(12), supersedesEvidenceId);
         var payload = JsonSerializer.SerializeToUtf8Bytes(document);
         var signature = key.SignData(payload, HashAlgorithmName.SHA256);
