@@ -120,11 +120,9 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             return Reject("SignerBindingNotAuthoritative",
                 "The current Windows verifier has not established a supported, exact binding between the signer certificate and the signature accepted for this artifact.",
                 fresh.CheckedUtc);
-        if (fresh.SignerCertificateChainTrusted is not true ||
-            string.IsNullOrWhiteSpace(fresh.SignerCertificateChainJson) ||
-            string.IsNullOrWhiteSpace(fresh.SignerChainStatusJson))
+        if (!HasTrustedSignerCertificateChain(fresh))
             return Reject("SignerCertificateChainEvidenceMissing",
-                "Fresh verification did not provide a trusted signer certificate chain and chain status evidence.",
+                "Fresh verification did not provide a complete, trusted signer certificate chain and clean chain status evidence.",
                 fresh.CheckedUtc);
 
         var freshThumbprint = PackagePublisherPolicyRules.NormalizeThumbprint(fresh.SignerThumbprintSha256);
@@ -330,6 +328,44 @@ public sealed class SqlitePackageSignerEvidenceValidator : IPackageSignerEvidenc
             artifact.Sha256,
             artifact.SizeBytes,
             evidenceDigest);
+    }
+
+    private static bool HasTrustedSignerCertificateChain(PackageSignatureVerificationResult result)
+    {
+        if (result.SignerCertificateChainTrusted is not true ||
+            string.IsNullOrWhiteSpace(result.SignerThumbprintSha256) ||
+            string.IsNullOrWhiteSpace(result.SignerCertificateChainJson) ||
+            string.IsNullOrWhiteSpace(result.SignerChainStatusJson))
+            return false;
+
+        try
+        {
+            using var chain = JsonDocument.Parse(result.SignerCertificateChainJson);
+            if (chain.RootElement.ValueKind != JsonValueKind.Array || chain.RootElement.GetArrayLength() == 0)
+                return false;
+            var expectedLeaf = PackagePublisherPolicyRules.NormalizeThumbprint(result.SignerThumbprintSha256);
+            var first = chain.RootElement[0];
+            if (!first.TryGetProperty("CertificateSha256", out var leafHash) ||
+                leafHash.ValueKind != JsonValueKind.String ||
+                !string.Equals(leafHash.GetString(), expectedLeaf, StringComparison.OrdinalIgnoreCase))
+                return false;
+            foreach (var element in chain.RootElement.EnumerateArray())
+            {
+                if (!element.TryGetProperty("CertificateSha256", out var certificateHash) ||
+                    certificateHash.ValueKind != JsonValueKind.String)
+                    return false;
+                var value = certificateHash.GetString();
+                if (value is null || value.Length != 64 || !value.All(Uri.IsHexDigit))
+                    return false;
+            }
+            using var statuses = JsonDocument.Parse(result.SignerChainStatusJson);
+            return statuses.RootElement.ValueKind == JsonValueKind.Array &&
+                   statuses.RootElement.GetArrayLength() == 0;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static PackageSignerEvidenceValidationResult Reject(
