@@ -653,7 +653,8 @@ async function load() {
     byId('preview-discovery').hidden = !currentSession.canOperate;
     byId('import-selected').hidden = !currentSession.canOperate;
     byId('audit-nav').hidden = !currentSession.isAdministrator;
-    byId('deployment-nav').hidden = !currentSession.canApprove;
+    byId('deployment-nav').hidden = !currentSession.canApprove && !currentSession.canOperate;
+    byId('deployment-request-form').hidden = !currentSession.canOperate;
     byId('deployment').hidden = !currentSession.canApprove;
     byId('deployment-review-form').hidden = !currentSession.isAdministrator;
     byId('jobs-nav').hidden = !currentSession.canOperate;
@@ -986,6 +987,64 @@ function auditRow(event) {
 }
 
 let selectedDeploymentRequestId = null;
+async function submitDeploymentRequest(event) {
+  event.preventDefault();
+  if (!currentSession?.canOperate) return;
+  const parseList = id => byId(id).value.split(/[\\r\\n,;]+/).map(value => value.trim()).filter(Boolean);
+  const targets = parseList('deployment-targets');
+  const updates = parseList('deployment-updates');
+  if (!targets.length || !updates.length) {
+    byId('deployment-message').textContent = 'Select at least one endpoint and one update identifier.';
+    return;
+  }
+  if (new Set(targets.map(x => x.toUpperCase())).size !== targets.length ||
+      new Set(updates.map(x => x.toUpperCase())).size !== updates.length) {
+    byId('deployment-message').textContent = 'Duplicate endpoint or update identifiers are not allowed.';
+    return;
+  }
+  const button = byId('submit-deployment-request');
+  button.disabled = true; button.textContent = 'Evaluating…';
+  try {
+    const request = await json('/api/deployment-requests', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        packageArtifactId: byId('deployment-package-id').value.trim(),
+        targets, updates
+      })
+    });
+    byId('deployment-message').textContent = 'Preflight result: ' + request.state +
+      ' · ' + (request.blockers?.length || 0) + ' blocker(s). ' +
+      (request.blockers || []).join('; ') +
+      ' · No installer was executed and no endpoint was contacted.';
+    if (currentSession?.canApprove) await loadDeploymentRequests();
+  } catch (error) {
+    byId('deployment-message').textContent = error.message;
+  } finally {
+    button.disabled = false; button.textContent = 'Run preflight & submit for approval';
+  }
+}
+async function approveDeploymentRequest(requestId) {
+  if (!currentSession?.canApprove || !confirm('Approve this request? Approval records authorization only; no installer or endpoint action will run.')) return;
+  try {
+    await json('/api/deployment-requests/' + encodeURIComponent(requestId) + '/approve', { method: 'POST' });
+    byId('deployment-message').textContent = 'Approval recorded. No deployment was executed.';
+    await loadDeploymentRequests();
+  } catch (error) { byId('deployment-message').textContent = error.message; }
+}
+async function rejectDeploymentRequest(requestId) {
+  if (!currentSession?.isAdministrator) return;
+  const reason = prompt('Enter a rejection reason (1–1000 characters):');
+  if (reason === null) return;
+  if (!reason.trim()) { byId('deployment-message').textContent = 'A rejection reason is required.'; return; }
+  try {
+    await json('/api/deployment-requests/' + encodeURIComponent(requestId) + '/reject', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason })
+    });
+    byId('deployment-message').textContent = 'Request rejected and audit event recorded.';
+    await loadDeploymentRequests();
+  } catch (error) { byId('deployment-message').textContent = error.message; }
+}
 async function loadDeploymentRequests() {
   if (!currentSession?.canApprove) return;
   const message = byId('deployment-message');
@@ -1000,16 +1059,27 @@ async function loadDeploymentRequests() {
         const cell = document.createElement('td'); cell.textContent = value || '—'; row.append(cell);
       }
       const actionCell = document.createElement('td');
-      const button = document.createElement('button'); button.type = 'button'; button.className = 'history-button';
-      button.textContent = 'Review history'; button.addEventListener('click', () => loadDeploymentReviews(request.id));
-      actionCell.append(button); row.append(actionCell); body.append(row);
+      const history = document.createElement('button'); history.type = 'button'; history.className = 'history-button';
+      history.textContent = 'Review history'; history.addEventListener('click', () => loadDeploymentReviews(request.id));
+      actionCell.append(history);
+      if (request.state === 'PendingApproval' && currentSession.canApprove) {
+        const approve = document.createElement('button'); approve.type = 'button'; approve.className = 'history-button';
+        approve.textContent = 'Approve'; approve.addEventListener('click', () => approveDeploymentRequest(request.id));
+        actionCell.append(approve);
+      }
+      if (currentSession.isAdministrator && !['Approved', 'Rejected'].includes(request.state)) {
+        const reject = document.createElement('button'); reject.type = 'button'; reject.className = 'history-button';
+        reject.textContent = 'Reject'; reject.addEventListener('click', () => rejectDeploymentRequest(request.id));
+        actionCell.append(reject);
+      }
+      row.append(actionCell); body.append(row);
     }
     if (!requests.length) {
       const row = document.createElement('tr'), cell = document.createElement('td');
       cell.colSpan = 7; cell.className = 'empty'; cell.textContent = 'No deployment requests found.';
       row.append(cell); body.append(row);
     }
-    message.textContent = requests.length + ' request(s) · requests are read-only here; no deployment action is available.';
+    message.textContent = requests.length + ' request(s) · approvals require every server-side gate to pass; approval never executes deployment.';
   } catch (error) { message.textContent = error.message; }
 }
 async function loadDeploymentReviews(requestId = selectedDeploymentRequestId) {
@@ -1094,6 +1164,7 @@ function clearAuditFilters() {
   loadAudit();
 }
 byId('refresh-deployment').addEventListener('click', loadDeploymentRequests);
+byId('deployment-request-form').addEventListener('submit', submitDeploymentRequest);
 byId('refresh-deployment-reviews').addEventListener('click', () => loadDeploymentReviews());
 byId('deployment-review-form').addEventListener('submit', submitDeploymentReview);
 byId('refresh-audit').addEventListener('click', () => loadAudit());
