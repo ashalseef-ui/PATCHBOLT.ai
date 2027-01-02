@@ -20,9 +20,14 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
         SqliteSchemaInitializer.Initialize(databasePath);
     }
 
+    public Task<InventoryImportResult> ImportAsync(
+        IReadOnlyList<DiscoveredComputer> computers, CancellationToken cancellationToken) =>
+        ImportAsync(computers, "PatchBolt", cancellationToken);
+
     public async Task<InventoryImportResult> ImportAsync(
-        IReadOnlyList<DiscoveredComputer> computers, CancellationToken cancellationToken)
+        IReadOnlyList<DiscoveredComputer> computers, string actor, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var imported = 0;
         var updated = 0;
         var conflicts = new List<string>();
@@ -163,6 +168,11 @@ public sealed class SqliteInventoryRepository : IInventoryRepository
 
             if (existingGuid is null) imported++; else updated++;
         }
+
+        await SqliteAuditTransactionWriter.InsertAsync(
+            connection, transaction, actor, "Active Directory inventory import",
+            $"Imported {imported}; updated {updated}; conflicts {conflicts.Count}.",
+            DateTimeOffset.UtcNow, cancellationToken, "active-directory-inventory");
 
         await transaction.CommitAsync(cancellationToken);
         return new InventoryImportResult(imported, updated, conflicts);
