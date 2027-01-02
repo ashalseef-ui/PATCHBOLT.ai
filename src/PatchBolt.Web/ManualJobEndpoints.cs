@@ -170,7 +170,7 @@ public static class ManualJobEndpoints
             if (!ManualJobAccessRules.CanAccess(job.RequestedBy, actor, administrator.Succeeded))
             {
                 await audit.WriteAsync(actor, "Manual job access denied",
-                    $"Stop request denied for job {job.Id}; requester ownership mismatch.", ct, $"job:{job.Id}");
+                    $"Stop request denied for job {job.Id}; requester ownership mismatch.", ct, $"manual-job:{job.Id}");
                 return Results.Forbid();
             }
 
@@ -213,7 +213,7 @@ public static class ManualJobEndpoints
             if (!ManualJobAccessRules.CanAccess(job.RequestedBy, actor, administrator.Succeeded))
             {
                 await audit.WriteAsync(actor, "Manual job access denied",
-                    $"Read denied for job {job.Id}; requester ownership mismatch.", ct, $"job:{job.Id}");
+                    $"Read denied for job {job.Id}; requester ownership mismatch.", ct, $"manual-job:{job.Id}");
                 return Results.Forbid();
             }
             return Results.Ok(job with
