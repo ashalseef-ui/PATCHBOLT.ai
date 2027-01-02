@@ -269,6 +269,12 @@ public sealed class SqliteSchemaInitializerTests
                 else if (legacyState == "signer-only")
                 {
                     command.CommandText = """
+                        INSERT INTO package_artifacts
+                            (id, file_name, sha256, size_bytes, package_extension, stored_relative_path,
+                             imported_by, imported_utc, signature_status)
+                        VALUES ('artifact-1', 'fixture.msi',
+                                'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+                                1, '.msi', 'fixture.msi', 'test-admin', '2027-01-01T00:00:00Z', 'Pending');
                         INSERT INTO package_signer_evidence
                             (id, artifact_id, artifact_sha256, signer_certificate_sha256, signer_subject,
                              signer_issuer, signer_serial_number, signer_not_before_utc, signer_not_after_utc,
