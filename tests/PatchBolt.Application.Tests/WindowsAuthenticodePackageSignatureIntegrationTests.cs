@@ -40,8 +40,10 @@ public sealed class WindowsAuthenticodePackageSignatureIntegrationTests
                 // LoadCertificateFromFile expects a certificate blob, not a PE
                 // executable. CreateFromSignedFile extracts the Authenticode signer
                 // certificate from the signed PE image.
+#pragma warning disable SYSLIB0057 // Test-only oracle: extract the signer from a known signed PE fixture.
                 using var embeddedCertificate = X509Certificate.CreateFromSignedFile(candidate!);
-                if (string.IsNullOrWhiteSpace(embeddedCertificate.Thumbprint))
+#pragma warning restore SYSLIB0057
+                if (string.IsNullOrWhiteSpace(embeddedCertificate.GetCertHashString()))
                     continue;
 
                 sourcePath = candidate;
