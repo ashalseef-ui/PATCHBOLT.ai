@@ -4,8 +4,8 @@ function Get-PBRelativePath([string]$Root, [string]$Path) {
     # Windows PowerShell 5.1 / .NET Framework has no Path.GetRelativePath.
     $rootFull = [IO.Path]::GetFullPath($Root)
     $pathFull = [IO.Path]::GetFullPath($Path)
-    if ([string]::Equals($rootFull.TrimEnd('\','/'), $pathFull.TrimEnd('\','/'), [StringComparison]::OrdinalIgnoreCase)) { return '.' }
-    $rootPrefix = $rootFull.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
+    if ([string]::Equals($rootFull.TrimEnd([char[]]@('\','/')), $pathFull.TrimEnd([char[]]@('\','/')), [StringComparison]::OrdinalIgnoreCase)) { return '.' }
+    $rootPrefix = $rootFull.TrimEnd([char[]]@('\','/')) + [IO.Path]::DirectorySeparatorChar
     if (-not $pathFull.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Inventory path is outside its configured root.'
     }
